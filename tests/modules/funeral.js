@@ -1,46 +1,148 @@
 // Funeral services: end-to-end test against the real SQL Connect schema and access rules.
 module.exports = async function (t) {
+  const { page } = t;
   const must = (r, what) => { if (!r.ok) throw new Error(what + ': ' + r.error); return r.data; };
   const deny = (r, what, re) => { if (r.ok) throw new Error(what + ' was allowed'); if (re && !re.test(r.error)) throw new Error(what + ' denied with unexpected message: ' + r.error); };
+  const click = async (sel) => { await page.waitForSelector(sel, { state: 'visible', timeout: 15000 }); await page.click(sel); };
+  const dlgText = async () => (await page.textContent('#dlg')).replace(/\s+/g, ' ');
+  const waitDlg = async (re) => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { if (re.test(await dlgText())) return; await page.waitForTimeout(200); } throw new Error('dialog never showed ' + re + ': ' + (await dlgText()).slice(0, 200)); };
   let caseId;
 
-  await t.step('backend: a new organization starts empty', async () => {
-    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
-    if (d.fnCases.length || d.fnTeamMembers.length || d.fnSections.length) throw new Error('not empty');
+  await t.step('ui: a new organization shows the empty case list', async () => {
+    await t.go('funeral');
+    await t.waitText(/No funeral cases yet/);
+    await click('[data-act="fn_tab"][data-v="plots"]'); await t.waitText(/No burial sections yet/);
+    await click('[data-act="fn_tab"][data-v="dispatch"]'); await t.waitText(/No vehicles yet/);
+    await click('[data-act="fn_tab"][data-v="teams"]'); await t.waitText(/No ghusl volunteers yet/);
+    await click('[data-act="fn_tab"][data-v="fund"]'); await t.waitText(/No fund activity yet/);
+    await click('[data-act="fn_tab"][data-v="cases"]');
+    await t.shot('empty');
   });
 
-  await t.step('backend: create a case, assign and complete steps, permit gated by death certificate', async () => {
-    const r = must(await t.m('FnCreateCase', { orgId: t.orgId, name: 'Test Deceased', gender: 'm', age: 70, diedAt: new Date(Date.now() - 3600e3).toISOString(), placeType: 'hosp', placeName: 'Test Hospital', releaseStatus: 'released', coordinator: null, nokName: 'Test Son', nokRelation: 'Son', nokPhone: '4085550100' }), 'FnCreateCase');
-    caseId = r.fnCase_insert.id;
-    deny(await t.m('FnPermitDone', { orgId: t.orgId, caseId, responsible: 'Funeral home' }), 'permit before death certificate', /death certificate/);
-    must(await t.m('FnStepAssign', { orgId: t.orgId, caseId, step: 'dc', responsible: 'Funeral home' }), 'FnStepAssign');
-    must(await t.m('FnStepDone', { orgId: t.orgId, caseId, step: 'dc', responsible: 'Funeral home' }), 'FnStepDone');
-    must(await t.m('FnStepAssign', { orgId: t.orgId, caseId, step: 'dc', responsible: 'Someone else' }), 'FnStepAssign after done');
+  await t.step('ui: open a case through the intake form (validation first)', async () => {
+    await click('#main [data-act="fn_new"]');
+    await click('[data-act="fn_newSave"]');
+    if ((await page.$$('#dlg .tf.err')).length < 3) throw new Error('intake validation did not flag the empty fields');
+    await page.fill('#fn_nName', 'Amina Yusuf');
+    await page.fill('#fn_nAge', '71');
+    await page.fill('#fn_nNok', 'Omar Yusuf');
+    await page.fill('#fn_nPhone', '4085550199');
+    await page.selectOption('#fn_nRel', 'released');
+    await click('[data-act="fn_newSave"]');
+    await t.waitText(/Case file.*Amina Yusuf/);
+    caseId = await page.evaluate(() => MH.state.funeral.caseId);
+    if (!caseId) throw new Error('no case id after create');
+  });
+
+  await t.step('ui: complete the death certificate step with a responsible person (stored with timestamp)', async () => {
+    await click('.fn-next [data-act="fn_stepDone"]');
+    await waitDlg(/Choose who is responsible/);
+    await page.selectOption('#fn_sBy', 'Funeral home');
+    await click('#dlg [data-act="fn_stepDone"]');
+    await t.waitText(/1 of 7 steps done/);
     const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
-    const dc = d.fnCaseSteps.find((s) => s.step === 'dc');
-    if (!dc || !dc.doneAt) throw new Error('assigning a responsible person cleared the done time: ' + JSON.stringify(dc));
-    must(await t.m('FnPermitDone', { orgId: t.orgId, caseId, responsible: 'Funeral home' }), 'FnPermitDone');
-    deny(await t.m('FnStepDone', { orgId: t.orgId, caseId, step: 'burial', responsible: 'x' }), 'burial via generic step');
+    const dc = d.fnCaseSteps.find((s) => s.step === 'dc' && s.funeralCase.id === caseId);
+    if (!dc || !dc.doneAt || dc.responsible !== 'Funeral home') throw new Error('step not stored: ' + JSON.stringify(dc));
+  });
+
+  await t.step('ui: compliance details save, worksheet saves field values, custody handoff recorded', async () => {
+    await click('[data-act="fn_ctab"][data-v="comp"]');
+    await t.waitText(/California compliance/);
+    await click('#main [data-act="fn_comp"]');
+    await page.selectOption('#fn_kCor', 'no');
+    await page.fill('#fn_kFd', 'Khalid Mansour');
+    await click('[data-act="fn_compSave"]');
+    if ((await page.$$('#dlg .tf.err')).length < 1) throw new Error('missing license not flagged');
+    await page.fill('#fn_kFdl', 'FDR 5678');
+    await click('[data-act="fn_compSave"]');
+    await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
+    await click('[data-act="fn_ctab"][data-v="docs"]');
+    await click('#main [data-act="fn_doc"][data-id="vs11"]');
+    await waitDlg(/Not an official form/);
+    await page.fill('#fn_w_f9', 'Syria');
+    await click('[data-act="fn_docSave"]');
+    await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
+    await click('[data-act="fn_ctab"][data-v="cust"]');
+    await click('#main [data-act="fn_cust"]');
+    await page.fill('#fn_hFrom', 'Hospital morgue');
+    await page.fill('#fn_hTo', 'Masjid ghusl room');
+    await click('[data-act="fn_custSave"]');
+    if ((await page.$$('#dlg .tf.err')).length < 1) throw new Error('custody without staff was accepted');
+    await page.keyboard.press('Escape');
+    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const c = d.fnCases.find((x) => x.id === caseId);
+    if (c.coronerStatus !== 'no' || c.fdLicense !== 'FDR 5678') throw new Error('compliance not stored');
+    const doc = d.fnDocuments.find((x) => x.doc === 'vs11');
+    if (!doc || !doc.values || doc.values.f9 !== 'Syria') throw new Error('worksheet value not stored: ' + JSON.stringify(doc));
+  });
+
+  await t.step('backend: permit is gated by the death certificate; burial by the permit; assigning keeps the done time', async () => {
+    const r = must(await t.m('FnCreateCase', { orgId: t.orgId, name: 'Test Deceased', gender: 'm', age: 70, diedAt: new Date(Date.now() - 3600e3).toISOString(), placeType: 'hosp', placeName: 'Test Hospital', releaseStatus: 'released', coordinator: null, nokName: 'Test Son', nokRelation: 'Son', nokPhone: '4085550100' }), 'FnCreateCase');
+    const id = r.fnCase_insert.id;
+    deny(await t.m('FnPermitDone', { orgId: t.orgId, caseId: id, responsible: 'Funeral home' }), 'permit before death certificate', /death certificate/);
+    deny(await t.m('FnBurialDone', { orgId: t.orgId, caseId: id, responsible: 'x' }), 'burial before permit', /permit/);
+    must(await t.m('FnStepDone', { orgId: t.orgId, caseId: id, step: 'dc', responsible: 'Funeral home' }), 'FnStepDone');
+    must(await t.m('FnStepAssign', { orgId: t.orgId, caseId: id, step: 'dc', responsible: 'Someone else' }), 'FnStepAssign after done');
+    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const dc = d.fnCaseSteps.find((s) => s.step === 'dc' && s.funeralCase.id === id);
+    if (!dc || !dc.doneAt || dc.responsible !== 'Someone else') throw new Error('assigning changed the done time: ' + JSON.stringify(dc));
+    must(await t.m('FnPermitDone', { orgId: t.orgId, caseId: id, responsible: 'Funeral home' }), 'FnPermitDone');
+    deny(await t.m('FnStepDone', { orgId: t.orgId, caseId: id, step: 'burial', responsible: 'x' }), 'burial through the generic step');
   });
 
   await t.step('backend: cross-organization access is denied (guessed id)', async () => {
     deny(await t.m('FnSetRelease', { orgId: t.otherOrgId, caseId, releaseStatus: 'pending' }), 'cross-org update', /not found/);
+    deny(await t.m('FnAddContact', { orgId: t.otherOrgId, caseId, name: 'X', phone: '4085550100' }), 'cross-org contact', /not found/);
     const d = must(await t.q('FnWorkspace', { orgId: t.otherOrgId }), 'FnWorkspace other');
     if (d.fnCases.length) throw new Error('other org sees cases');
   });
 
-  await t.step('backend: sample data seeds a demo organization', async () => {
-    must(await t.m('FnSeedDemo', { orgId: t.otherOrgId }), 'FnSeedDemo');
-    const d = must(await t.q('FnWorkspace', { orgId: t.otherOrgId }), 'FnWorkspace');
-    if (d.fnCases.length !== 2 || d.fnSections.length !== 2 || d.fnVehicles.length !== 3) throw new Error('seed counts ' + JSON.stringify([d.fnCases.length, d.fnSections.length, d.fnVehicles.length]));
+  await t.step('ui: sample data fills a demo organization (cases, dispatch, plots, fund)', async () => {
+    must(await t.m('FnSeedDemo', { orgId: t.orgId }), 'FnSeedDemo');
+    await page.evaluate(() => { MH.invalidate('funeral.'); MH.state.funeral.caseId = null; MH.state.funeral.tab = 'cases'; MH.go('funeral'); });
+    await t.waitText(/Abdullah Mahmoud \(sample\)/);
+    await click('[data-act="fn_tab"][data-v="dispatch"]'); await t.waitText(/Hearse 1/);
+    await click('[data-act="fn_tab"][data-v="plots"]'); await t.waitText(/Al-Rahma Muslim Cemetery \(sample\)/);
+    await click('[data-act="fn_tab"][data-v="fund"]'); await t.waitText(/Jumu'ah collection/);
+    await click('[data-act="fn_tab"][data-v="rules"]'); await t.waitText(/Register the death within 8 days/);
+    await click('[data-act="fn_tab"][data-v="dir"]'); await t.waitText(/Find nearest/, 20000);
+    await t.shot('seeded');
+  });
+
+  await t.step('ui: cemetery trip cannot depart until the permit is confirmed on board', async () => {
+    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const trip = d.fnTrips.find((x) => x.kind === 'cem');
+    deny(await t.m('FnTripDepart', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id }), 'departure without permit', /permit/);
+    must(await t.m('FnTripPermit', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id }), 'FnTripPermit');
+    must(await t.m('FnTripDepart', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id }), 'FnTripDepart');
+    must(await t.m('FnTripHandoff', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id, status: 'picked', fromParty: 'Masjid main hall', toParty: 'Khalid Mansour, Hearse 1', staffName: 'Khalid Mansour', note: null }), 'FnTripHandoff');
+  });
+
+  await t.step('ui: record a janazah announcement (saved, not sent)', async () => {
+    await page.evaluate((id) => { MH.invalidate('funeral.'); MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'over'; MH.go('funeral'); }, caseId);
+    await t.waitText(/Amina Yusuf/);
+    await click('.fn-hero [data-act="fn_jan"]');
+    await page.fill('#fn_jTime', '13:30');
+    await click('[data-act="fn_jPr"][data-v="dhuhr"]');
+    await click('[data-act="fn_janSave"]');
+    await waitDlg(/Messaging is not connected yet/);
+    await click('[data-act="fn_send"]');
+    await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
   });
 
   await t.step('backend: view user reads only announcements and cannot write', async () => {
     await t.signInAs(t.viewer.email, t.viewer.password);
     await t.waitText(/Assalamu alaikum/);
-    must(await t.q('FnAnnouncements', { orgId: t.orgId }), 'FnAnnouncements as viewer');
+    const a = must(await t.q('FnAnnouncements', { orgId: t.orgId }), 'FnAnnouncements as viewer');
+    if (!a.fnAnnouncements.some((x) => x.deceasedName === 'Amina Yusuf')) throw new Error('announcement missing for viewer');
     deny(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace as viewer', /Edit access/);
     deny(await t.m('FnCreateCase', { orgId: t.orgId, name: 'X', gender: 'm', diedAt: new Date().toISOString(), placeType: 'home', releaseStatus: 'pending', nokName: 'Y', nokPhone: '4085550100' }), 'FnCreateCase as viewer', /Edit access/);
+    deny(await t.m('FnSetRelease', { orgId: t.orgId, caseId, releaseStatus: 'pending' }), 'FnSetRelease as viewer', /Edit access/);
+    await t.go('funeral');
+    await t.waitText(/Janazah announcements.*Amina Yusuf/);
+    const main = await t.text();
+    if (/Omar Yusuf|4085550199|Case file/.test(main)) throw new Error('view user sees case details');
+    await t.shot('viewer');
     await t.signInAs(t.admin.email, t.admin.password);
     await t.waitText(/Assalamu alaikum/);
   });
