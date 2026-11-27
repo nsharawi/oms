@@ -22,7 +22,7 @@ query PpData($orgId: UUID!) @auth(level: USER) {
   ppDupIgnores(where: {orgId: {eq: $orgId}}) { pairKey }
 }
 
-mutation PpAddPlan($orgId: UUID!, $name: String!, $priceCents: Int!, $coversHousehold: Boolean!) @auth(expr: "auth.uid != null && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
+mutation PpAddPlan($orgId: UUID!, $name: String!, $priceCents: Int!, $coversHousehold: Boolean!) @auth(expr: "vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -33,7 +33,7 @@ mutation PpAddPlan($orgId: UUID!, $name: String!, $priceCents: Int!, $coversHous
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "plan.create", entity: "plan", entityId: null, summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpUpdatePlan($orgId: UUID!, $id: UUID!, $name: String!, $priceCents: Int!, $coversHousehold: Boolean!) @auth(expr: "auth.uid != null && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
+mutation PpUpdatePlan($orgId: UUID!, $id: UUID!, $name: String!, $priceCents: Int!, $coversHousehold: Boolean!) @auth(expr: "vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -56,7 +56,7 @@ mutation PpAddHousehold($orgId: UUID!, $name: String!, $address: String) @auth(l
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "household.create", entity: "household", entityId: null, summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $status: String!, $planId: UUID, $appliedOn: Date, $summary: String) @auth(expr: "auth.uid != null && vars.status in ['none', 'pending'] && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
+mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $status: String!, $planId: UUID, $appliedOn: Date, $summary: String) @auth(expr: "vars.status in ['none', 'pending'] && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -67,7 +67,7 @@ mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $em
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.create", entity: "person", entityId: null, summary: $summary, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpUpdatePerson($orgId: UUID!, $id: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $summary: String) @auth(expr: "auth.uid != null && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
+mutation PpUpdatePerson($orgId: UUID!, $id: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $summary: String) @auth(expr: "vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -116,7 +116,7 @@ mutation PpSetHousehold($orgId: UUID!, $id: UUID!, $householdId: UUID!) @auth(le
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.household", entity: "person", entityId_expr: "vars.id", summary: null, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpAddNote($orgId: UUID!, $personId: UUID!, $body: String!) @auth(expr: "auth.uid != null && vars.body.size() > 0 && vars.body.size() <= 4000") @transaction {
+mutation PpAddNote($orgId: UUID!, $personId: UUID!, $body: String!) @auth(expr: "vars.body.size() > 0 && vars.body.size() <= 4000") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -128,7 +128,7 @@ mutation PpAddNote($orgId: UUID!, $personId: UUID!, $body: String!) @auth(expr: 
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "note.create", entity: "note", entityId_expr: "vars.personId", summary: null, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpRecordDues($orgId: UUID!, $personId: UUID!, $planId: UUID!, $amountCents: Int!, $method: String!, $paidOn: Date!, $periodEnd: Date!, $activeIds: [UUID!]!, $restartIds: [UUID!]!, $summary: String) @auth(expr: "auth.uid != null && vars.method in ['cash', 'card', 'check'] && vars.amountCents >= 0 && vars.amountCents <= 10000000") @transaction {
+mutation PpRecordDues($orgId: UUID!, $personId: UUID!, $planId: UUID!, $amountCents: Int!, $method: String!, $paidOn: Date!, $periodEnd: Date!, $activeIds: [UUID!]!, $restartIds: [UUID!]!, $summary: String) @auth(expr: "vars.method in ['cash', 'card', 'check'] && vars.amountCents >= 0 && vars.amountCents <= 10000000") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -143,7 +143,7 @@ mutation PpRecordDues($orgId: UUID!, $personId: UUID!, $planId: UUID!, $amountCe
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "dues.record", entity: "person", entityId_expr: "vars.personId", summary: $summary, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpAddRole($orgId: UUID!, $personId: UUID!, $groupKey: String!, $role: String!, $startsOn: Date!, $endsOn: Date, $extension: String) @auth(expr: "auth.uid != null && vars.groupKey in ['board', 'staff', 'finance', 'education', 'events', 'facility', 'outreach'] && vars.role in ['chair', 'vice', 'treasurer', 'secretary', 'director', 'member', 'imam', 'facmgr', 'office', 'youthdir', 'staffm']") @transaction {
+mutation PpAddRole($orgId: UUID!, $personId: UUID!, $groupKey: String!, $role: String!, $startsOn: Date!, $endsOn: Date, $extension: String) @auth(expr: "vars.groupKey in ['board', 'staff', 'finance', 'education', 'events', 'facility', 'outreach'] && vars.role in ['chair', 'vice', 'treasurer', 'secretary', 'director', 'member', 'imam', 'facmgr', 'office', 'youthdir', 'staffm']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -159,7 +159,7 @@ mutation PpRemoveRole($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
-      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+      level @check(expr: "this == 'manage'", message: "Only People managers can do this")
     }
     idChk: ppRoles(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This role was not found in your organization") { id }
   }
@@ -167,7 +167,7 @@ mutation PpRemoveRole($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "role.delete", entity: "role", entityId_expr: "vars.id", summary: null, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpCreateList($orgId: UUID!, $name: String!, $match: String!) @auth(expr: "auth.uid != null && vars.match in ['all', 'any'] && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
+mutation PpCreateList($orgId: UUID!, $name: String!, $match: String!) @auth(expr: "vars.match in ['all', 'any'] && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -178,7 +178,7 @@ mutation PpCreateList($orgId: UUID!, $name: String!, $match: String!) @auth(expr
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "list.create", entity: "list", entityId: null, summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpAddListRule($orgId: UUID!, $listId: UUID!, $position: Int!, $field: String!, $value: String!) @auth(expr: "auth.uid != null && vars.field in ['status', 'tag', 'group', 'flag'] && vars.value.size() <= 40") @transaction {
+mutation PpAddListRule($orgId: UUID!, $listId: UUID!, $position: Int!, $field: String!, $value: String!) @auth(expr: "vars.field in ['status', 'tag', 'group', 'flag'] && vars.value.size() <= 40") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -194,7 +194,7 @@ mutation PpDeleteList($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
-      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+      level @check(expr: "this == 'manage'", message: "Only People managers can do this")
     }
     idChk: ppLists(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This list was not found in your organization") { id }
   }
@@ -203,7 +203,7 @@ mutation PpDeleteList($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "list.delete", entity: "list", entityId_expr: "vars.id", summary: null, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpLogMessage($orgId: UUID!, $channel: String!, $target: String!, $targetLabel: String!, $subject: String, $body: String!, $recipientCount: Int!) @auth(expr: "auth.uid != null && vars.channel in ['email', 'sms'] && vars.body.size() > 0 && vars.body.size() <= 10000 && vars.recipientCount >= 0") @transaction {
+mutation PpLogMessage($orgId: UUID!, $channel: String!, $target: String!, $targetLabel: String!, $subject: String, $body: String!, $recipientCount: Int!) @auth(expr: "vars.channel in ['email', 'sms'] && vars.body.size() > 0 && vars.body.size() <= 10000 && vars.recipientCount >= 0") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -214,7 +214,7 @@ mutation PpLogMessage($orgId: UUID!, $channel: String!, $target: String!, $targe
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "message.log", entity: "message", entityId: null, summary: $targetLabel, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpScheduleAssembly($orgId: UUID!, $title: String!, $meetingOn: Date!, $quorumPercent: Int!) @auth(expr: "auth.uid != null && vars.quorumPercent >= 1 && vars.quorumPercent <= 100 && vars.title.size() > 0 && vars.title.size() <= 120") @transaction {
+mutation PpScheduleAssembly($orgId: UUID!, $title: String!, $meetingOn: Date!, $quorumPercent: Int!) @auth(expr: "vars.quorumPercent >= 1 && vars.quorumPercent <= 100 && vars.title.size() > 0 && vars.title.size() <= 120") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -268,7 +268,7 @@ mutation PpMergePeople($orgId: UUID!, $keepId: UUID!, $dropId: UUID!, $firstName
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.merge", entity: "person", entityId_expr: "vars.keepId", summary: $summary, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpIgnoreDuplicate($orgId: UUID!, $pairKey: String!) @auth(expr: "auth.uid != null && vars.pairKey.size() <= 100") @transaction {
+mutation PpIgnoreDuplicate($orgId: UUID!, $pairKey: String!) @auth(expr: "vars.pairKey.size() <= 100") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
