@@ -1,0 +1,166 @@
+# ───────────────────────── Volunteers (prefix Vl) ─────────────────────────
+# Status sets:
+#   VlSignup.status        signed | in | out | noshow
+#   VlHourLog.status        pending | approved | rejected
+#   VlSignupRequest.status new | accepted | declined
+#   VlClearance.status     none | pending | cleared
+#   VlVolunteer.gender     "" (not given) | b | s
+#   VlTeam.gender          "" (everyone) | b | s
+
+type VlVolunteer @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  gender: String!
+  skills: [String!]
+  interests: [String!]
+  availDays: [Int!]
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Contact details and emergency contact: readable with Edit access only.
+type VlContact @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  volunteer: VlVolunteer! @unique
+  email: String!
+  phone: String
+  ecName: String
+  ecPhone: String
+  ecRelation: String
+  waiverAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Background check (sensitive): readable with Edit access only.
+type VlClearance @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  volunteer: VlVolunteer! @unique
+  status: String!
+  expiresOn: Date
+  submittedOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VlTeam @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  icon: String!
+  gender: String!
+  lead: VlVolunteer
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VlTeamMember @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  team: VlTeam!
+  volunteer: VlVolunteer!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VlOpp @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  location: String
+  recurrence: String
+  icon: String!
+  waiver: Boolean!
+  team: VlTeam
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VlRole @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  opportunity: VlOpp!
+  name: String!
+  kids: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VlShift @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  opportunity: VlOpp!
+  role: VlRole!
+  startsAt: Timestamp!
+  endsAt: Timestamp!
+  need: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VlSignup @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  shift: VlShift!
+  volunteer: VlVolunteer!
+  status: String!
+  checkedInAt: Timestamp
+  checkedOutAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Public sign-up form submissions. A coordinator accepts them into VlSignup.
+type VlSignupRequest @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  shift: VlShift!
+  name: String!
+  email: String!
+  phone: String
+  waiver: Boolean!
+  status: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VlHourLog @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  volunteer: VlVolunteer!
+  opportunity: VlOpp
+  workedAt: Timestamp!
+  hours: Float!
+  status: String!
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Reminders are recorded only: email and text sending are not connected yet.
+type VlReminder @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  shift: VlShift!
+  channels: String!
+  message: String!
+  recipients: Int!
+  status: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
