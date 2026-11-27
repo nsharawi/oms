@@ -32,11 +32,10 @@ module.exports = async function (t) {
   const goFc = async () => { await t.go('facility'); await page.waitForSelector('[data-act="fc_sec"]', { state: 'attached', timeout: 20000 }); };
   // Sign in and open the test organization (the core remembers the chosen organization in localStorage).
   const signInTo = async (u) => {
-    await t.signInAs(u.email, u.password);
-    await page.waitForFunction(() => window.MH && MH.user && MH.org, null, { timeout: 15000 });
+    if (await page.evaluate(() => !!(window.MH && MH.user))) await signOut();
     await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId);
-    await page.reload();
-    await page.waitForFunction((id) => window.MH && MH.user && MH.org && MH.org.id === id, t.orgId, { timeout: 15000 });
+    await page.evaluate(([e, p]) => window.__omsTest.signIn(e, p), [u.email, u.password]);
+    await page.waitForFunction((id) => window.MH && MH.user && MH.org && MH.org.id === id, t.orgId, { timeout: 20000 });
   };
   let woId = null, roomId = null;
 
