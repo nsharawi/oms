@@ -1,0 +1,94 @@
+# Module contract v2: real data on Firebase SQL Connect
+
+Masjid Hub is now a working system. Every module stores its records in **Firebase SQL Connect**, which is Cloud SQL for PostgreSQL. Signed-in users see only organizations they belong to, and only the modules they hold access to. This replaces the in-memory sample data of the demo.
+
+Read these first: `docs/UI-SPEC.md` (binding UI rules, including the owner's decisions), `README.md`, `src/core/session.js` and `dataconnect/` (the core schema and operations: copy their patterns).
+
+## Files you own (and nothing else)
+| Path | What |
+|---|---|
+| `dataconnect/schema/<key>.gql` | Your tables |
+| `dataconnect/connector/<key>.gql` | Your queries and mutations |
+| `src/modules/<key>.js` (+ `src/modules/<key>-parts/*`, `<key>-data/*`) | Your module |
+| `tests/modules/<key>.js` | Your end-to-end test, run by `tests/run.js` |
+| `seed/<key>.json` | Optional demo data for demo organizations |
+
+Do not edit the core (`src/core/*`, `dataconnect/schema/core.gql`, `dataconnect/connector/core.gql`, `tools/`, `tests/run.js`, workflows). If you need a core change, say so in your report.
+
+## Naming (one shared schema, so names must not collide)
+- **Types (tables)** start with your prefix in PascalCase: Events `Ev`, Giving `Gv`, People `Pp`, Religious `Rl`, Facility `Fc`, Education `Ed`, Volunteers `Vl`, Funeral `Fn`. Examples: `EvEvent`, `GvDonation`, `EdStudent`.
+- **Operations** start with the same prefix: `EvListEvents`, `GvRecordGift`.
+- Field names: camelCase, no underscores (SQL Connect does not allow `_` in field names).
+
+## Table rules
+Every table you create has these fields:
+```graphql
+type EvEvent @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!                                   # tenant; implicit orgId
+  # … your fields …
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+```
+- Money is an `Int` in **cents**. Dates use `Date`; moments use `Timestamp`. Status values are `String` with a documented set.
+- Model real relationships with references (`event: EvEvent!`). Don't stuff lists into JSON when a table fits. `Any` (JSON) is acceptable for genuinely free-form extras.
+- Sensitive data (health, custody, immunizations, funeral cases, donor giving history) goes in its own tables. Read it only through operations that require the right level (see below).
+
+## Access rules: every operation, no exceptions
+Levels per module: `view` < `edit` < `manage`. The core grants them in `Access(org, userUid, module)`.
+
+```graphql
+# READ: needs view
+query EvListEvents($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Events") { level }
+  evEvents(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}]) { id title startsAt }
+}
+
+# WRITE: needs edit (use 'manage' for settings, deletes and money corrections)
+mutation EvCreateEvent($orgId: UUID!, $title: String!, $startsAt: Timestamp!) @auth(level: USER) @transaction {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Events") {
+    level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events")
+  }
+  evEvent_insert(data: {orgId: $orgId, title: $title, startsAt: $startsAt})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.create", entity: "event", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+```
+- **Every update and delete must also filter by `orgId`**, so a record from another organization can never be touched, even with a guessed id:
+  `evEvent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {...})`
+- Every mutation writes one `auditEvent_insert` in the same `@transaction`.
+- `@check` messages are shown to users as written. Write plain, helpful sentences.
+- **Public operations** (`@auth(level: PUBLIC)`) are allowed only for the public flows the demo already had: event registration, donation intent, volunteer sign-up, scan-to-report, school application, imam service booking. Public operations may only **insert**. Set the status server-side (e.g. `status: "new"`), never return other people's data, and validate inputs with `@auth(expr: ...)` on `vars` where you can, for example lengths and allowed values.
+- No operation without `@auth`. No `NO_ACCESS` operations unless you explain why.
+
+## Client rules (`src/modules/<key>.js`)
+- Remove all in-memory sample data from the production path. Real organizations start **empty**. Every list has a designed empty state that explains it in one line and offers the first action (`MH.emptyView(icon, title, sub, buttonHtml)`).
+- Read with `MH.loader('<key>.<what>', () => MH.db.q('EvListEvents', {...}))`. It returns `{status:'loading'|'ready'|'error', data, error}` and re-renders when done. Show `MH.loadingView()` on first load and `MH.errorView(l.error, '<retry action>')` on error. The retry action calls `MH.invalidate('<key>.')` and then `MH.render()`.
+- Write with `await MH.mutate('EvCreateEvent', vars, {btn: el, success: t('…'), invalidate: ['<key>.'], close: true})`. It disables the button while saving, shows the error message in a snackbar, refreshes your loaders and re-renders. `orgId` is added automatically when you leave it out.
+- Gate the UI with `MH.can('<key>', 'edit')` and `MH.can('<key>', 'manage')`: hide or disable actions the user can't perform (the server enforces it anyway).
+- `MH.onOrgChange(fn)`: reset your module state when the user switches organization.
+- `home()`, `search()`, `create()`, `summary()` read only from data already loaded (start the loaders there, never await in them).
+- User-entered text is stored as typed and shown in both languages as typed. UI labels stay bilingual through `t()`.
+- External services are **not connected** yet: card payments, SMS, email, calendar sync and the Salah OS display. Record the action and show its status honestly, e.g. "Saved. Email sending is not connected yet." Never claim something was sent.
+
+## Demo organizations
+Provide `<Prefix>SeedDemo($orgId)`. It must require `admin` `manage` **and** a demo organization:
+```graphql
+org(id: $orgId) @redact @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+```
+It inserts the demo's fictional sample data (a small, representative set). The core will offer "Add sample data" on demo organizations.
+
+## Tests (`tests/modules/<key>.js`)
+```js
+module.exports = async function (t) {            // t = { page, step, waitText, signInAs, mkUser, db, shot }
+  await t.step('events: create an event and see it listed', async () => { ... });
+};
+```
+Cover: an empty state, create, edit, list, a public flow if you have one, a permission denial (a `view` user tries to write → denied), and a cross-organization denial (a guessed id from another org → denied). No page errors.
+
+## Testing for real
+Tests run on GitHub Actions against Google's emulators on every push. Run them locally first:
+`npm run build && npx firebase emulators:exec --project demo-oms --only auth,dataconnect,hosting "node tests/run.js"`.
