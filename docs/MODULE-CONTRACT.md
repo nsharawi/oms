@@ -49,9 +49,12 @@ query EvListEvents($orgId: UUID!) @auth(level: USER) {
 
 # WRITE: needs edit (use 'manage' for settings, deletes and money corrections)
 mutation EvCreateEvent($orgId: UUID!, $title: String!, $startsAt: Timestamp!) @auth(level: USER) @transaction {
-  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
-    @check(expr: "this != null", message: "You do not have access to Events") {
-    level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events")
+  # In MUTATIONS the lookup must sit inside `query @redact { ... }` (in queries it is a plain top-level field)
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events")
+    }
   }
   evEvent_insert(data: {orgId: $orgId, title: $title, startsAt: $startsAt})
   auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.create", entity: "event", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -60,6 +63,7 @@ mutation EvCreateEvent($orgId: UUID!, $title: String!, $startsAt: Timestamp!) @a
 - **Every update and delete must also filter by `orgId`**, so a record from another organization can never be touched, even with a guessed id:
   `evEvent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {...})`
 - Every mutation writes one `auditEvent_insert` in the same `@transaction`.
+- To use a value from a lookup in a later step, read it from `response.query.<field>` in an `_expr` (see `AcceptInvite` in `connector/core.gql`).
 - `@check` messages are shown to users as written. Write plain, helpful sentences.
 - **Public operations** (`@auth(level: PUBLIC)`) are allowed only for the public flows the demo already had: event registration, donation intent, volunteer sign-up, scan-to-report, school application, imam service booking. Public operations may only **insert**. Set the status server-side (e.g. `status: "new"`), never return other people's data, and validate inputs with `@auth(expr: ...)` on `vars` where you can, for example lengths and allowed values.
 - No operation without `@auth`. No `NO_ACCESS` operations unless you explain why.

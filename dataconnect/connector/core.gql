@@ -20,15 +20,17 @@ query MyInvites @auth(level: USER_EMAIL_VERIFIED) {
 }
 
 mutation AcceptInvite($orgId: UUID!, $module: String!) @auth(level: USER_EMAIL_VERIFIED) @transaction {
-  invite(key: {orgId: $orgId, email_expr: "auth.token.email", module: $module})
-    @check(expr: "this != null", message: "This invitation was not found or was already used") {
-    level
+  query @redact {
+    invite(key: {orgId: $orgId, email_expr: "auth.token.email", module: $module})
+      @check(expr: "this != null", message: "This invitation was not found or was already used") {
+      level
+    }
   }
   access_upsert(data: {
     orgId: $orgId
     userUid_expr: "auth.uid"
     module: $module
-    level_expr: "response.invite.level"
+    level_expr: "response.query.invite.level"
     email_expr: "auth.token.email"
   })
   invite_delete(key: {orgId: $orgId, email_expr: "auth.token.email", module: $module})
@@ -58,18 +60,22 @@ mutation CreateOrg($name: String!, $nameAr: String, $city: String, $region: Stri
 
 # ---------- Organization admin (module "admin") ----------
 mutation UpdateOrg($orgId: UUID!, $name: String!, $nameAr: String, $city: String, $region: String, $timezone: String, $salahMasjidId: String) @auth(level: USER) @transaction {
-  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
-    @check(expr: "this != null", message: "You do not have access to organization settings") {
-    level @check(expr: "this == 'manage'", message: "Only organization admins can change settings")
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "You do not have access to organization settings") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can change settings")
+    }
   }
   org_update(id: $orgId, data: {name: $name, nameAr: $nameAr, city: $city, region: $region, timezone: $timezone, salahMasjidId: $salahMasjidId})
   auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "org.update", entity: "org", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
 mutation SetModuleEnabled($orgId: UUID!, $module: String!, $enabled: Boolean!) @auth(level: USER) @transaction {
-  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
-    @check(expr: "this != null", message: "You do not have access to organization settings") {
-    level @check(expr: "this == 'manage'", message: "Only organization admins can switch modules")
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "You do not have access to organization settings") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can switch modules")
+    }
   }
   orgModule_upsert(data: {orgId: $orgId, module: $module, enabled: $enabled})
   auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "module.toggle", entity: "module", entityId: $module, actorEmail_expr: "auth.token.email"})
@@ -87,18 +93,22 @@ query Members($orgId: UUID!) @auth(level: USER) {
 mutation InviteMember($orgId: UUID!, $email: String!, $module: String!, $level: String!)
   @auth(expr: "vars.level in ['view', 'edit', 'manage'] && vars.module in ['admin', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral']")
   @transaction {
-  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
-    @check(expr: "this != null", message: "You do not have access to members") {
-    level @check(expr: "this == 'manage'", message: "Only organization admins can invite people")
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "You do not have access to members") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can invite people")
+    }
   }
   invite_upsert(data: {orgId: $orgId, email: $email, module: $module, level: $level})
   auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "invite.create", entity: "invite", entityId: $module, summary: $email, actorEmail_expr: "auth.token.email"})
 }
 
 mutation CancelInvite($orgId: UUID!, $email: String!, $module: String!) @auth(level: USER) @transaction {
-  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
-    @check(expr: "this != null", message: "You do not have access to members") {
-    level @check(expr: "this == 'manage'", message: "Only organization admins can cancel invitations")
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "You do not have access to members") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can cancel invitations")
+    }
   }
   invite_delete(key: {orgId: $orgId, email: $email, module: $module})
 }
@@ -106,18 +116,22 @@ mutation CancelInvite($orgId: UUID!, $email: String!, $module: String!) @auth(le
 mutation SetAccess($orgId: UUID!, $userUid: String!, $module: String!, $level: String!, $email: String)
   @auth(expr: "vars.level in ['view', 'edit', 'manage'] && vars.module in ['admin', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral']")
   @transaction {
-  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
-    @check(expr: "this != null", message: "You do not have access to members") {
-    level @check(expr: "this == 'manage'", message: "Only organization admins can change access")
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "You do not have access to members") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can change access")
+    }
   }
   access_upsert(data: {orgId: $orgId, userUid: $userUid, module: $module, level: $level, email: $email})
   auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "access.set", entity: "access", entityId: $module, summary: $email, actorEmail_expr: "auth.token.email"})
 }
 
 mutation RemoveAccess($orgId: UUID!, $userUid: String!, $module: String!) @auth(level: USER) @transaction {
-  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
-    @check(expr: "this != null", message: "You do not have access to members") {
-    level @check(expr: "this == 'manage'", message: "Only organization admins can remove access")
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "You do not have access to members") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can remove access")
+    }
   }
   access_delete(key: {orgId: $orgId, userUid: $userUid, module: $module})
   auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "access.remove", entity: "access", entityId: $module, actorEmail_expr: "auth.token.email"})
