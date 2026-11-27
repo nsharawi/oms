@@ -1,0 +1,167 @@
+# ───────────────────────── People (community CRM and membership) ─────────────────────────
+# Prefix Pp. Every table belongs to one organization (org) and is read/written only through
+# operations in connector/people.gql that check Access(org, user, "people").
+# This is the masjid's community directory. It is NOT the sign-in access list (core Access table).
+
+# A membership plan with an annual price. coversHousehold = renewing one member renews the household's members on this plan.
+type PpPlan @table(plural: "ppPlans") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  priceCents: Int!
+  coversHousehold: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PpHousehold @table(plural: "ppHouseholds") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  address: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# status: "none" (not a member) | "pending" (applied, awaiting approval and dues) | "active".
+# "Expired" is derived: status "active" with expiresOn in the past.
+# tags: comma-separated keys from a fixed set (volunteer, donor, teacher, parent, youth, newcomer, followup).
+type PpPerson @table(plural: "ppPersons") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  firstName: String!
+  lastName: String!
+  email: String
+  phone: String
+  household: PpHousehold
+  status: String! @default(value: "none")
+  plan: PpPlan
+  appliedOn: Date
+  memberSince: Date
+  expiresOn: Date
+  tags: String
+  starred: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Private office notes about a person.
+type PpNote @table(plural: "ppNotes") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  person: PpPerson!
+  body: String!
+  authorEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Membership dues payments (money in cents). method: "cash" | "card" | "check". Card processing is not connected:
+# a card payment here is a record of a payment taken elsewhere.
+type PpPayment @table(plural: "ppPayments") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  person: PpPerson!
+  plan: PpPlan
+  amountCents: Int!
+  method: String!
+  paidOn: Date!
+  periodEnd: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Board, committee and staff roles (the masjid's own directory, not app access).
+# groupKey: "board" | "staff" | "finance" | "education" | "events" | "facility" | "outreach"
+# role: "chair" | "vice" | "treasurer" | "secretary" | "director" | "member" | "imam" | "facmgr" | "office" | "youthdir" | "staffm"
+type PpRole @table(plural: "ppRoles") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  person: PpPerson!
+  groupKey: String!
+  role: String!
+  startsOn: Date!
+  endsOn: Date
+  extension: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Saved smart lists. match: "all" | "any". Rules live in PpListRule.
+type PpList @table(plural: "ppLists") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  match: String! @default(value: "all")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# field: "status" | "tag" | "group" | "flag"
+type PpListRule @table(plural: "ppListRules") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  list: PpList!
+  position: Int!
+  field: String!
+  value: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Message log. Email and SMS sending are not connected, so status is always "not_sent".
+# channel: "email" | "sms". target: a saved list id, a built-in list key ("sys:expired"…) or "person:<id>".
+type PpMessage @table(plural: "ppMessages") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  channel: String!
+  target: String!
+  targetLabel: String!
+  subject: String
+  body: String!
+  recipientCount: Int!
+  status: String! @default(value: "not_sent")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# General Assembly meetings and check-ins.
+type PpAssembly @table(plural: "ppAssemblies") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  title: String!
+  meetingOn: Date!
+  quorumPercent: Int! @default(value: 25)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PpAttendance @table(plural: "ppAttendances") @unique(fields: ["assembly", "person"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  assembly: PpAssembly!
+  person: PpPerson!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Pairs of records someone marked as "not a duplicate" in Merge & fix. pairKey = "<smaller id>|<larger id>".
+type PpDupIgnore @table(plural: "ppDupIgnores") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  pairKey: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
