@@ -120,6 +120,26 @@ module.exports = async function (t) {
     if (x.ok) throw new Error('a line for another organization was accepted');
   });
 
+  await t.step('waitlist and cancellation flows are saved', async () => {
+    const w = await t.m('EvPublicJoinWaitlist', { orgId: t.orgId, eventId, name: 'Wait Person', email: 'wait@example.org', quantity: 2 });
+    if (!w.ok) throw new Error('join waitlist: ' + w.error);
+    let a = await t.q('EvAttendees', { orgId: t.orgId, eventId });
+    const wl = a.data.evWaitlists.find((x) => x.name === 'Wait Person');
+    const ev = (await t.q('EvListEvents', { orgId: t.orgId })).data.evEvents.find((x) => x.id === eventId);
+    const regId = await page.evaluate(() => crypto.randomUUID());
+    const g = await t.m('EvWaitlistGiveSpot', { orgId: t.orgId, id: wl.id, regId, eventId, ticketTypeId: ev.ticketTypes[0].id });
+    if (!g.ok) throw new Error('give spot: ' + g.error);
+    a = await t.q('EvAttendees', { orgId: t.orgId, eventId });
+    if (!a.data.evRegistrations.some((r) => r.id === regId && r.name === 'Wait Person')) throw new Error('registration from waitlist missing');
+    if (a.data.evWaitlists.some((x) => x.id === wl.id)) throw new Error('still waiting');
+    const mine = await t.q('EvMine', { orgId: t.orgId });
+    const own = mine.data.evRegistrations.find((r) => r.status === 'registered');
+    const c = await t.m('EvCancelMyRegistration', { orgId: t.orgId, id: own.id });
+    if (!c.ok) throw new Error('cancel: ' + c.error);
+    const again = await t.m('EvCancelMyRegistration', { orgId: t.orgId, id: own.id });
+    if (again.ok) throw new Error('cancelled twice');
+  });
+
   await t.step('cross-organization: a guessed id from another organization is denied', async () => {
     const r = await t.m('EvUpdateEvent', { orgId: t.otherOrgId, id: eventId, title: 'Hijacked', category: 'youth', startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), repeatWeekly: false, seating: 'open' });
     if (r.ok) throw new Error('update across organizations was accepted');
