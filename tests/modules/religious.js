@@ -116,7 +116,11 @@ module.exports = async function (t) {
     await t.go('religious');
     await t.waitText(/Religious services/);
     await tab('services');
-    await t.waitText(/Public Visitor/);
+    try { await t.waitText(/Public Visitor/); } catch (e) {
+      const st = await page.evaluate(() => ({ text: document.querySelector('#main').textContent.replace(/\s+/g, ' ').slice(0, 1500), dlg: document.getElementById('dlg').classList.contains('on'), lv: window.MH.can('religious', 'edit') }));
+      const q = await t.q('RlRequests', { orgId: t.orgId });
+      throw new Error('Public Visitor missing: ' + JSON.stringify(st) + ' requests=' + JSON.stringify(q).slice(0, 600));
+    }
     await click('.rl_pub [data-act="rl_book"]');
     await click('#dlg [data-act="rl_bkSv"][data-v="nikah"]');
     await dlg('.rl_days');
