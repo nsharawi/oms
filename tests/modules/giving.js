@@ -158,6 +158,28 @@ module.exports = async function (t) {
     await t.shot('06-overview');
   });
 
+  await t.step('monthly plan, donor edit, void, cancel pledge, close campaign', async () => {
+    let m = await manage();
+    const bilal = m.gvDonors.find((d) => d.name === 'Bilal Rashid');
+    must(await t.m('GvUpdateDonor', { id: bilal.id, name: 'Bilal Rashid', email: 'bilal.r@example.com', phone: '(408) 555-0101', notes: null }), 'update donor');
+    denied(await t.m('GvCreatePlan', { donorId: bilal.id, fundId, amountCents: 5000, designation: 'zakat', dayOfMonth: 1 }), 'zakat plan on a non-zakat fund');
+    const plan = must(await t.m('GvCreatePlan', { donorId: bilal.id, fundId, amountCents: 5000, designation: 'general', dayOfMonth: 1 }), 'create plan').gvPlan_insert.id;
+    must(await t.m('GvRecordPlanPayment', { planId: plan, donorId: bilal.id, fundId, amountCents: 5000, designation: 'general', method: 'cash', checkNumber: null, receivedOn: '2026-11-27' }), 'plan payment');
+    must(await t.m('GvSetPlanStatus', { id: plan, status: 'paused' }), 'pause plan');
+    denied(await t.m('GvRecordPlanPayment', { planId: plan, donorId: bilal.id, fundId, amountCents: 5000, designation: 'general', method: 'cash', checkNumber: null, receivedOn: '2026-11-27' }), 'payment on a paused plan');
+    m = await manage();
+    if (m.gvDonors.find((d) => d.id === bilal.id).email !== 'bilal.r@example.com') throw new Error('donor not updated');
+    const g = m.gvGifts.find((x) => x.plan && x.plan.id === plan);
+    must(await t.m('GvVoidGift', { id: g.id }), 'void gift');
+    must(await t.m('GvCancelPledge', { id: m.gvPledges[0].id }), 'cancel pledge');
+    const zid = must(await t.m('GvCreateFund', { name: 'Old drive', story: null, goalCents: 10000, endsOn: null, zakatEligible: false, featured: false }), 'fund').gvFund_insert.id;
+    must(await t.m('GvSetFundStatus', { id: zid, status: 'closed' }), 'close fund');
+    denied(await t.m('GvDonate', { fundId: zid, amountCents: 5000, feeCents: 0, designation: 'general', frequency: 'once', anonymous: false, dedicationType: '', dedicationName: '', donorName: 'X', donorEmail: 'x@example.org', receivedOn: '2026-11-27' }), 'donation to a closed campaign');
+    m = await manage();
+    if (m.gvGifts.find((x) => x.id === g.id).status !== 'void') throw new Error('gift not void');
+    await page.evaluate(() => { MH.invalidate('giving.'); MH.render(); });
+  });
+
   await t.step('cross-organization ids are denied', async () => {
     const m = await manage();
     const donorId = m.gvDonors[0].id;
