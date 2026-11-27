@@ -1,0 +1,250 @@
+# ───────────────────────── Funeral services (prefix Fn) ─────────────────────────
+# Sensitive: case details, family contacts, costs, custody and documents are read only through
+# operations that require `edit` on module "funeral". `view` users read FnAnnouncement only.
+# Money is in cents. Status sets are listed next to each field.
+
+# A funeral case (intake, janazah, ta'ziyah, costs and California compliance details)
+type FnCase @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  gender: String!            # m | f  (decides the ghusl team)
+  age: Int
+  diedAt: Timestamp!
+  birthDate: Date
+  placeType: String!         # hosp | home | care | other
+  placeName: String
+  releaseStatus: String!     # pending | released | coroner
+  coordinator: String
+  nokName: String!
+  nokRelation: String
+  nokPhone: String!
+  # janazah
+  janazahAt: Timestamp
+  janazahPrayer: String      # fajr | dhuhr | asr | maghrib | isha | jumuah
+  janazahPlace: String       # hall | yard
+  announcedAt: Timestamp
+  # ta'ziyah (condolences)
+  tazWhere: String
+  tazDays: String
+  tazTimes: String
+  # cemetery: own = the masjid's plot sections; dir = a cemetery from the static directory
+  cemKind: String            # own | dir
+  cemDirId: String
+  cemName: String
+  cemCity: String
+  cemState: String
+  # costs (cents)
+  costKafan: Int! @default(value: 0)
+  costTransport: Int! @default(value: 0)
+  costPlot: Int! @default(value: 0)
+  costOpen: Int! @default(value: 0)
+  costPermit: Int! @default(value: 0)
+  fundCents: Int! @default(value: 0)
+  familyPaid: Boolean! @default(value: false)
+  # California compliance details
+  coronerStatus: String! @default(value: "unknown")   # unknown | no | yes
+  medicalCertifiedAt: Timestamp
+  refrigerated: Boolean! @default(value: false)
+  gplGiven: Boolean! @default(value: false)
+  containerRule: String! @default(value: "unknown")  # unknown | shroud | container
+  feName: String
+  feLicense: String
+  feAddress: String
+  fdName: String
+  fdLicense: String
+  rtcName: String
+  rtcRelation: String
+  rtcCategory: Int! @default(value: 0)               # 0 = not set, 1..9 = HSC §7100 order
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Workflow step state: step in dc | permit | transport | ghusl | kafan | salah | burial
+type FnCaseStep @table(key: ["funeralCase", "step"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  step: String!
+  responsible: String
+  doneAt: Timestamp
+  doneByEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FnContact @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  name: String!
+  relation: String
+  phone: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Worksheets and generated documents. doc in vs11 | vs9 | rtc | sgs | auth.
+# status in ns (not started) | ip (in progress) | cp (complete) | fd (filed). values: worksheet fields keyed by item.
+type FnDocument @table(key: ["funeralCase", "doc"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  doc: String!
+  status: String!
+  values: Any
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Ghusl volunteers. gender m = brothers' team, f = sisters' team.
+type FnTeamMember @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  gender: String!
+  phone: String!
+  onCall: Boolean! @default(value: true)
+  isLead: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FnCaseTeam @table(key: ["funeralCase", "member"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  member: FnTeamMember!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Public janazah announcement: the only funeral record `view` users can read.
+# status: not_sent (messaging is not connected yet). channels: comma list of display, sms, email.
+type FnAnnouncement @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  deceasedName: String!
+  janazahAt: Timestamp!
+  janazahPrayer: String!
+  place: String!
+  burialPlace: String
+  note: String
+  channels: String!
+  status: String! @default(value: "not_sent")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# The masjid's own burial section(s). Plots 1..plotCount; only non-available plots have an FnPlot row.
+type FnSection @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  code: String!
+  cemetery: String!
+  address: String
+  plotCount: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# status: res (reserved for a case or pre-reserved for a member) | occ (occupied)
+type FnPlot @table(key: ["section", "number"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  section: FnSection!
+  number: Int!
+  status: String!
+  funeralCase: FnCase
+  holderName: String
+  holderPhone: String
+  reservedAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Funeral fund ledger. kind: opening | gift. Payouts are the cases' fundCents.
+type FnFundEntry @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  kind: String!
+  amountCents: Int!
+  source: String
+  receivedAt: Timestamp!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Fleet. kind: hearse | van
+type FnVehicle @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  plate: String!
+  capacity: Int!
+  inMaintenance: Boolean! @default(value: false)
+  miles: Int
+  serviceDue: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Drivers and staff. role: fd | tech | vol. Only establishment staff may drive remains.
+type FnStaff @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  role: String!
+  license: String
+  isEstablishment: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# kind: first | masjid | cem.  status: sched | enroute | picked | deliv
+type FnTrip @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  kind: String!
+  vehicle: FnVehicle!
+  driver: FnStaff!
+  fromPlace: String!
+  toPlace: String!
+  startsAt: Timestamp!
+  durationMin: Int!
+  status: String! @default(value: "sched")
+  permitOnBoard: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Chain of custody: one row per handoff
+type FnCustody @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  at: Timestamp!
+  fromParty: String!
+  toParty: String!
+  staffName: String!
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
