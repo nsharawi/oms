@@ -1,0 +1,28 @@
+{
+ "note": "Demo sample data is inserted by the EvSeedDemo mutation (dataconnect/connector/events.gql). This file documents it.",
+ "events": [
+  "Friday Night Tafsir Halaqa",
+  "Youth Basketball Night",
+  "Family Winter Dinner",
+  "Open House: Visit Our Masjid",
+  "New Muslim Brunch"
+ ],
+ "ticketTypes": [
+  "General admission",
+  "Player (13-18)",
+  "Adult",
+  "Child (5-12)",
+  "Family (2 adults + 3 kids)",
+  "Visitor",
+  "Guest"
+ ],
+ "registrations": [
+  "Omar Haddad",
+  "Bilal Hassan",
+  "Yusuf Ibrahim",
+  "Fatima Noor",
+  "Khalid Mansour",
+  "Aisha Rahman",
+  "Huda Nasser"
+ ]
+}

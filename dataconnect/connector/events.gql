@@ -1,0 +1,319 @@
+# ───────────────────────── Events operations (prefix Ev) ─────────────────────────
+# Reads need view; attendee data (names, emails) needs edit; writes need edit.
+# Public: EvPublicRegister and EvPublicJoinWaitlist only insert, only into a published event of that
+# organization, with server-set status, length/range-checked inputs and no data returned beyond the new id.
+
+# ---------- Reads ----------
+query EvListEvents($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Events") { level }
+  evEvents(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}]) {
+    id title category startsAt endsAt repeatWeekly location host description seating status updatedAt
+    ticketTypes: evTicketTypes_on_event(orderBy: [{sortOrder: ASC}]) { id name priceCents capacity sortOrder }
+  }
+  # Ticket counts only (no names): one row per ticket line of an active registration
+  evRegItems(where: {orgId: {eq: $orgId}, registration: {status: {eq: "registered"}}}) {
+    quantity event { id } ticketType { id } registration { sessionDate }
+  }
+  evWaitlists(where: {orgId: {eq: $orgId}, status: {eq: "waiting"}}) { id quantity sessionDate event { id } }
+}
+
+query EvAttendees($orgId: UUID!, $eventId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Events") {
+    level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to see attendees")
+  }
+  evRegistrations(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{createdAt: DESC}]) {
+    id name email phone section status checkedIn checkedInAt paidAt paidMethod sessionDate createdAt
+    evRegItems_on_registration { quantity ticketType { id name priceCents } }
+  }
+  evWaitlists(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}, status: {eq: "waiting"}}, orderBy: [{createdAt: ASC}]) {
+    id name email quantity sessionDate ownerUid createdAt
+  }
+  evMessages(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{createdAt: DESC}]) {
+    id audience subject recipientCount delivery createdAt
+  }
+}
+
+# The signed-in person's own registrations and waitlist places
+query EvMine($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Events") { level }
+  evRegistrations(where: {orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}}, orderBy: [{createdAt: DESC}]) {
+    id name email phone section status checkedIn checkedInAt paidAt paidMethod sessionDate createdAt
+    event { id title startsAt endsAt location repeatWeekly }
+    evRegItems_on_registration { quantity ticketType { id name priceCents } }
+  }
+  evWaitlists(where: {orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}, status: {eq: "waiting"}}) {
+    id quantity sessionDate event { id }
+  }
+}
+
+# ---------- Events and ticket types ----------
+mutation EvCreateEvent($orgId: UUID!, $title: String!, $category: String!, $startsAt: Timestamp!, $endsAt: Timestamp!, $repeatWeekly: Boolean!,
+  $location: String, $host: String, $description: String, $seating: String!, $status: String!)
+  @auth(expr: "auth.uid != null && vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family'] && vars.status in ['draft', 'published']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+  }
+  evEvent_insert(data: {orgId: $orgId, title: $title, category: $category, startsAt: $startsAt, endsAt: $endsAt, repeatWeekly: $repeatWeekly,
+    location: $location, host: $host, description: $description, seating: $seating, status: $status})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.create", entity: "event", entityId_expr: "string(response.evEvent_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvUpdateEvent($orgId: UUID!, $id: UUID!, $title: String!, $category: String!, $startsAt: Timestamp!, $endsAt: Timestamp!, $repeatWeekly: Boolean!,
+  $location: String, $host: String, $description: String, $seating: String!)
+  @auth(expr: "auth.uid != null && vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evEvents(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This event was not found in your organization") { id }
+  }
+  evEvent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, category: $category, startsAt: $startsAt, endsAt: $endsAt,
+    repeatWeekly: $repeatWeekly, location: $location, host: $host, description: $description, seating: $seating, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.update", entity: "event", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvSetEventStatus($orgId: UUID!, $id: UUID!, $status: String!)
+  @auth(expr: "auth.uid != null && vars.status in ['draft', 'published']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evEvents(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This event was not found in your organization") { id }
+  }
+  evEvent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.status", entity: "event", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvAddTicketType($orgId: UUID!, $eventId: UUID!, $name: String!, $priceCents: Int!, $capacity: Int!, $sortOrder: Int!)
+  @auth(expr: "auth.uid != null && vars.name.size() >= 1 && vars.name.size() <= 80 && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.capacity >= 1 && vars.capacity <= 100000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evEvents(where: {id: {eq: $eventId}, orgId: {eq: $orgId}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This event was not found in your organization") { id }
+  }
+  evTicketType_insert(data: {orgId: $orgId, eventId: $eventId, name: $name, priceCents: $priceCents, capacity: $capacity, sortOrder: $sortOrder})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "ticket.create", entity: "ticketType", entityId_expr: "string(vars.eventId)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvUpdateTicketType($orgId: UUID!, $id: UUID!, $name: String!, $priceCents: Int!, $capacity: Int!, $sortOrder: Int!)
+  @auth(expr: "auth.uid != null && vars.name.size() >= 1 && vars.name.size() <= 80 && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.capacity >= 1 && vars.capacity <= 100000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evTicketTypes(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This ticket type was not found") { id }
+  }
+  evTicketType_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, priceCents: $priceCents, capacity: $capacity, sortOrder: $sortOrder, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "ticket.update", entity: "ticketType", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvDeleteTicketType($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evTicketTypes(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This ticket type was not found") { id }
+    evRegItems(where: {ticketType: {id: {eq: $id}}, orgId: {eq: $orgId}}, limit: 1)
+      @check(expr: "this.size() == 0", message: "This ticket type already has registrations, so it can't be removed") { id }
+  }
+  evTicketType_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "ticket.delete", entity: "ticketType", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+# ---------- Public flows (insert only) ----------
+# Registration with one line per ticket type. The client chooses the registration id so the lines can
+# reference it; every line must point at that id, this organization and this event.
+mutation EvPublicRegister($orgId: UUID!, $id: UUID!, $eventId: UUID!, $sessionDate: Date, $name: String!, $email: String!, $phone: String,
+  $section: String!, $items: [EvRegItem_Data!]!)
+  @auth(expr: "vars.name.size() >= 1 && vars.name.size() <= 120 && vars.email.size() <= 160 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && (!has(vars.phone) || vars.phone == null || vars.phone.size() <= 40) && vars.section in ['', 'bro', 'sis', 'fam'] && vars.items.size() >= 1 && vars.items.size() <= 10 && vars.items.all(i, i.quantity >= 1 && i.quantity <= 10 && i.registrationId == vars.id && i.orgId == vars.orgId && i.eventId == vars.eventId)")
+  @transaction {
+  query @redact {
+    evEvents(where: {id: {eq: $eventId}, orgId: {eq: $orgId}, status: {eq: "published"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This event is not open for registration") { id }
+  }
+  evRegistration_insert(data: {id: $id, orgId: $orgId, eventId: $eventId, sessionDate: $sessionDate, name: $name, email: $email, phone: $phone, section: $section,
+    status: "registered", checkedIn: false})
+  evRegItem_insertMany(data: $items)
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "registration.create", entity: "registration", entityId_expr: "string(vars.id)", summary: $name, actorUid: "public"})
+}
+
+mutation EvPublicJoinWaitlist($orgId: UUID!, $eventId: UUID!, $sessionDate: Date, $name: String!, $email: String!, $quantity: Int!)
+  @auth(expr: "vars.name.size() >= 1 && vars.name.size() <= 120 && vars.email.size() <= 160 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && vars.quantity >= 1 && vars.quantity <= 10")
+  @transaction {
+  query @redact {
+    evEvents(where: {id: {eq: $eventId}, orgId: {eq: $orgId}, status: {eq: "published"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This event is not open for registration") { id }
+  }
+  evWaitlist_insert(data: {orgId: $orgId, eventId: $eventId, sessionDate: $sessionDate, name: $name, email: $email, quantity: $quantity, status: "waiting"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "waitlist.join", entity: "waitlist", entityId_expr: "string(vars.eventId)", summary: $name, actorUid: "public"})
+}
+
+# ---------- The signed-in person's own records ----------
+mutation EvCancelMyRegistration($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") { level }
+    evRegistrations(where: {id: {eq: $id}, orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}, status: {eq: "registered"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This registration was not found") { id }
+  }
+  evRegistration_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}}}, data: {status: "cancelled", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "registration.cancel", entity: "registration", entityId_expr: "string(vars.id)", summary: "self", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvLeaveMyWaitlist($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") { level }
+    evWaitlists(where: {id: {eq: $id}, orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}, status: {eq: "waiting"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This waitlist place was not found") { id }
+  }
+  evWaitlist_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}}}, data: {status: "left", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "waitlist.leave", entity: "waitlist", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+# ---------- Organizer actions on registrations ----------
+mutation EvSetCheckIn($orgId: UUID!, $id: UUID!, $checkedIn: Boolean!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evRegistrations(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "registered"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This registration was not found") { id }
+  }
+  evRegistration_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {checkedIn: $checkedIn, checkedInAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "registration.checkin", entity: "registration", entityId_expr: "string(vars.id)", summary_expr: "vars.checkedIn ? 'in' : 'undo'", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvRecordPayment($orgId: UUID!, $id: UUID!, $method: String!)
+  @auth(expr: "auth.uid != null && vars.method in ['cash', 'card', 'check', 'other']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evRegistrations(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "registered"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This registration was not found") { id }
+  }
+  evRegistration_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {paidAt_expr: "request.time", paidMethod: $method, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "registration.payment", entity: "registration", entityId_expr: "string(vars.id)", summary: $method, actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvCancelRegistration($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evRegistrations(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "registered"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This registration was not found") { id }
+  }
+  evRegistration_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "cancelled", checkedIn: false, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "registration.cancel", entity: "registration", entityId_expr: "string(vars.id)", summary: "organizer", actorEmail_expr: "auth.token.email"})
+}
+
+# Give a waitlisted person a spot: the waitlist row becomes "accepted" and a registration is created for them.
+mutation EvWaitlistGiveSpot($orgId: UUID!, $id: UUID!, $regId: UUID!, $eventId: UUID!, $ticketTypeId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evWaitlists(where: {id: {eq: $id}, orgId: {eq: $orgId}, event: {id: {eq: $eventId}}, status: {eq: "waiting"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This person is no longer on the waitlist") { name email quantity sessionDate ownerUid }
+    evTicketTypes(where: {id: {eq: $ticketTypeId}, orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This ticket type was not found") { id }
+  }
+  evRegistration_insert(data: {id: $regId, orgId: $orgId, eventId: $eventId, sessionDate_expr: "response.query.evWaitlists[0].sessionDate",
+    name_expr: "response.query.evWaitlists[0].name", email_expr: "response.query.evWaitlists[0].email", ownerUid_expr: "response.query.evWaitlists[0].ownerUid",
+    section: "", status: "registered", checkedIn: false})
+  evRegItem_insert(data: {orgId: $orgId, eventId: $eventId, registrationId: $regId, ticketTypeId: $ticketTypeId, quantity_expr: "response.query.evWaitlists[0].quantity"})
+  evWaitlist_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "accepted", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "waitlist.accept", entity: "waitlist", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvWaitlistRemove($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evWaitlists(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "waiting"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This person is no longer on the waitlist") { id }
+  }
+  evWaitlist_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "removed", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "waitlist.remove", entity: "waitlist", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+# Messages are recorded only: email/SMS sending is not connected yet (delivery = "not_connected").
+mutation EvRecordMessage($orgId: UUID!, $eventId: UUID!, $audience: String!, $subject: String!, $body: String!, $recipientCount: Int!)
+  @auth(expr: "auth.uid != null && vars.audience in ['all', 'notin', 'wait'] && vars.subject.size() >= 1 && vars.subject.size() <= 200 && vars.body.size() >= 1 && vars.body.size() <= 5000 && vars.recipientCount >= 0")
+  @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evEvents(where: {id: {eq: $eventId}, orgId: {eq: $orgId}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This event was not found in your organization") { id }
+  }
+  evMessage_insert(data: {orgId: $orgId, eventId: $eventId, audience: $audience, subject: $subject, body: $body, recipientCount: $recipientCount, delivery: "not_connected"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "message.record", entity: "event", entityId_expr: "string(vars.eventId)", summary: $subject, actorEmail_expr: "auth.token.email"})
+}
+
+# ---------- Demo sample data (demo organizations only; organization admins) ----------
+mutation EvSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  e1: evEvent_insert(data: {orgId: $orgId, title: "Friday Night Tafsir Halaqa", category: "lectures", startsAt_expr: "request.time + duration('30h')", endsAt_expr: "request.time + duration('31.5h')", repeatWeekly: true, location: "Main prayer hall", host: "Sh. Ahmad Karim", description: "A weekly halaqa going through Surat Al-Kahf verse by verse, with time for questions. Tea and dates after the session.", seating: "split", status: "published"})
+  e2: evEvent_insert(data: {orgId: $orgId, title: "Youth Basketball Night", category: "youth", startsAt_expr: "request.time + duration('54h')", endsAt_expr: "request.time + duration('56.5h')", repeatWeekly: false, location: "Multipurpose hall", host: "Youth committee", description: "Pickup games for ages 13 to 18, Maghrib in congregation and pizza after. Bring indoor shoes.", seating: "open", status: "published"})
+  e3: evEvent_insert(data: {orgId: $orgId, title: "Family Winter Dinner", category: "family", startsAt_expr: "request.time + duration('200h')", endsAt_expr: "request.time + duration('202.5h')", repeatWeekly: false, location: "Community hall", host: "Events committee", description: "Dinner after Maghrib, a short reminder and activities for children. Proceeds support the winter coat drive.", seating: "family", status: "published"})
+  e4: evEvent_insert(data: {orgId: $orgId, title: "Open House: Visit Our Masjid", category: "dawah", startsAt_expr: "request.time + duration('380h')", endsAt_expr: "request.time + duration('382h')", repeatWeekly: false, location: "Main entrance", host: "Dawah team", description: "Neighbors and friends of all faiths are invited for a tour, questions and refreshments.", seating: "open", status: "published"})
+  e5: evEvent_insert(data: {orgId: $orgId, title: "New Muslim Brunch", category: "dawah", startsAt_expr: "request.time + duration('520h')", endsAt_expr: "request.time + duration('522h')", repeatWeekly: false, location: "Community hall", host: "Imam Bilal Hassan", description: "A relaxed brunch for new Muslims and their mentors.", seating: "split", status: "draft"})
+  t1: evTicketType_insert(data: {orgId: $orgId, eventId_expr: "response.e1.id", name: "General admission", priceCents: 0, capacity: 120, sortOrder: 0})
+  t2: evTicketType_insert(data: {orgId: $orgId, eventId_expr: "response.e2.id", name: "Player (13-18)", priceCents: 0, capacity: 12, sortOrder: 0})
+  t3: evTicketType_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", name: "Adult", priceCents: 2500, capacity: 120, sortOrder: 0})
+  t4: evTicketType_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", name: "Child (5-12)", priceCents: 1000, capacity: 60, sortOrder: 1})
+  t5: evTicketType_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", name: "Family (2 adults + 3 kids)", priceCents: 7000, capacity: 20, sortOrder: 2})
+  t6: evTicketType_insert(data: {orgId: $orgId, eventId_expr: "response.e4.id", name: "Visitor", priceCents: 0, capacity: 80, sortOrder: 0})
+  t7: evTicketType_insert(data: {orgId: $orgId, eventId_expr: "response.e5.id", name: "Guest", priceCents: 0, capacity: 40, sortOrder: 0})
+  r1: evRegistration_insert(data: {orgId: $orgId, eventId_expr: "response.e2.id", name: "Omar Haddad", email: "omar.haddad@example.com", section: "", status: "registered", checkedIn: false, ownerUid: "sample"})
+  r1i0: evRegItem_insert(data: {orgId: $orgId, eventId_expr: "response.e2.id", registrationId_expr: "response.r1.id", ticketTypeId_expr: "response.t2.id", quantity: 3})
+  r2: evRegistration_insert(data: {orgId: $orgId, eventId_expr: "response.e2.id", name: "Bilal Hassan", email: "bilal.hassan@example.com", section: "", status: "registered", checkedIn: false, ownerUid: "sample"})
+  r2i0: evRegItem_insert(data: {orgId: $orgId, eventId_expr: "response.e2.id", registrationId_expr: "response.r2.id", ticketTypeId_expr: "response.t2.id", quantity: 4})
+  r3: evRegistration_insert(data: {orgId: $orgId, eventId_expr: "response.e2.id", name: "Yusuf Ibrahim", email: "yusuf.ibrahim@example.com", section: "", status: "registered", checkedIn: false, ownerUid: "sample"})
+  r3i0: evRegItem_insert(data: {orgId: $orgId, eventId_expr: "response.e2.id", registrationId_expr: "response.r3.id", ticketTypeId_expr: "response.t2.id", quantity: 5})
+  r4: evRegistration_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", name: "Fatima Noor", email: "fatima.noor@example.com", section: "fam", status: "registered", checkedIn: false, ownerUid: "sample"})
+  r4i0: evRegItem_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", registrationId_expr: "response.r4.id", ticketTypeId_expr: "response.t3.id", quantity: 2})
+  r4i1: evRegItem_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", registrationId_expr: "response.r4.id", ticketTypeId_expr: "response.t4.id", quantity: 2})
+  r5: evRegistration_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", name: "Khalid Mansour", email: "khalid.mansour@example.com", section: "bro", status: "registered", checkedIn: false, ownerUid: "sample"})
+  r5i0: evRegItem_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", registrationId_expr: "response.r5.id", ticketTypeId_expr: "response.t3.id", quantity: 1})
+  r6: evRegistration_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", name: "Aisha Rahman", email: "aisha.rahman@example.com", section: "fam", status: "registered", checkedIn: false, ownerUid: "sample"})
+  r6i0: evRegItem_insert(data: {orgId: $orgId, eventId_expr: "response.e3.id", registrationId_expr: "response.r6.id", ticketTypeId_expr: "response.t5.id", quantity: 1})
+  r7: evRegistration_insert(data: {orgId: $orgId, eventId_expr: "response.e4.id", name: "Huda Nasser", email: "huda.nasser@example.com", section: "", status: "registered", checkedIn: false, ownerUid: "sample"})
+  r7i0: evRegItem_insert(data: {orgId: $orgId, eventId_expr: "response.e4.id", registrationId_expr: "response.r7.id", ticketTypeId_expr: "response.t6.id", quantity: 2})
+  w1: evWaitlist_insert(data: {orgId: $orgId, eventId_expr: "response.e2.id", name: "Hamza Ali", email: "hamza.ali@example.com", quantity: 2, status: "waiting", ownerUid: "sample"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "seed.demo", entity: "event", summary: "Sample events added", actorEmail_expr: "auth.token.email"})
+}

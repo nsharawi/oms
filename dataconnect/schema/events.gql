@@ -1,0 +1,107 @@
+# ───────────────────────── Events (prefix Ev) ─────────────────────────
+# Status sets:
+#   EvEvent.status         "draft" | "published"
+#   EvEvent.category       "lectures" | "youth" | "sisters" | "family" | "fundraiser" | "dawah"
+#   EvEvent.seating        "open" | "split" (brothers/sisters) | "family" (brothers/sisters/family)
+#   EvRegistration.status  "registered" | "cancelled"
+#   EvRegistration.section "" | "bro" | "sis" | "fam"
+#   EvWaitlist.status      "waiting" | "accepted" | "removed" | "left"
+#   EvMessage.delivery     "not_connected" (email/SMS sending is not connected yet)
+# Money is Int cents. Amounts due are computed from ticket prices × quantities, never sent by the client.
+#
+# EvRegistration, EvRegItem and EvWaitlist are written by the public registration flow, which may run
+# without a signed-in user. Their createdBy / ownerUid are therefore nullable (auth.uid is absent then).
+
+type EvEvent @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  title: String!
+  category: String!
+  startsAt: Timestamp!
+  endsAt: Timestamp!
+  repeatWeekly: Boolean! @default(value: false)
+  location: String
+  host: String
+  description: String
+  seating: String! @default(value: "open")
+  status: String! @default(value: "draft")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type EvTicketType @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  event: EvEvent!
+  name: String!
+  priceCents: Int! @default(value: 0)
+  capacity: Int!
+  sortOrder: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type EvRegistration @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  event: EvEvent!
+  # Session date for weekly events; null for one-time events
+  sessionDate: Date
+  name: String!
+  email: String!
+  phone: String
+  section: String! @default(value: "")
+  status: String! @default(value: "registered")
+  checkedIn: Boolean! @default(value: false)
+  checkedInAt: Timestamp
+  # Payment recorded by staff at the door (online card payment is not connected yet)
+  paidAt: Timestamp
+  paidMethod: String
+  ownerUid: String @default(expr: "auth.uid")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type EvRegItem @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  event: EvEvent!
+  registration: EvRegistration!
+  ticketType: EvTicketType!
+  quantity: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type EvWaitlist @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  event: EvEvent!
+  sessionDate: Date
+  name: String!
+  email: String!
+  quantity: Int!
+  status: String! @default(value: "waiting")
+  ownerUid: String @default(expr: "auth.uid")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type EvMessage @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  event: EvEvent!
+  audience: String!
+  subject: String!
+  body: String!
+  recipientCount: Int!
+  delivery: String! @default(value: "not_connected")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
