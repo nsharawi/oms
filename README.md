@@ -37,7 +37,7 @@ Opening `web/` on `localhost` uses the emulators automatically.
 
 Pushing to `main` runs the tests, then deploys hosting and SQL Connect when the repository secret
 `FIREBASE_SERVICE_ACCOUNT` (a service-account JSON key) is set. Without it, the workflow only tests.
-The target project defaults to `paltech-oms`; set the repository variable `FIREBASE_PROJECT_ID` to override.
+The target project defaults to `paltech-oms-app` (display name "paltech-oms"); set the repository variable `FIREBASE_PROJECT_ID` to override.
 
 ## Organizations and access
 

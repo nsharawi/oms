@@ -60,7 +60,7 @@ jobs:
         if: steps.cred.outputs.ok == 'true'
         env:
           SA: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}"
-          PROJECT: "${{ vars.FIREBASE_PROJECT_ID || 'paltech-oms' }}"
+          PROJECT: "${{ vars.FIREBASE_PROJECT_ID || 'paltech-oms-app' }}"
         run: |
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
