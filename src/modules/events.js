@@ -120,7 +120,8 @@ const normReg=r=>({id:r.id,name:r.name,email:r.email,phone:r.phone,sec:r.section
 const qty=r=>r.items.reduce((a,i)=>a+i.q,0);
 const due=r=>r.items.reduce((a,i)=>a+i.q*(i.tt?i.tt.priceCents:0),0);
 const itemsTxt=r=>r.items.map(i=>i.q+' × '+(i.tt?i.tt.name:'')).join(', ');
-const code=id=>'MH-'+(100000+hash(id)%900000);
+const nid=id=>String(id).replace(/-/g,'');
+const code=id=>'MH-'+(100000+hash(nid(id))%900000);
 const myRegsFor=(e,s)=>mine().regs.filter(r=>r.ev&&r.ev.id===e.id&&r.status==='registered'&&(!e.repeat||r.sessionDate===s));
 const myWaitFor=(e,s)=>mine().wait.find(w=>w.event.id===e.id&&(!e.repeat||w.sessionDate===s));
 function priceRange(e){if(!e.tickets.length)return t('ev_noTix');const ps=e.tickets.map(x=>x.price);const mn=Math.min(...ps),mx=Math.max(...ps);return mx===0?t('ev_free'):mn===mx?cents(mn):mn===0?t('ev_free')+' – '+cents(mx):t('ev_from',{p:cents(mn)})}
@@ -208,7 +209,7 @@ function coDlg(errs={}){const c=st.co,e=evOf(c.ev);if(!e)return closeDlg();const
 function ticketDlg(r,ev,fresh){const d=ev.repeatWeekly&&r.sessionDate?new Date(r.sessionDate+'T'+isoT(new Date(ev.startsAt))):new Date(ev.startsAt),ok=r.status==='registered',dueC=due(r);
  openDlg(head(t('ev_mine'))+`<div class="dlg-body num">${fresh?`<div class="success-ic">${ms('check','fill')}</div><div class="t-headline" style="text-align:center">${t('ev_youreIn')}</div><p class="t-body-m muted" style="text-align:center;margin:4px 0 20px">${t('ev_regSaved')}</p>`:''}
   <div class="ticket"><div class="ticket-top"><div class="t-label-m muted">${esc(orgName())}</div><div class="t-title-l" style="margin-top:4px">${esc(ev.title)}</div><div class="t-body-m muted num" style="margin-top:4px">${fDay(d)} · ${fTime(d)}${ev.location?' · '+esc(ev.location):''}</div>${ok?'':`<span class="tag bad" style="margin-top:8px">${t('ev_cancelled')}</span>`}</div>
-  <div class="ticket-cut"></div><div class="ticket-bottom">${ok?qr(r.id):''}<div class="t-title-m">${esc(r.name)}</div><div class="t-body-m muted num">${code(r.id)}</div>
+  <div class="ticket-cut"></div><div class="ticket-bottom">${ok?qr(nid(r.id)):''}<div class="t-title-m">${esc(r.name)}</div><div class="t-body-m muted num">${code(r.id)}</div>
    <div class="t-body-m" style="text-align:center">${esc(itemsTxt(r))}${r.sec?' · '+t('ev_sec_'+r.sec):''}</div>
    <span class="tag ${dueC&&!r.paidAt?'warn':'neutral'} num">${dueC?(r.paidAt?t('ev_paid'):t('ev_dueDoor'))+' '+cents(dueC):t('ev_free')}</span></div></div>
   ${ok&&!fresh?`<button class="btn text st ev_danger" style="margin-top:12px" data-act="ev_cancelAsk" data-id="${r.id}">${t('ev_cancelReg')}</button>`:''}
