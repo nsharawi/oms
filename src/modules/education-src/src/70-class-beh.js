@@ -22,7 +22,7 @@ function incDlg(v={},e={}){const pf=pickStudentFields('i',v);if(!pf){snack(tt('n
 const incVals=()=>({g:val('ed_iG'),sid:val('ed_iS'),type:segV('itype'),cat:val('ed_iC'),loc:val('ed_iL'),day:val('ed_iDay'),desc:val('ed_iD'),act:val('ed_iA'),fol:val('ed_iF'),notify:ckV('i_notify')});
 ACT.ed_incDlg=d=>incDlg({sid:d.id});
 ACT.ed_incSave=(d,el)=>{const v=incVals();if(!v.desc)return incDlg(v,{desc:tt('e_desc')});return save('EdLogIncident',{studentId:v.sid,day:v.day||iso(today()),category:v.cat,severity:v.type||'minor',location:v.loc,description:v.desc,action:v.act,parentNotified:v.notify,followUp:v.fol||null},el,tt('incSaved'),{icon:'report'})};
-function incView(id){const i=SX().inc.find(x=>x.id===id);const s=stu(i.sid);
+function incView(id){if(!SX())return;const i=SX().inc.find(x=>x.id===id);const s=stu(i.sid);
  openDlg(head(eL(BCAT[i.category]||P(i.category,i.category)))+`<div class="dlg-body ed_dlg"><div class="ed_meta" style="margin-bottom:8px">${tg(i.severity==='major'?'bad':'warn',tt(i.severity))}${i.status==='open'?tg('warn',tt('open')):tg('neutral',tt('closedT'))}${i.parentNotified?tg('ok',tt('parentNotified')):tg('bad',tt('notNotified'))}</div>
  ${kvs([['person',tt('student'),esc(s?s.name:'')],['event',tt('date'),esc(fFull(pd(i.day)))],['place',tt('location'),eL(BLOC[i.location]||P(i.location,i.location))],['gavel',tt('actionTaken'),eL(BACT[i.action]||P(i.action,i.action))]])}<div class="t-body-m ed_pre card" style="margin:8px 0">${esc(i.description)}</div>
  ${E(canE(),`<div class="t-title-s" style="margin:12px 0 4px">${et('followUps')}</div>${ck('i_pn',tt('parentNotifiedQ'),i.parentNotified)}${i.followUp?ck('i_fd',tt('folDone',{t:i.followUp}),i.followUpDone):''}`)}</div>

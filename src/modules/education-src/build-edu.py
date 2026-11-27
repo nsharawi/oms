@@ -19,7 +19,7 @@ def ascii_js(t):
             n-=0x10000;o.append('\\u%04x\\u%04x'%(0xD800+(n>>10),0xDC00+(n&0x3FF)))
     return ''.join(o)
 out=ascii_js(out)
-M=os.path.join(D,'..','modules');os.makedirs(os.path.join(M,'education-parts'),exist_ok=True)
+M=os.path.dirname(D);os.makedirs(os.path.join(M,'education-parts'),exist_ok=True)
 open(os.path.join(M,'education.js'),'w',encoding='utf8').write(out)
 i=("/* Education module strings (en/ar). Loaded by modules/education.js. */\nwindow.MH_EDU_I18N=(function(){const W={};const w=o=>Object.assign(W,o);\n"+'\n'.join(i18n)+"\nreturn W})();\n")
 i=ascii_js(i)

@@ -61,7 +61,7 @@ function stfDlg(id,v,e={}){const s=id?staffBy(id):null;v=v||(s?{n:s.name,r:s.rol
 ACT.ed_stfDlg=d=>stfDlg(d.id||null);
 ACT.ed_stfSave=(d,el)=>{const v={n:val('ed_stN'),r:val('ed_stR'),em:val('ed_stE'),ph:val('ed_stP'),h:val('ed_stH'),a:d.id?ckV('st_act'):true},e={};if(!v.n)e.n=tt('e_name');if(!emailOk(v.em))e.em=tt('e_em');if(Object.keys(e).length)return stfDlg(d.id||null,v,e);
  const vars={name:v.n,role:v.r,email:v.em||null,phone:v.ph||null,hiredOn:v.h||null};return d.id?save('EdUpdateStaff',{id:d.id,...vars,active:v.a},el,tt('saved')):save('EdCreateStaff',vars,el,tt('staffAdded'))};
-function ckDlg(id){const c=SX().CK[id]||{};openDlg(head(et('complianceT'))+`<div class="dlg-body ed_dlg"><div class="t-body-m muted">${esc(staffBy(id).name)}</div><div class="form ed_form" style="padding-top:12px">
+function ckDlg(id){if(!SX())return;const c=SX().CK[id]||{};openDlg(head(et('complianceT'))+`<div class="dlg-body ed_dlg"><div class="t-body-m muted">${esc(staffBy(id).name)}</div><div class="form ed_form" style="padding-top:12px">
  ${sel('ed_ckF',tt('ci_fp'),[['none',tt('fp_none')],['pending',tt('pendingDOJ')],['cleared',tt('fp_cleared')]],c.fingerprintStatus||'none')}${tf('ed_ckFd',tt('fpDate'),c.fingerprintOn||'',{type:'date'})}${tf('ed_ckM',tt('ci_mr'),c.reporterTrainedOn||'',{type:'date',help:tt('mrHelp')})}${tf('ed_ckT',tt('ci_tb'),c.tbScreenedOn||'',{type:'date'})}</div></div>${foot(cancelB()+btn('filled','ed_ckSave',null,tt('save'),{id}))}`)}
 ACT.ed_ckDlg=d=>ckDlg(d.id);
 ACT.ed_ckSave=(d,el)=>save('EdSaveStaffCheck',{staffId:d.id,fingerprintStatus:val('ed_ckF'),fingerprintOn:val('ed_ckFd')||null,reporterTrainedOn:val('ed_ckM')||null,tbScreenedOn:val('ed_ckT')||null},el,tt('saved'));

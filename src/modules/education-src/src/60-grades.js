@@ -1,8 +1,8 @@
 /* ---------- gradebook: categories and weights, assignments, scores with flags ---------- */
 const FLAGS=['none','late','missing','exempt'];
 const pctTxt=p=>p==null?'—':Math.round(p)+'%';
-const acSecs=()=>X().sections.filter(isAcad);
-AV.gb=()=>{const w_=need('gr');const head_=areaHead('gb','',tt('gbSub'));if(w_)return head_+w_;const ss=acSecs();
+const acadSecs=()=>X().sections.filter(isAcad);
+AV.gb=()=>{const w_=need('gr');const head_=areaHead('gb','',tt('gbSub'));if(w_)return head_+w_;const ss=acadSecs();
  if(!ss.length)return head_+MH.emptyView('grading',tt('noAcSec'),tt('noAcSecSub'),E(canE(),btn('filled','ed_go','add',tt('addSec'),{v:'acad',t:'sec'})));
  const G=[...new Set(ss.map(s=>s.gradeLevel))].sort((a,b)=>a-b);const g=G.includes(+ui('gbg',G[0]))?+ui('gbg',G[0]):G[0];const term=curTerm();
  return head_+(term?'':note('info',et('noTermNote')))+`<div style="margin-bottom:12px">${chipsK('gbg',G.map(x=>[x,gName(x)]),g)}</div>`+
@@ -34,9 +34,9 @@ ACT.ed_scSave=(d,el)=>{const a=GX().asg.find(x=>x.id===d.a);const f=segV('scf'),
  return save('EdSetScore',{assignmentId:d.a,studentId:d.s,score:s,flag:f,comment:val('ed_scC')||null},el,tt('scoreSaved'))};
 function asgDlg(id,v={},e={}){const s=sec(id);const W_=weightsOf(s);openDlg(head(et('newAsg'))+`<div class="dlg-body ed_dlg"><div class="t-body-m muted">${esc(s.name)}</div><div class="form ed_form" style="padding-top:12px">${tf('ed_aN',tt('title'),v.n,{err:e.n,a:'data-autofocus maxlength="120"'})}
  <div class="row2">${sel('ed_aC',tt('category'),Object.keys(W_).map(c=>[c,L(CATN[c]||P(c,c))+' · '+W_[c]+'%']),v.c||Object.keys(W_)[0])}${tf('ed_aP',tt('points'),v.p??10,{type:'number',err:e.p,a:'inputmode="numeric" min="1"'})}</div>${tf('ed_aD',tt('dueDate'),v.d||iso(addDays(today(),7)),{type:'date',err:e.d})}</div></div>${foot(cancelB()+btn('filled','ed_asgSave',null,tt('assign'),{id}))}`)}
-ACT.ed_asgDlg=d=>{const id=d.id||(acSecs()[0]||{}).id;if(!id){snack(tt('noAcSec'),'error');return}if(!ready('gr')){LD.gr();snack(tt('loadingAtt'),'hourglass_empty');return}asgDlg(id)};
+ACT.ed_asgDlg=d=>{const id=d.id||(acadSecs()[0]||{}).id;if(!id){snack(tt('noAcSec'),'error');return}if(!ready('gr')){LD.gr();snack(tt('loadingAtt'),'hourglass_empty');return}asgDlg(id)};
 ACT.ed_asgSave=(d,el)=>{const v={n:val('ed_aN'),c:val('ed_aC'),p:val('ed_aP'),d:val('ed_aD')},e={};if(!v.n)e.n=tt('e_title');if(!(+v.p>0))e.p=tt('e_pts');if(!v.d)e.d=tt('e_date');if(Object.keys(e).length)return asgDlg(d.id,v,e);
- return save('EdCreateAssignment',{sectionId:d.id,title:v.n,category:v.c,points:+v.p,dueOn:v.d},el,tt('asgSaved'),{icon:'assignment'})};
+ return save('EdCreateAssignment',{sectionId:d.id,title:v.n,category:v.c,points:Math.round(+v.p),dueOn:v.d},el,tt('asgSaved'),{icon:'assignment'})};
 ACT.ed_asgDel=(d,el)=>save('EdDeleteAssignment',{id:d.id},el,tt('removed'));
 function wDlg(id,e){const W_=weightsOf(sec(id));const cats=Object.keys(CATN);openDlg(head(et('editWeights'))+`<div class="dlg-body ed_dlg"><p class="t-body-m muted" style="margin-top:0">${et('wHelp')}</p><div class="form ed_form">${cats.map(c=>tf('ed_w_'+c,L(CATN[c])+' (%)',W_[c]??0,{type:'number',a:'inputmode="numeric" min="0" max="100"'})).join('')}${e?`<div class="ed_err">${esc(e)}</div>`:''}</div></div>${foot(cancelB()+btn('filled','ed_wSave',null,tt('save'),{id}))}`)}
 ACT.ed_wDlg=d=>wDlg(d.id);
