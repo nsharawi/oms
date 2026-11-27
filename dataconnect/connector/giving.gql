@@ -36,7 +36,7 @@ query GvManage($orgId: UUID!) @auth(level: USER) {
   gvReceiptBatches(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) { id year donorCount totalCents createdAt }
 }
 
-mutation GvCreateFund($orgId: UUID!, $name: String!, $story: String, $goalCents: Int!, $endsOn: Date, $zakatEligible: Boolean!, $featured: Boolean!) @auth(expr: "auth.uid != null && vars.name.size() > 0 && vars.name.size() <= 120 && vars.goalCents >= 100 && vars.goalCents <= 10000000000") @transaction {
+mutation GvCreateFund($orgId: UUID!, $name: String!, $story: String, $goalCents: Int!, $endsOn: Date, $zakatEligible: Boolean!, $featured: Boolean!) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120 && vars.goalCents >= 100 && vars.goalCents <= 10000000000") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -47,7 +47,7 @@ mutation GvCreateFund($orgId: UUID!, $name: String!, $story: String, $goalCents:
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "fund.create", entity: "fund", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvUpdateFund($orgId: UUID!, $id: UUID!, $name: String!, $story: String, $goalCents: Int!, $endsOn: Date, $zakatEligible: Boolean!, $featured: Boolean!) @auth(expr: "auth.uid != null && vars.name.size() > 0 && vars.name.size() <= 120 && vars.goalCents >= 100 && vars.goalCents <= 10000000000") @transaction {
+mutation GvUpdateFund($orgId: UUID!, $id: UUID!, $name: String!, $story: String, $goalCents: Int!, $endsOn: Date, $zakatEligible: Boolean!, $featured: Boolean!) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120 && vars.goalCents >= 100 && vars.goalCents <= 10000000000") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -59,7 +59,7 @@ mutation GvUpdateFund($orgId: UUID!, $id: UUID!, $name: String!, $story: String,
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "fund.update", entity: "fund", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvSetFundStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "auth.uid != null && vars.status in ['active', 'closed']") @transaction {
+mutation GvSetFundStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "vars.status in ['active', 'closed']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -71,7 +71,7 @@ mutation GvSetFundStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "fund.status", entity: "fund", summary: $status, actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvCreateDonor($orgId: UUID!, $name: String!, $email: String, $phone: String, $notes: String) @auth(expr: "auth.uid != null && vars.name.size() > 0 && vars.name.size() <= 120") @transaction {
+mutation GvCreateDonor($orgId: UUID!, $name: String!, $email: String, $phone: String, $notes: String) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -82,7 +82,7 @@ mutation GvCreateDonor($orgId: UUID!, $name: String!, $email: String, $phone: St
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "donor.create", entity: "donor", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvUpdateDonor($orgId: UUID!, $id: UUID!, $name: String!, $email: String, $phone: String, $notes: String) @auth(expr: "auth.uid != null && vars.name.size() > 0 && vars.name.size() <= 120") @transaction {
+mutation GvUpdateDonor($orgId: UUID!, $id: UUID!, $name: String!, $email: String, $phone: String, $notes: String) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -94,7 +94,7 @@ mutation GvUpdateDonor($orgId: UUID!, $id: UUID!, $name: String!, $email: String
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "donor.update", entity: "donor", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvRecordGift($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!, $dedicationType: String, $dedicationName: String) @auth(expr: "auth.uid != null && vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank'] && (vars.method != 'check' || (vars.checkNumber != null && vars.checkNumber.size() > 0))") @transaction {
+mutation GvRecordGift($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!, $dedicationType: String, $dedicationName: String) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -107,7 +107,7 @@ mutation GvRecordGift($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCen
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.record", entity: "gift", actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvRecordAnonGift($orgId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!, $dedicationType: String, $dedicationName: String) @auth(expr: "auth.uid != null && vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank'] && (vars.method != 'check' || (vars.checkNumber != null && vars.checkNumber.size() > 0))") @transaction {
+mutation GvRecordAnonGift($orgId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!, $dedicationType: String, $dedicationName: String) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -119,7 +119,7 @@ mutation GvRecordAnonGift($orgId: UUID!, $fundId: UUID!, $amountCents: Int!, $de
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.record", entity: "gift", actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvRecordPledgePayment($orgId: UUID!, $pledgeId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!) @auth(expr: "auth.uid != null && vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank'] && (vars.method != 'check' || (vars.checkNumber != null && vars.checkNumber.size() > 0))") @transaction {
+mutation GvRecordPledgePayment($orgId: UUID!, $pledgeId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -132,7 +132,7 @@ mutation GvRecordPledgePayment($orgId: UUID!, $pledgeId: UUID!, $donorId: UUID!,
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.payment", entity: "gift", actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvRecordPlanPayment($orgId: UUID!, $planId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!) @auth(expr: "auth.uid != null && vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank'] && (vars.method != 'check' || (vars.checkNumber != null && vars.checkNumber.size() > 0))") @transaction {
+mutation GvRecordPlanPayment($orgId: UUID!, $planId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -157,7 +157,7 @@ mutation GvVoidGift($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.void", entity: "gift", actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvConfirmGift($orgId: UUID!, $id: UUID!, $donorId: UUID!, $method: String!) @auth(expr: "auth.uid != null && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
+mutation GvConfirmGift($orgId: UUID!, $id: UUID!, $donorId: UUID!, $method: String!) @auth(expr: "vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -170,7 +170,7 @@ mutation GvConfirmGift($orgId: UUID!, $id: UUID!, $donorId: UUID!, $method: Stri
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.confirm", entity: "gift", actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvCreatePlan($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $dayOfMonth: Int!) @auth(expr: "auth.uid != null && vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.dayOfMonth >= 1 && vars.dayOfMonth <= 28") @transaction {
+mutation GvCreatePlan($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $dayOfMonth: Int!) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.dayOfMonth >= 1 && vars.dayOfMonth <= 28") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -183,7 +183,7 @@ mutation GvCreatePlan($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCen
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "plan.create", entity: "plan", actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvSetPlanStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "auth.uid != null && vars.status in ['active', 'paused', 'cancelled']") @transaction {
+mutation GvSetPlanStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "vars.status in ['active', 'paused', 'cancelled']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -195,7 +195,7 @@ mutation GvSetPlanStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "plan.status", entity: "plan", summary: $status, actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvCreatePledge($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $event: String, $amountCents: Int!, $dueOn: Date!) @auth(expr: "auth.uid != null && vars.amountCents > 0 && vars.amountCents <= 100000000") @transaction {
+mutation GvCreatePledge($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $event: String, $amountCents: Int!, $dueOn: Date!) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
@@ -232,7 +232,7 @@ mutation GvCancelPledge($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.cancel", entity: "pledge", actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvIssueReceipts($orgId: UUID!, $year: Int!, $donorCount: Int!, $totalCents: Int!) @auth(expr: "auth.uid != null && vars.year >= 2000 && vars.year <= 2100 && vars.donorCount >= 0 && vars.totalCents >= 0") @transaction {
+mutation GvIssueReceipts($orgId: UUID!, $year: Int!, $donorCount: Int!, $totalCents: Int!) @auth(expr: "vars.year >= 2000 && vars.year <= 2100 && vars.donorCount >= 0 && vars.totalCents >= 0") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
