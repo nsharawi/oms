@@ -45,7 +45,7 @@ async function main() {
     throw new Error('timeout waiting for ' + re + ' — main shows: ' + (await text()).slice(0, 200));
   };
   const signIn = async (email, pw) => { await page.evaluate(([e, p]) => window.__omsTest.signIn(e, p), [email, pw]); };
-  const signOut = async () => { await page.evaluate(() => document.querySelector('[data-act="account"]') && 0); await page.evaluate(async () => { const b = document.createElement('button'); b.dataset.act = 'signOut'; document.body.appendChild(b); b.click(); }); };
+  const signOut = async () => { await page.evaluate(async () => { const b = document.createElement('button'); b.dataset.act = 'signOut'; document.body.appendChild(b); b.click(); b.remove(); }); };
 
   await mkUser('admin@paltechz.com', 'test-pass-1');
   await mkUser('staff@example.org', 'test-pass-2');
@@ -132,6 +132,38 @@ async function main() {
     });
     if (res !== 'denied') throw new Error('staff toggled a module');
   });
+
+  // ---------- Module tests: each gets a fresh demo org, a view-only user and a second org ----------
+  const modDir = path.join(__dirname, 'modules');
+  const only = process.env.OMS_MODULE;
+  const files = fs.existsSync(modDir) ? fs.readdirSync(modDir).filter((f) => f.endsWith('.js') && (!only || f === only + '.js')) : [];
+  let n = 0;
+  for (const f of files) {
+    const key = f.replace(/\.js$/, ''); n++;
+    const adminEmail = `admin${n}@paltechz.com`, viewerEmail = `viewer-${key}@example.org`, pw = 'test-pass-' + n;
+    await mkUser(adminEmail, pw); const viewerUid = await mkUser(viewerEmail, pw);
+    const call = (kind) => (name, vars) => page.evaluate(async ([k, nm, v]) => {
+      try { return { ok: true, data: await window.__omsTest.db[k](nm, v) }; } catch (e) { return { ok: false, error: e.message, kind: e.kind }; } }, [kind, name, vars || {}]);
+    const ctx = { page, key, text, waitText, step: (name, fn) => step(`${key}: ${name}`, fn), mkUser, q: call('q'), m: call('m'),
+      shot: (name) => page.screenshot({ path: path.join(SHOTS, `${key}-${name}.png`) }),
+      go: (view) => page.evaluate((v) => MH.go(v), view),
+      signInAs: async (email, password) => { await signOut(); await waitText(/Sign in/); await signIn(email, password); },
+      admin: { email: adminEmail, password: pw }, viewer: { email: viewerEmail, password: pw, uid: viewerUid } };
+    try {
+      await ctx.signInAs(adminEmail, pw);
+      await waitText(/Welcome/);
+      const mk = async (name) => { const r = await ctx.m('CreateOrg', { name, isDemo: true }); if (!r.ok) throw new Error('CreateOrg: ' + r.error); return r.data.org_insert.id; };
+      ctx.orgId = await mk(`Test ${key}`); ctx.otherOrgId = await mk(`Other ${key}`);
+      const me = await page.evaluate(() => MH.user.uid);
+      for (const [org, uid, lvl] of [[ctx.orgId, me, 'manage'], [ctx.otherOrgId, me, 'manage'], [ctx.orgId, viewerUid, 'view']]) {
+        const r = await ctx.m('SetAccess', { orgId: org, userUid: uid, module: key, level: lvl, email: null });
+        if (!r.ok) throw new Error('SetAccess: ' + r.error);
+      }
+      await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, ctx.orgId);
+      await page.reload(); await waitText(/Assalamu alaikum/);
+      await require(path.join(modDir, f))(ctx);
+    } catch (e) { fail(`${key}: setup or test crashed`, e); }
+  }
 
   await step('no uncaught page errors', async () => { if (errors.length) throw new Error(errors.join(' | ')); });
 

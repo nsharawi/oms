@@ -15,7 +15,7 @@ Object.assign(T.en,{
  lv_none:'No access',lv_view:'View',lv_edit:'Edit',lv_manage:'Manage',mod_admin:'Organization settings',mod_admin_d:'Members, access, modules and settings',
  adm_lastAdmin:'Keep at least one administrator with Manage access.',adm_saved:'Settings saved',adm_readOnly:'Only organization administrators can change this.',adm_you:'You',adm_noAccessPick:'Choose at least one area to give access to',
  noAccess:'You do not have access to this area',noAccessSub:'Ask your organization administrator for access.',
- empty_title:'Nothing here yet',justNowAgo:'just now'});
+ empty_title:'Nothing here yet',justNowAgo:'just now',seedBtn:'Add sample data',seedSub:'Demo organization: fills every module with fictional sample records.',seedDone:'Sample data added',seedPartial:'Sample data added, but some modules failed: {m}'});
 Object.assign(T.ar,{
  si_title:'تسجيل الدخول',si_sub:'للمتابعة إلى Masjid Hub',si_google:'المتابعة باستخدام Google',si_ms:'المتابعة باستخدام Microsoft',si_or:'أو',si_email:'البريد الإلكتروني',si_link:'أرسل لي رابط تسجيل الدخول',
  si_sent:'تحقق من بريدك',si_sentSub:'أرسلنا رابط تسجيل الدخول إلى {e}. افتحه على هذا الجهاز لإكمال تسجيل الدخول.',si_useOther:'استخدام بريد آخر',si_confirm:'أكّد بريدك الإلكتروني',si_confirmSub:'أدخل البريد الذي طلبت به رابط تسجيل الدخول.',si_finish:'إكمال تسجيل الدخول',
@@ -32,7 +32,7 @@ Object.assign(T.ar,{
  lv_none:'بلا صلاحية',lv_view:'عرض',lv_edit:'تعديل',lv_manage:'إدارة',mod_admin:'إعدادات المؤسسة',mod_admin_d:'الأعضاء والصلاحيات والوحدات والإعدادات',
  adm_lastAdmin:'أبقِ مسؤولًا واحدًا على الأقل بصلاحية الإدارة.',adm_saved:'تم حفظ الإعدادات',adm_readOnly:'يستطيع مسؤولو المؤسسة فقط تغيير هذا.',adm_you:'أنت',adm_noAccessPick:'اختر قسمًا واحدًا على الأقل لمنح الصلاحية',
  noAccess:'ليست لديك صلاحية الوصول إلى هذا القسم',noAccessSub:'اطلب الصلاحية من مسؤول المؤسسة.',
- empty_title:'لا يوجد شيء هنا بعد',justNowAgo:'الآن'});
+ empty_title:'لا يوجد شيء هنا بعد',justNowAgo:'الآن',seedBtn:'إضافة بيانات افتراضية',seedSub:'مؤسسة تجريبية: تملأ كل الوحدات بسجلات افتراضية.',seedDone:'تمت إضافة البيانات الافتراضية',seedPartial:'أُضيفت البيانات الافتراضية، لكن تعذّر ذلك في بعض الوحدات: {m}'});
 
 const SESSION={ready:false,user:null,orgs:[],org:null,levels:{},invites:[],mods:{},err:null,siState:'start',siEmail:'',siError:''};
 let FBX=null;
@@ -156,7 +156,8 @@ function adminView(){if(!can('admin','view'))return noAccessView();const mg=can(
   body=`${mg?'':`<p class="t-body-m muted">${t('adm_readOnly')}</p>`}<div class="list">${opt.map(k=>`<div class="li"><span class="lead sq ter">${ms(iconOf(k))}</span><span class="grow"><div class="t-body-l">${esc(modName(k))}${byKey[k]?'':` <span class="tag neutral">${t('planned')}</span>`}</div><div class="t-body-m muted">${esc(modDesc(k))}</div></span><button type="button" class="switch ${ON[k]?'on':''}" ${mg?'':'disabled'} data-act="modToggle" data-k="${k}" role="switch" aria-checked="${!!ON[k]}" aria-label="${esc(modName(k))}"></button></div>`).join('')}</div>`}
  else if(ADM.tab==='settings'){const o=SESSION.org;
   body=`<div class="card outlined">${kv('domain',t('org_name'),esc(o.name))}${o.nameAr?kv('translate',t('org_nameAr'),`<span dir="rtl">${esc(o.nameAr)}</span>`):''}${kv('location_on',t('org_city'),esc([o.city,o.region].filter(Boolean).join(', ')||'—'))}${kv('schedule',t('org_tz'),esc(o.timezone))}${kv('mosque',t('org_masjid'),esc(o.salahMasjidId||'—'))}
-   ${mg?`<div class="btn-row" style="margin-top:8px"><button class="btn tonal has-icon st" data-act="orgEdit">${ms('edit')}${t('edit')}</button></div>`:`<p class="t-body-m muted">${t('adm_readOnly')}</p>`}</div>`}
+   ${mg?`<div class="btn-row" style="margin-top:8px"><button class="btn tonal has-icon st" data-act="orgEdit">${ms('edit')}${t('edit')}</button></div>`:`<p class="t-body-m muted">${t('adm_readOnly')}</p>`}</div>
+   ${mg&&o.isDemo?`<div class="card outlined" style="margin-top:16px"><div class="t-title-m">${t('seedBtn')}</div><p class="t-body-m muted" style="margin:4px 0 12px">${t('seedSub')}</p><button class="btn tonal has-icon st" data-act="admSeed">${ms('science')}${t('seedBtn')}</button></div>`:''}`}
  else{const l=loader('admin.log',()=>db.q('AuditLog',{limit:100}));
   if(l.status==='loading'&&!l.data)body=loadingView();else if(l.status==='error')body=errorView(l.error,'admReload');
   else body=l.data.auditEvents.length?`<div class="list">${l.data.auditEvents.map(e=>`<div class="li"><span class="lead sq lo">${ms('history')}</span><span class="grow"><div class="t-body-l">${esc(modName(e.module))} · ${esc(e.action)}${e.summary?' · '+esc(e.summary):''}</div><div class="t-body-m muted num">${esc(e.actorEmail||'')} · ${fDay(new Date(e.at))} ${fTime(new Date(e.at))}</div></span></div>`).join('')}</div>`:emptyView('history',t('adm_noLog'))}
@@ -204,5 +205,7 @@ const SESSION_A={
   const admins=new Set(data.accesses.filter(a=>a.module==='admin'&&a.level==='manage').map(a=>a.userUid));if(admins.has(d.uid)&&admins.size===1&&nv.admin!=='manage'){snack(t('adm_lastAdmin'),'error');return}
   el.disabled=true;try{for(const m of ACCESS_MODULES){if(nv[m]===(cur[m]||'none'))continue;if(nv[m]==='none')await db.m('RemoveAccess',{userUid:d.uid,module:m});else await db.m('SetAccess',{userUid:d.uid,module:m,level:nv[m],email:d.email||null})}
    invalidate('admin.');closeDlg();snack(t('adm_accessSaved'));if(SESSION.user&&d.uid===SESSION.user.uid)await loadSession();render()}catch(e){snack(e.message,'error');el.disabled=false}},
+ admSeed:async(d,el)=>{el.disabled=true;const bad=[];for(const m of MODS.filter(m=>m.seed&&isOn(m.key))){try{await db.m(m.seed,{})}catch(e){bad.push(modName(m.key))}}
+  for(const k in LOADS)delete LOADS[k];snack(bad.length?t('seedPartial',{m:bad.join(', ')}):t('seedDone'),bad.length?'warning':'science');render()},
  toggleSwitch:(d,el)=>{el.classList.toggle('on');el.setAttribute('aria-checked',el.classList.contains('on'))}
 };

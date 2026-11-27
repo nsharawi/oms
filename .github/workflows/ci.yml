@@ -23,7 +23,11 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: End-to-end tests against Auth, SQL Connect and Hosting emulators
-        run: npx firebase emulators:exec --project demo-oms --only auth,dataconnect,hosting "node tests/run.js"
+        env:
+          OMS_MODULE: ${{ startsWith(github.ref_name, 'team/') && github.ref_name || '' }}
+        run: |
+          export OMS_MODULE="${OMS_MODULE#team/}"
+          npx firebase emulators:exec --project demo-oms --only auth,dataconnect,hosting "node tests/run.js"
       - name: Show SQL Connect emulator log on failure
         if: failure()
         run: tail -n 200 dataconnect-debug.log || true

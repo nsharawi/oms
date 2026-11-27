@@ -83,16 +83,24 @@ Provide `<Prefix>SeedDemo($orgId)`. It must require `admin` `manage` **and** a d
 ```graphql
 org(id: $orgId) @redact @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
 ```
-It inserts the demo's fictional sample data (a small, representative set). The core will offer "Add sample data" on demo organizations.
+It inserts the demo's fictional sample data (a small, representative set). Declare it in `MH.register({... seed: '<Prefix>SeedDemo'})`. The core's **Add sample data** button (Organization settings → Settings, demo organizations only) calls it.
 
 ## Tests (`tests/modules/<key>.js`)
 ```js
-module.exports = async function (t) {            // t = { page, step, waitText, signInAs, mkUser, db, shot }
+// t = { page, key, step(name, fn), text(), waitText(regex), go(view), shot(name), q(op, vars), m(op, vars),
+//       signInAs(email, pw), mkUser(email, pw), orgId, otherOrgId, admin:{email,password}, viewer:{email,password,uid} }
+// You start signed in as t.admin with `manage` on your module in t.orgId (a demo org) and in t.otherOrgId.
+// t.viewer has `view` on your module in t.orgId only. t.q / t.m return {ok, data} or {ok:false, error}.
+module.exports = async function (t) {
   await t.step('events: create an event and see it listed', async () => { ... });
 };
 ```
 Cover: an empty state, create, edit, list, a public flow if you have one, a permission denial (a `view` user tries to write → denied), and a cross-organization denial (a guessed id from another org → denied). No page errors.
 
 ## Testing for real
-Tests run on GitHub Actions against Google's emulators on every push. Run them locally first:
-`npm run build && npx firebase emulators:exec --project demo-oms --only auth,dataconnect,hosting "node tests/run.js"`.
+The emulator cannot run in the agents' workspace (its download is blocked), so tests run on **GitHub Actions** against Google's real emulators on every push:
+1. Work in your own worktree and branch (`/home/claude/oms-<key>`, branch `team/<key>`). Commit and push: `git -c push.negotiate=true push -u origin team/<key>`. If a push answers HTTP 429, wait 10 seconds and retry. Never force-push.
+2. Find your run: `gh run list -R nsharawi/oms --branch team/<key> --limit 1`. Wait: `gh run watch <id> -R nsharawi/oms --exit-status`.
+3. Read results: `gh run view <id> -R nsharawi/oms --log | grep -E "PASS|FAIL|has errors|Cannot query|Errors:|\[sqlconnect\]|\[browser\]"`. Schema and connector compile errors appear under the step "Show SQL Connect emulator log on failure".
+4. To run only your module's tests in CI, the workflow passes `OMS_MODULE` from the branch name (`team/<key>` runs core plus your module).
+5. Before pushing, always run `python3 tools/build.py` and `node --check` on your JS files.
