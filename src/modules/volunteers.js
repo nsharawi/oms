@@ -58,6 +58,7 @@ const team=id=>M.teams.find(x=>x.id===id);
 const shift=id=>M.shifts.find(s=>s.id===id);
 const role=s=>{const o=opp(s.o);return(o&&o.roles.find(r=>r.id===s.r))||{name:'',kids:false}};
 const vn=v=>v?v.n:'';
+const oName=s=>(opp(s.o)||{name:''}).name;
 const filled=s=>s.su.filter(x=>x.st!=='noshow').length;
 const openN=s=>Math.max(0,s.need-filled(s));
 const upcoming=s=>s.s>=today();
@@ -161,7 +162,7 @@ function mineTab(){const l=LM();if(!l.data)return l.status==='error'?MH.errorVie
  return`<div class="card vl_me">${AV(me)}<div class="grow"><div class="t-body-s muted">${t('vl_viewing_as')}</div><div class="t-title-m">${esc(vn(me))}</div>
   <div class="t-body-m muted num">${t('vl_me_hours',{m:fmtH(monthH(me.id)),t:fmtH(tot)})}</div>${nm?`<div style="margin-top:8px">${bar(tot,nm)}<div class="t-body-s muted num" style="margin-top:4px">${t('vl_to_mile',{n:fmtH(nm-tot),m:nm})}</div></div>`:''}</div></div>
  <div class="section-h section"><h2 class="t-title-m vl_h">${t('vl_upcoming')}</h2></div>
- ${list.length?`<div class="list">${list.map(s=>{const o=opp(s.o),r=role(s),x=mySu(s);return`<div class="li vl_mrow">${DB(s.s)}<span class="grow"><div class="t-body-l">${esc(o.name)}</div><div class="t-body-m muted num">${esc(r.name)} · ${esc(fDay(s.s))} · ${esc(tr(s))}</div></span>${x.st==='signed'?`<button class="btn text st" data-act="vl_cancel" data-id="${x.id}" data-v="${x.v}" data-sh="${s.id}">${t('vl_cancel_shift')}</button>`:''}</div>`}).join('')}</div>`:EV('event_available','vl_no_mine','',`<button class="btn tonal st" data-act="vl_tab" data-v="opps">${t('vl_find')}</button>`)}`}
+ ${list.length?`<div class="list">${list.map(s=>{const r=role(s),x=mySu(s);return`<div class="li vl_mrow">${DB(s.s)}<span class="grow"><div class="t-body-l">${esc(oName(s))}</div><div class="t-body-m muted num">${esc(r.name)} · ${esc(fDay(s.s))} · ${esc(tr(s))}</div></span>${x.st==='signed'?`<button class="btn text st" data-act="vl_cancel" data-id="${x.id}" data-v="${x.v}" data-sh="${s.id}">${t('vl_cancel_shift')}</button>`:''}</div>`}).join('')}</div>`:EV('event_available','vl_no_mine','',`<button class="btn tonal st" data-act="vl_tab" data-v="opps">${t('vl_find')}</button>`)}`}
 
 const todayShifts=()=>M.shifts.filter(s=>same(s.s,new Date())).sort((a,b)=>a.s-b.s);
 function ciTab(){if(!todayShifts().length)return EV('how_to_reg','vl_no_today','vl_no_today_s');
@@ -169,8 +170,8 @@ function ciTab(){if(!todayShifts().length)return EV('how_to_reg','vl_no_today','
  <label class="search">${ms('search')}<input id="vl_ciq" type="search" value="${esc(st.ciq)}" placeholder="${t('vl_find_name')}" aria-label="${t('vl_find_name')}" autocomplete="off"></label></div>
  <div id="vl_cilist">${ciList()}</div>`}
 function ciList(){const q=st.ciq.toLowerCase();const ts=todayShifts();
- return ts.map(s=>{const o=opp(s.o),r=role(s);const rows=s.su.filter(x=>!q||vn(vol(x.v)).toLowerCase().includes(q));const inN=s.su.filter(x=>x.st==='in'||x.st==='out').length;
-  return`<section class="section"><div class="section-h vl_wrapr"><div><h2 class="t-title-m vl_h">${esc(r.name)} · ${esc(o.name)}</h2><div class="t-body-m muted num">${esc(tr(s))} · ${t('vl_in_of',{a:inN,b:s.su.length})}</div></div>
+ return ts.map(s=>{const r=role(s);const rows=s.su.filter(x=>!q||vn(vol(x.v)).toLowerCase().includes(q));const inN=s.su.filter(x=>x.st==='in'||x.st==='out').length;
+  return`<section class="section"><div class="section-h vl_wrapr"><div><h2 class="t-title-m vl_h">${esc(r.name)} · ${esc(oName(s))}</h2><div class="t-body-m muted num">${esc(tr(s))} · ${t('vl_in_of',{a:inN,b:s.su.length})}</div></div>
   ${s.su.some(x=>x.st==='signed')?`<button class="btn text st" data-act="vl_nsall" data-id="${s.id}">${t('vl_ns_all')}</button>`:''}</div>
   <div class="list">${rows.map(x=>suRow(s,x)).join('')||`<div class="empty">${t(s.su.length?'vl_no_match':'vl_nobody')}</div>`}</div></section>`}).join('')}
 function suRow(s,x,ctx=''){const v=vol(x.v)||{n:'?',cl:{s:'hidden'}},r=role(s),block=r.kids&&!canKids(v);const da=dataAttrs({id:x.id,sh:s.id,v:x.v,...(ctx?{dlg:ctx}:{})});
@@ -218,20 +219,20 @@ function recTab(){const m=st.rseg==='month';const rows=M.vols.map(v=>({v,h:m?mon
 /* ---------- dialogs ---------- */
 function signupDlg(e={}){st.redraw=()=>signupDlg(e);const list=st.sel.map(shift).filter(Boolean);const needW=list.some(s=>(opp(s.o)||{}).waiver);const kids=list.some(s=>role(s).kids);
  openDlg(head(t('vl_su_title'))+`<div class="dlg-body vl_db"><div class="t-label-l vl_flbl">${t('vl_su_slots',{n:list.length})}</div>
- <div class="list vl_sum">${list.map(s=>`<div class="li"><span class="lead sq ter">${ms(opp(s.o).icon)}</span><span class="grow"><div class="t-body-l">${esc(role(s).name)}</div><div class="t-body-m muted num">${esc(opp(s.o).name)} · ${esc(fDay(s.s))} · ${esc(tr(s))}</div></span></div>`).join('')}</div>
+ <div class="list vl_sum">${list.map(s=>`<div class="li"><span class="lead sq ter">${ms((opp(s.o)||{icon:"event"}).icon)}</span><span class="grow"><div class="t-body-l">${esc(role(s).name)}</div><div class="t-body-m muted num">${esc(oName(s))} · ${esc(fDay(s.s))} · ${esc(tr(s))}</div></span></div>`).join('')}</div>
  <div class="form" style="margin-top:20px">${tf('name',t('vl_name'),{err:e.name,a:'autocomplete="name" data-autofocus'})}${tf('email',t('vl_email'),{type:'email',err:e.email,help:t('vl_email_help'),a:'autocomplete="email"'})}${tf('ph',t('vl_phone_opt'),{type:'tel',err:e.ph,a:'autocomplete="tel"'})}
  ${kids?`<div class="phone-note vl_note">${ms('shield')}<div class="t-body-m">${t('vl_kids_warn')}</div></div>`:''}
  ${needW?`<div class="vl_waiver ${e.waiver?'err':''}"><div class="t-body-s muted">${t('vl_waiver_txt')}</div><button type="button" class="check-row st" data-act="vl_waiver" role="checkbox" aria-checked="${!!st.f.waiver}"><span class="cb ${st.f.waiver?'on':''}">${st.f.waiver?ms('check'):''}</span><span class="t-body-m">${t('vl_waiver_ok')}</span></button>${e.waiver?`<div class="t-body-s vl_errt">${esc(e.waiver)}</div>`:''}</div>`:''}
  </div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('vl_back')}</button><button class="btn filled st" data-act="vl_submit">${t('vl_confirm_su')}</button></div>`)}
 function doneDlg(added){st.redraw=null;openDlg(head(t('vl_su_done_t'))+`<div class="dlg-body vl_db" style="text-align:center"><div class="success-ic">${ms('mark_email_read')}</div><div class="t-title-l">${t('vl_su_done',{n:added.length})}</div><p class="t-body-m muted">${t('vl_su_remind')}</p>
- <div class="list vl_sum" style="text-align:start">${added.map(s=>`<div class="li">${DB(s.s)}<span class="grow"><div class="t-body-l">${esc(role(s).name)}</div><div class="t-body-m muted num">${esc(opp(s.o).name)} · ${esc(tr(s))}</div></span></div>`).join('')}</div></div>
+ <div class="list vl_sum" style="text-align:start">${added.map(s=>`<div class="li">${DB(s.s)}<span class="grow"><div class="t-body-l">${esc(role(s).name)}</div><div class="t-body-m muted num">${esc(oName(s))} · ${esc(tr(s))}</div></span></div>`).join('')}</div></div>
  <div class="dlg-foot"><button class="btn filled st" data-act="closeDlg">${t('vl_done')}</button></div>`)}
 function confirmDlg(title,body,btn,act,data){st.redraw=null;openDlg(head(esc(title))+`<div class="dlg-body vl_db"><p class="t-body-l" style="margin:0">${esc(body)}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('vl_keep')}</button><button class="btn filled st" data-act="${act}" ${dataAttrs(data)}>${esc(btn)}</button></div>`)}
 function rosterDlg(id){const s=shift(id);if(!s)return closeDlg();st.redraw=()=>rosterDlg(id);const soon=s.s<=new Date(Date.now()+12*36e5);
- openDlg(head(esc(role(s).name)+' · '+esc(fDay(s.s)))+`<div class="dlg-body vl_db"><p class="t-body-m muted" style="margin-top:0">${esc(opp(s.o).name)} · ${esc(tr(s))} · ${t('vl_filled_of',{a:filled(s),b:s.need})}</p>
+ openDlg(head(esc(role(s).name)+' · '+esc(fDay(s.s)))+`<div class="dlg-body vl_db"><p class="t-body-m muted" style="margin-top:0">${esc(oName(s))} · ${esc(tr(s))} · ${t('vl_filled_of',{a:filled(s),b:s.need})}</p>
  <div class="list">${s.su.map(x=>soon?suRow(s,x,'roster'):`<div class="li vl_mrow">${AV(vol(x.v))}<span class="grow"><div class="t-body-l">${esc(vn(vol(x.v)))}</div><div class="t-body-m muted">${esc((vol(x.v)||{}).ph||'')}</div></span>${IB('vl_surm','person_remove',t('vl_remove'),{id:x.id})}</div>`).join('')||`<div class="empty">${t('vl_nobody')}</div>`}</div></div>
  <div class="dlg-foot">${openN(s)?`<button class="btn text st" data-act="vl_fill" data-id="${s.id}">${t('vl_fill')}</button>`:''}<button class="btn filled st" data-act="closeDlg">${t('vl_done')}</button></div>`)}
-function fillDlg(id){const s=shift(id);if(!s)return closeDlg();const o=opp(s.o),r=role(s);st.redraw=()=>fillDlg(id);const wd=s.s.getDay();
+function fillDlg(id){const s=shift(id);if(!s)return closeDlg();const o=opp(s.o)||{},r=role(s);st.redraw=()=>fillDlg(id);const wd=s.s.getDay();
  const cand=M.vols.filter(v=>!s.su.some(x=>x.v===v.id)).map(v=>({v,sc:(v.tm.includes(o.team)?2:0)+(v.av.includes(wd)?1:0),ok:!r.kids||canKids(v)})).sort((a,b)=>(b.ok-a.ok)||(b.sc-a.sc)).slice(0,10);
  openDlg(head(t('vl_fill'))+`<div class="dlg-body vl_db"><div class="phone-note">${ms('person_search')}<div><div class="t-title-s">${esc(r.name)} · ${esc(fDay(s.s))}</div><div class="t-body-m muted num">${t('vl_open_n',{n:openN(s)})} · ${t('vl_fill_help')}</div></div></div>
  <div class="list">${cand.map(c=>`<div class="li vl_mrow">${AV(c.v)}<span class="grow"><div class="t-body-l">${esc(vn(c.v))}</div><div class="skills">${c.v.tm.includes(o.team)?`<span class="tag info">${t('vl_on_team')}</span>`:''}${c.v.av.includes(wd)?`<span class="tag neutral">${t('vl_avail_day')}</span>`:''}${c.ok?'':`<span class="tag bad">${t('vl_cl_needed')}</span>`}</div></span><span class="vl_act">${c.ok&&openN(s)?`<button class="btn tonal st" data-act="vl_assign" data-v="${c.v.id}" data-sh="${s.id}">${t('vl_assign')}</button>`:''}</span></div>`).join('')||`<div class="empty">${t('vl_no_cand')}</div>`}</div></div>
@@ -309,7 +310,7 @@ const A={
   if(Object.keys(e).length)return signupDlg(e);
   const added=[];const ok=await busy(el,async()=>{for(const s of list){await MH.db.m('VlPublicSignUp',{shiftId:s.id,name,email,phone:String(f.ph||'').trim(),waiver:!!f.waiver});added.push(s)}});
   st.sel=[];if(ok)doneDlg(added)},
- vl_cancel:d=>{const s=shift(d.sh);confirmDlg(t('vl_cancel_q'),t('vl_cancel_body',{r:role(s).name,d:fDay(s.s)}),t('vl_cancel_shift'),'vl_cancelok',{id:d.id,v:d.v})},
+ vl_cancel:d=>{const s=shift(d.sh);if(!s)return;confirmDlg(t('vl_cancel_q'),t('vl_cancel_body',{r:role(s).name,d:fDay(s.s)}),t('vl_cancel_shift'),'vl_cancelok',{id:d.id,v:d.v})},
  vl_cancelok:async(d,el)=>{const r=await run('VlCancelMyShift',{id:d.id,volunteerId:d.v},el,t('vl_cancelled'),'event_busy');if(r)closeDlg()},
  vl_ci:async(d,el)=>{const s=shift(d.sh),v=vol(d.v);if(s&&v&&role(s).kids&&!canKids(v))return snack(t('vl_e_kids'),'error');if(await run('VlCheckIn',{id:d.id},el,t('vl_ci_ok',{n:vn(v)}),'how_to_reg'))after()},
  vl_co:async(d,el)=>{const s=shift(d.sh);const h=hrsOf(s);if(await run('VlCheckOut',{id:d.id,volunteerId:d.v,oppId:s.o,hours:h},el,t('vl_co_ok',{n:vn(vol(d.v)),h:fmtH(h)}),'logout'))after()},
@@ -326,7 +327,7 @@ const A={
  vl_roster:d=>rosterDlg(d.id),
  vl_fill:d=>fillDlg(d.id),
  vl_assign:async(d,el)=>{const s=shift(d.sh);if(!s||openN(s)<=0||s.su.some(x=>x.v===d.v))return;if(await run('VlAssign',{shiftId:d.sh,volunteerId:d.v},el,t('vl_assigned',{n:vn(vol(d.v))}),'person_add'))after()},
- vl_remind:d=>{const s=shift(d.id);st.f={ch:['email'],msg:t('vl_rem_tpl',{r:role(s).name,o:opp(s.o).name,d:fDay(s.s),t:fTime(s.s)})};remindDlg(d.id)},
+ vl_remind:d=>{const s=shift(d.id);st.f={ch:['email'],msg:t('vl_rem_tpl',{r:role(s).name,o:oName(s),d:fDay(s.s),t:fTime(s.s)})};remindDlg(d.id)},
  vl_remindok:async(d,el)=>{const e={};const ch=(st.f.ch||[]).slice().sort();if(!ch.length)e.ch=t('vl_e_channel');const msg=String(st.f.msg||'').trim();if(!msg)e.msg=t('vl_e_msg');else if(msg.length>1000)e.msg=t('vl_e_msg_long');if(Object.keys(e).length)return remindDlg(d.id,e);
   const s=shift(d.id);const r=await run('VlRecordReminder',{shiftId:d.id,channels:ch.join(','),message:msg,recipients:s.su.filter(x=>x.st!=='noshow').length},el,t('vl_rem_saved'),'notifications');if(r)closeDlg()},
  vl_rqok:async(d,el)=>{const q=M.reqs.find(x=>x.id===d.id);if(!q)return;const ex=M.vols.find(v=>v.email&&v.email.toLowerCase()===q.email.toLowerCase());
@@ -457,10 +458,10 @@ register({key:'volunteers',icon:'diversity_3',core:false,defaultOn:true,order:70
  summary(){if(!sync())return'';return t('vl_summary',{n:M.vols.length,s:openWeek()})},
  home(){LD();LP();if(!sync())return{};const att=[];const ed=canE();
   if(ed)M.vols.forEach(v=>{const s=clStat(v);if(s==='expiring'||s==='expired')att.push({icon:'shield',tone:s==='expired'?'hi':'md',title:vn(v),sub:s==='expired'?t('vl_att_expd'):t('vl_att_exp',{d:fDay(v.cl.exp)}),tag:{tone:s==='expired'?'bad':'warn',label:t(s==='expired'?'vl_cl_expired':'vl_cl_expiring')},act:'vl_vol',data:{id:v.id}})});
-  M.shifts.filter(s=>upcoming(s)&&s.s-today()<3*DAYMS&&filled(s)/s.need<.75&&openN(s)>0).slice(0,2).forEach(s=>att.push({icon:'person_add',tone:'pri',title:opp(s.o).name,sub:t('vl_att_low',{r:role(s).name,n:openN(s)})+' · '+fDay(s.s),tag:{tone:'warn',label:t('vl_soon')},act:'vl_opp',data:{id:s.o}}));
+  M.shifts.filter(s=>upcoming(s)&&s.s-today()<3*DAYMS&&filled(s)/s.need<.75&&openN(s)>0).slice(0,2).forEach(s=>att.push({icon:'person_add',tone:'pri',title:oName(s),sub:t('vl_att_low',{r:role(s).name,n:openN(s)})+' · '+fDay(s.s),tag:{tone:'warn',label:t('vl_soon')},act:'vl_opp',data:{id:s.o}}));
   if(ed&&pend().length)att.push({icon:'pending_actions',tone:'ter',title:t('vl_att_pend',{n:pend().length}),sub:t('mod_volunteers'),tag:{tone:'info',label:t('vl_review')},act:'vl_tab',data:{v:'hours'}});
   if(ed&&M.reqs.length)att.push({icon:'inbox',tone:'ter',title:t('vl_rq_waiting',{n:M.reqs.length}),sub:t('mod_volunteers'),tag:{tone:'info',label:t('vl_review')},act:'vl_opp',data:{id:(shift(M.reqs[0].sh)||{}).o||''}});
-  const up=M.shifts.filter(s=>inWeek(s)&&openN(s)>0).sort((a,b)=>a.s-b.s).slice(0,3).map(s=>({date:s.s,title:opp(s.o).name,sub:role(s).name+' · '+fTime(s.s)+' · '+t('vl_open_n',{n:openN(s)}),act:'vl_opp',data:{id:s.o}}));
+  const up=M.shifts.filter(s=>inWeek(s)&&openN(s)>0).sort((a,b)=>a.s-b.s).slice(0,3).map(s=>({date:s.s,title:oName(s),sub:role(s).name+' · '+fTime(s.s)+' · '+t('vl_open_n',{n:openN(s)}),act:'vl_opp',data:{id:s.o}}));
   return{tiles:M.opps.length?[{icon:'diversity_3',value:openWeek(),label:t('vl_h_week'),act:'vl_tab',data:{v:'opps'},alert:false}]:[],upcoming:up,attention:att}},
  search(q){if(!sync())return[];const m=(...a)=>a.join(' ').toLowerCase().includes(q);const R=[];
   M.opps.forEach(o=>{if(m(o.name,...o.roles.map(r=>r.name)))R.push({icon:o.icon,title:o.name,sub:t('vl_s_opp'),act:'vl_opp',data:{id:o.id}})});
