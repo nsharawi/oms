@@ -36,6 +36,8 @@ async function main() {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { const x = m.text(); if (/\[db\]|error/i.test(x)) console.log('  [browser]', x.slice(0, 600)); });
+  page.on('response', async (r) => { if (/:9399\//.test(r.url()) && r.status() >= 400) { let b = ''; try { b = await r.text(); } catch (e) {} console.log('  [sqlconnect]', r.status(), r.url().replace(/^.*\//, ''), b.slice(0, 800)); } });
   const text = async () => (await page.textContent('#main')).replace(/\s+/g, ' ');
   const waitText = async (re, ms = 15000) => {
     const t0 = Date.now();

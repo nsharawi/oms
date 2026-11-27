@@ -68,7 +68,7 @@ const db={
  async q(name,vars={},opts={}){if(!FBX)throw normErr({code:'cfg',message:'not ready'});const v=opts.org===false||!SESSION.org||'orgId' in vars?vars:{...vars,orgId:SESSION.org.id};
   try{const r=await FB.executeQuery(FB.queryRef(FBX.dc,name,v));return r.data}catch(e){console.warn('[db] '+name,e);throw normErr(e)}},
  async m(name,vars={},opts={}){if(!FBX)throw normErr({code:'cfg',message:'not ready'});const v=opts.org===false||!SESSION.org||'orgId' in vars?vars:{...vars,orgId:SESSION.org.id};
-  try{const r=await FB.executeMutation(FB.mutationRef(FBX.dc,name,v));return r.data}catch(e){console.warn('[db] '+name,e);throw normErr(e)}}
+  try{const r=await FB.executeMutation(FB.mutationRef(FBX.dc,name,v));return r.data}catch(e){console.warn('[db] '+name,e&&e.message,JSON.stringify(e&&e.response||{}).slice(0,500));throw normErr(e)}}
 };
 /* Loaders: cached async reads, keyed per organization. Re-render when they settle. */
 const LOADS={};
