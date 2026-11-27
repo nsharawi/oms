@@ -10,6 +10,8 @@ module.exports = async function (t) {
   const iso = (d) => d.toISOString().slice(0, 10);
   const later = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d; };
   let otherKhatib;
+  // Signing out clears the remembered organization, so pick the test organization again.
+  const useOrg = async () => { await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId); await page.reload(); await t.waitText(/Assalamu alaikum/); };
 
   await t.step('empty organization shows designed empty states', async () => {
     await t.go('religious');
@@ -110,6 +112,7 @@ module.exports = async function (t) {
     denied(await t.q('RlRequests', { orgId: t.orgId }), 'public read of requests');
     await page.evaluate(([e, p]) => window.__omsTest.signIn(e, p), [t.admin.email, t.admin.password]);
     await t.waitText(/Assalamu alaikum/);
+    await useOrg();
   });
 
   await t.step('book through the in-app form, then confirm, complete and see the certificate', async () => {
@@ -236,5 +239,6 @@ module.exports = async function (t) {
     await t.waitText(/Only staff with Edit access/);
     await t.signInAs(t.admin.email, t.admin.password);
     await t.waitText(/Assalamu alaikum/);
+    await useOrg();
   });
 };
