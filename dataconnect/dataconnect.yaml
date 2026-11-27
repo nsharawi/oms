@@ -1,0 +1,11 @@
+specVersion: "v1"
+serviceId: "oms"
+location: "us-central1"
+schema:
+  source: "./schema"
+  datasource:
+    postgresql:
+      database: "oms"
+      cloudSql:
+        instanceId: "salahos-oms-fdc"
+connectorDirs: ["./connector"]

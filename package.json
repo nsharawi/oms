@@ -1,0 +1,13 @@
+{
+  "name": "salahos-oms",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Masjid Hub — organization management system for masjids (Salah OS)",
+  "scripts": {
+    "vendor": "esbuild src/vendor-entry.js --bundle --format=iife --global-name=FB --minify --target=es2020 --outfile=web/vendor/firebase.js",
+    "build": "npm run vendor && python3 tools/build.py",
+    "test:e2e": "node tests/run.js"
+  },
+  "dependencies": { "firebase": "11.10.0" },
+  "devDependencies": { "esbuild": "0.24.2", "firebase-tools": "14.27.0", "playwright": "1.49.1" }
+}

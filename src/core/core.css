@@ -1,0 +1,48 @@
+/* core additions */
+.menu{max-height:calc(100vh - 150px);overflow-y:auto}
+.menu-h{padding:12px 16px 4px;font-size:12px;line-height:16px;font-weight:600;letter-spacing:.3px;color:var(--on-surface-variant)}
+.menu-h:first-child{padding-top:4px}
+
+/* M3 token aliases (UI-SPEC.md §4.1 names) — use either name in modules */
+:root{--md-sys-color-primary:var(--primary);--md-sys-color-on-primary:var(--on-primary);--md-sys-color-primary-container:var(--primary-container);--md-sys-color-on-primary-container:var(--on-primary-container);
+ --md-sys-color-secondary:var(--secondary);--md-sys-color-on-secondary:var(--on-secondary);--md-sys-color-secondary-container:var(--secondary-container);--md-sys-color-on-secondary-container:var(--on-secondary-container);
+ --md-sys-color-surface:var(--panel);--md-sys-color-surface-container-lowest:var(--surface-lowest);--md-sys-color-surface-container-low:var(--surface-low);--md-sys-color-surface-container:var(--surface-c);--md-sys-color-surface-container-high:var(--surface-high);--md-sys-color-surface-container-highest:var(--surface-highest);
+ --md-sys-color-on-surface:var(--on-surface);--md-sys-color-on-surface-variant:var(--on-surface-variant);--md-sys-color-outline:var(--outline);--md-sys-color-outline-variant:var(--outline-variant);--md-sys-color-error:var(--error);--md-sys-color-on-error:var(--on-error);
+ --md-sys-shape-corner-small:8px;--md-sys-shape-corner-medium:12px;--md-sys-shape-corner-large:16px;--md-sys-shape-corner-extra-large:28px;--md-sys-shape-corner-full:9999px;
+ --md-sys-motion-easing-emphasized:cubic-bezier(.2,0,0,1);--md-sys-motion-duration-short:150ms;--md-sys-motion-duration-medium:300ms;
+ --elev2:0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15)}
+
+/* core: dialog title is a heading; numbers align in core-drawn lists */
+.dlg-head h2{margin:0}
+.li,.sr,.stat,.notif-list,.datebox{font-variant-numeric:tabular-nums}
+
+/* ===== session: signed-out, onboarding, loading/error/empty states ===== */
+.app.signed-out .drawer,.app.signed-out .navbar,.app.signed-out .fab,.app.signed-out #menuBtn,.app.signed-out .gsearch,.app.signed-out .search-btn,.app.signed-out .tb-notif,.app.signed-out .tb-apps{display:none!important}
+.app.no-user .avatar-btn{display:none}
+.app.signed-out .panel{background:transparent;margin-inline-end:0}
+.app.signed-out main{max-width:840px}
+.si-card{max-width:448px;margin:48px auto 0;background:var(--panel);border:1px solid var(--outline-variant);border-radius:28px;padding:40px 40px 32px;display:grid;gap:16px;text-align:center}
+@media (max-width:599.98px){.si-card{margin-top:16px;padding:32px 24px 24px;border:0;background:transparent}}
+.si-card h1{margin:0}
+.si-card p{margin:0}
+.si-logo{font-size:40px;justify-self:center}
+.si-buttons{display:grid;gap:12px;margin-top:8px}
+.si-prov{width:100%;justify-content:center;color:var(--on-surface)}
+.si-or{display:flex;align-items:center;gap:16px;color:var(--on-surface-variant);font-size:14px}
+.si-or::before,.si-or::after{content:"";flex:1;height:1px;background:var(--outline-variant)}
+.si-actions{display:flex;justify-content:flex-end}
+.si-err{display:flex;gap:8px;align-items:center;text-align:start;padding:12px 16px;border-radius:12px;background:var(--error-container);color:var(--on-error-container);font-size:14px}
+.ob-wrap{max-width:720px;margin:24px auto 0}
+.ob-wrap h1{margin:0 0 8px}
+.state-view{display:grid;justify-items:center;gap:12px;padding:64px 16px;text-align:center}
+.state-ic{font-size:40px;color:var(--on-surface-variant)}
+.spinner{width:40px;height:40px;border-radius:50%;border:4px solid var(--secondary-container);border-top-color:var(--primary);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
+.tf-sm{width:148px;flex:none}
+.tf-sm select{height:40px;padding:0 36px 0 12px;font-size:14px}
+[dir="rtl"] .tf-sm select{padding:0 12px 0 36px}
+.tf-sm .trail{top:8px}
+.ad-grid .li{min-height:56px}
+button.org{border:0;width:100%;color:var(--on-surface);text-align:start;cursor:pointer}
+[aria-busy="true"]{cursor:progress}

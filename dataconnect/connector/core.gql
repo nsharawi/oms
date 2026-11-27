@@ -1,0 +1,132 @@
+# ───────────────────────── Platform core operations ─────────────────────────
+# Platform admins = Salah OS team: verified email on the paltechz.com domain.
+
+# ---------- Session ----------
+query MyAccess @auth(level: USER) {
+  accesses(where: {userUid: {eq_expr: "auth.uid"}}) {
+    module
+    level
+    org { id name nameAr city region country timezone isDemo salahMasjidId }
+  }
+}
+
+query MyInvites @auth(level: USER_EMAIL_VERIFIED) {
+  invites(where: {email: {eq_expr: "auth.token.email"}}) {
+    module
+    level
+    createdAt
+    org { id name nameAr city region }
+  }
+}
+
+mutation AcceptInvite($orgId: UUID!, $module: String!) @auth(level: USER_EMAIL_VERIFIED) @transaction {
+  invite(key: {orgId: $orgId, email_expr: "auth.token.email", module: $module})
+    @check(expr: "this != null", message: "This invitation was not found or was already used") {
+    level
+  }
+  access_upsert(data: {
+    orgId: $orgId
+    userUid_expr: "auth.uid"
+    module: $module
+    level_expr: "response.invite.level"
+    email_expr: "auth.token.email"
+  })
+  invite_delete(key: {orgId: $orgId, email_expr: "auth.token.email", module: $module})
+  auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "invite.accept", entity: "access", entityId: $module, actorEmail_expr: "auth.token.email"})
+}
+
+mutation DeclineInvite($orgId: UUID!, $module: String!) @auth(level: USER_EMAIL_VERIFIED) {
+  invite_delete(key: {orgId: $orgId, email_expr: "auth.token.email", module: $module})
+}
+
+query OrgModules($orgId: UUID!) @auth(level: USER) {
+  # Any member of the organization may read which modules are switched on
+  accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}}) @redact
+    @check(expr: "this.size() > 0", message: "You are not a member of this organization") {
+    module
+  }
+  orgModules(where: {orgId: {eq: $orgId}}) { module enabled }
+}
+
+# ---------- Platform admin ----------
+mutation CreateOrg($name: String!, $nameAr: String, $city: String, $region: String, $country: String, $timezone: String, $salahMasjidId: String, $isDemo: Boolean)
+  @auth(expr: "auth.token.email_verified == true && auth.token.email.endsWith('@paltechz.com')") @transaction {
+  org_insert(data: {name: $name, nameAr: $nameAr, city: $city, region: $region, country: $country, timezone: $timezone, salahMasjidId: $salahMasjidId, isDemo: $isDemo})
+  access_insert(data: {orgId_expr: "response.org_insert.id", userUid_expr: "auth.uid", module: "admin", level: "manage", email_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId_expr: "response.org_insert.id", module: "admin", action: "org.create", entity: "org", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+# ---------- Organization admin (module "admin") ----------
+mutation UpdateOrg($orgId: UUID!, $name: String!, $nameAr: String, $city: String, $region: String, $timezone: String, $salahMasjidId: String) @auth(level: USER) @transaction {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to organization settings") {
+    level @check(expr: "this == 'manage'", message: "Only organization admins can change settings")
+  }
+  org_update(id: $orgId, data: {name: $name, nameAr: $nameAr, city: $city, region: $region, timezone: $timezone, salahMasjidId: $salahMasjidId})
+  auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "org.update", entity: "org", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation SetModuleEnabled($orgId: UUID!, $module: String!, $enabled: Boolean!) @auth(level: USER) @transaction {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to organization settings") {
+    level @check(expr: "this == 'manage'", message: "Only organization admins can switch modules")
+  }
+  orgModule_upsert(data: {orgId: $orgId, module: $module, enabled: $enabled})
+  auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "module.toggle", entity: "module", entityId: $module, actorEmail_expr: "auth.token.email"})
+}
+
+query Members($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to members") { level }
+  accesses(where: {orgId: {eq: $orgId}}, orderBy: [{email: ASC}, {module: ASC}]) {
+    userUid module level email displayName grantedAt
+  }
+  invites(where: {orgId: {eq: $orgId}}, orderBy: [{email: ASC}]) { email module level createdAt }
+}
+
+mutation InviteMember($orgId: UUID!, $email: String!, $module: String!, $level: String!)
+  @auth(expr: "vars.level in ['view', 'edit', 'manage'] && vars.module in ['admin', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral']")
+  @transaction {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to members") {
+    level @check(expr: "this == 'manage'", message: "Only organization admins can invite people")
+  }
+  invite_upsert(data: {orgId: $orgId, email: $email, module: $module, level: $level})
+  auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "invite.create", entity: "invite", entityId: $module, summary: $email, actorEmail_expr: "auth.token.email"})
+}
+
+mutation CancelInvite($orgId: UUID!, $email: String!, $module: String!) @auth(level: USER) @transaction {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to members") {
+    level @check(expr: "this == 'manage'", message: "Only organization admins can cancel invitations")
+  }
+  invite_delete(key: {orgId: $orgId, email: $email, module: $module})
+}
+
+mutation SetAccess($orgId: UUID!, $userUid: String!, $module: String!, $level: String!, $email: String)
+  @auth(expr: "vars.level in ['view', 'edit', 'manage'] && vars.module in ['admin', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral']")
+  @transaction {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to members") {
+    level @check(expr: "this == 'manage'", message: "Only organization admins can change access")
+  }
+  access_upsert(data: {orgId: $orgId, userUid: $userUid, module: $module, level: $level, email: $email})
+  auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "access.set", entity: "access", entityId: $module, summary: $email, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RemoveAccess($orgId: UUID!, $userUid: String!, $module: String!) @auth(level: USER) @transaction {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to members") {
+    level @check(expr: "this == 'manage'", message: "Only organization admins can remove access")
+  }
+  access_delete(key: {orgId: $orgId, userUid: $userUid, module: $module})
+  auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "access.remove", entity: "access", entityId: $module, actorEmail_expr: "auth.token.email"})
+}
+
+query AuditLog($orgId: UUID!, $limit: Int) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to the change log") { level }
+  auditEvents(where: {orgId: {eq: $orgId}}, orderBy: [{at: DESC}], limit: $limit) {
+    id module action entity entityId summary actorEmail at
+  }
+}

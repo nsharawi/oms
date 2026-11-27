@@ -1,0 +1,62 @@
+# ───────────────────────── Platform core ─────────────────────────
+# Every module table references Org. Access is granted per (org, user, module).
+# Levels: "view" < "edit" < "manage". Module "admin" = organization settings & members.
+
+type Org @table {
+  id: UUID! @default(expr: "uuidV4()")
+  name: String!
+  nameAr: String
+  # Link to the Salah OS masjid registry (same masjid ID the frames use)
+  salahMasjidId: String @unique
+  city: String
+  region: String
+  country: String! @default(value: "US")
+  timezone: String! @default(value: "America/Los_Angeles")
+  isDemo: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+}
+
+# Optional modules switched on/off per organization (core departments are always on)
+type OrgModule @table(key: ["org", "module"]) {
+  org: Org!
+  module: String!
+  enabled: Boolean!
+  updatedAt: Timestamp! @default(expr: "request.time")
+  updatedBy: String! @default(expr: "auth.uid")
+}
+
+type Access @table(key: ["org", "userUid", "module"]) {
+  org: Org!
+  userUid: String!
+  module: String!
+  level: String!
+  email: String
+  displayName: String
+  grantedAt: Timestamp! @default(expr: "request.time")
+  grantedBy: String! @default(expr: "auth.uid")
+}
+
+# An invitation is accepted only by a signed-in user whose verified email matches.
+type Invite @table(key: ["org", "email", "module"]) {
+  org: Org!
+  email: String!
+  module: String!
+  level: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+}
+
+# Append-only change log. Written inside the same transaction as the change it records.
+type AuditEvent @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  module: String!
+  action: String!
+  entity: String
+  entityId: String
+  summary: String
+  actorUid: String! @default(expr: "auth.uid")
+  actorEmail: String
+  at: Timestamp! @default(expr: "request.time")
+}

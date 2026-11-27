@@ -1,0 +1,141 @@
+/* End-to-end tests. Run inside `firebase emulators:exec --only auth,dataconnect,hosting`.
+   Exercises the real SQL Connect schema, connector operations and @auth/@check rules. */
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const BASE = process.env.OMS_URL || 'http://127.0.0.1:5000/';
+const AUTH = 'http://127.0.0.1:9099';
+const PROJECT = 'demo-oms';
+const SHOTS = path.join(__dirname, 'shots');
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const results = [];
+const pass = (name) => { results.push(['PASS', name]); console.log('PASS', name); };
+const fail = (name, err) => { results.push(['FAIL', name, String(err && err.message || err)]); console.log('FAIL', name, '-', err && err.message || err); };
+async function step(name, fn) { try { await fn(); pass(name); } catch (e) { fail(name, e); } }
+
+async function mkUser(email, password, verified = true) {
+  const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }) });
+  const j = await r.json();
+  if (!j.localId) throw new Error('signUp failed: ' + JSON.stringify(j));
+  if (verified) {
+    const u = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:update`, {
+      method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer owner' },
+      body: JSON.stringify({ localId: j.localId, emailVerified: true }) });
+    if (!u.ok) throw new Error('verify failed ' + u.status);
+  }
+  return j.localId;
+}
+
+async function main() {
+  const browser = await chromium.launch();
+  const errors = [];
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  const text = async () => (await page.textContent('#main')).replace(/\s+/g, ' ');
+  const waitText = async (re, ms = 15000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) { if (re.test(await text())) return; await page.waitForTimeout(250); }
+    throw new Error('timeout waiting for ' + re + ' — main shows: ' + (await text()).slice(0, 200));
+  };
+  const signIn = async (email, pw) => { await page.evaluate(([e, p]) => window.__omsTest.signIn(e, p), [email, pw]); };
+  const signOut = async () => { await page.evaluate(() => document.querySelector('[data-act="account"]') && 0); await page.evaluate(async () => { const b = document.createElement('button'); b.dataset.act = 'signOut'; document.body.appendChild(b); b.click(); }); };
+
+  await mkUser('admin@paltechz.com', 'test-pass-1');
+  await mkUser('staff@example.org', 'test-pass-2');
+  await mkUser('outsider@example.org', 'test-pass-3');
+
+  await page.goto(BASE);
+
+  await step('signed-out view shows sign-in options', async () => {
+    await waitText(/Sign in.*Continue with Google.*Continue with Microsoft/);
+    await page.screenshot({ path: path.join(SHOTS, '01-sign-in.png') });
+  });
+
+  await step('platform admin sees onboarding with Create organization', async () => {
+    await signIn('admin@paltechz.com', 'test-pass-1');
+    await waitText(/Welcome.*Create organization/);
+  });
+
+  await step('platform admin creates an organization (CreateOrg mutation + access row)', async () => {
+    await page.click('[data-act="orgCreate"]');
+    await page.fill('#of_name', 'Masjid Al-Huda Test');
+    await page.fill('#of_city', 'Santa Clara');
+    await page.fill('#of_region', 'CA');
+    await page.click('[data-act="orgCreateSave"]');
+    await waitText(/Assalamu alaikum/);
+    await page.screenshot({ path: path.join(SHOTS, '02-home.png') });
+  });
+
+  await step('admin opens organization settings and invites staff to Events (edit)', async () => {
+    await page.evaluate(() => MH.go('org'));
+    await waitText(/Members/);
+    await page.click('[data-act="admInvite"]');
+    await page.fill('#ad_email', 'staff@example.org');
+    await page.selectOption('#ad_events', 'edit');
+    await page.click('[data-act="admSendInvite"]');
+    await waitText(/staff@example\.org/);
+    await page.screenshot({ path: path.join(SHOTS, '03-invites.png') });
+  });
+
+  await step('admin can read the change log', async () => {
+    await page.click('[data-act="admTab"][data-v="log"]');
+    await waitText(/org\.create|invite\.create/);
+  });
+
+  await step('outsider cannot invite people into the organization (@check denies)', async () => {
+    const orgId = await page.evaluate(() => MH.org.id);
+    await signOut();
+    await waitText(/Sign in/);
+    await signIn('outsider@example.org', 'test-pass-3');
+    await waitText(/not part of an organization/);
+    const res = await page.evaluate(async (id) => {
+      try { await window.__omsTest.db.m('InviteMember', { orgId: id, email: 'x@example.org', module: 'events', level: 'manage' }); return 'allowed'; }
+      catch (e) { return 'denied: ' + e.message; }
+    }, orgId);
+    if (!/^denied/.test(res)) throw new Error('outsider was able to invite: ' + res);
+    const read = await page.evaluate(async (id) => {
+      try { await window.__omsTest.db.q('Members', { orgId: id }); return 'allowed'; } catch (e) { return 'denied'; }
+    }, orgId);
+    if (read !== 'denied') throw new Error('outsider could read members');
+  });
+
+  await step('outsider cannot create an organization (not a platform admin)', async () => {
+    const res = await page.evaluate(async () => {
+      try { await window.__omsTest.db.m('CreateOrg', { name: 'Hijack' }); return 'allowed'; } catch (e) { return 'denied'; }
+    });
+    if (res !== 'denied') throw new Error('non-admin created an organization');
+  });
+
+  await step('staff accepts the invitation and sees only the Events area', async () => {
+    await signOut();
+    await waitText(/Sign in/);
+    await signIn('staff@example.org', 'test-pass-2');
+    await waitText(/Invitations.*Accept/);
+    await page.click('[data-act="obAccept"]');
+    await waitText(/Assalamu alaikum/);
+    const drawer = (await page.textContent('#drawer')).replace(/\s+/g, ' ');
+    if (!/Events/.test(drawer)) throw new Error('Events missing from drawer: ' + drawer);
+    if (/Giving|Facility|Organization settings/.test(drawer)) throw new Error('staff sees areas without access: ' + drawer);
+    await page.screenshot({ path: path.join(SHOTS, '04-staff-home.png') });
+  });
+
+  await step('staff cannot change organization settings (@check denies)', async () => {
+    const res = await page.evaluate(async () => {
+      try { await window.__omsTest.db.m('SetModuleEnabled', { orgId: MH.org.id, module: 'funeral', enabled: false }); return 'allowed'; } catch (e) { return 'denied'; }
+    });
+    if (res !== 'denied') throw new Error('staff toggled a module');
+  });
+
+  await step('no uncaught page errors', async () => { if (errors.length) throw new Error(errors.join(' | ')); });
+
+  await browser.close();
+  const failed = results.filter((r) => r[0] === 'FAIL');
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  process.exit(failed.length ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });

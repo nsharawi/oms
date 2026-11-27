@@ -1,0 +1,61 @@
+name: CI
+on:
+  push: { branches: ['**'] }
+  pull_request: {}
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: Build and end-to-end test (Firebase emulators)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end tests against Auth, SQL Connect and Hosting emulators
+        run: npx firebase emulators:exec --project demo-oms --only auth,dataconnect,hosting "node tests/run.js"
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-shots, path: tests/shots, if-no-files-found: ignore, retention-days: 7 }
+      - name: Upload SQL Connect emulator binary (used to run the same tests during development)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: dataconnect-emulator, path: ~/.cache/firebase/emulators/dataconnect-emulator-*, if-no-files-found: ignore, retention-days: 7 }
+  deploy:
+    name: Deploy to Firebase
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Check deploy credentials
+        id: cred
+        env: { SA: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}" }
+        run: |
+          if [ -n "$SA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::notice::FIREBASE_SERVICE_ACCOUNT is not set yet, so this run only tested. Deploy skipped."; fi
+      - name: Deploy hosting and SQL Connect
+        if: steps.cred.outputs.ok == 'true'
+        env:
+          SA: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}"
+          PROJECT: "${{ vars.FIREBASE_PROJECT_ID || 'paltech-oms' }}"
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx firebase deploy --only hosting,dataconnect --non-interactive --force --project "$PROJECT"
+          rm -f "$RUNNER_TEMP/sa.json"

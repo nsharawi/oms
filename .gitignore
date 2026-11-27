@@ -1,0 +1,8 @@
+node_modules/
+tests/shots/
+*.log
+.firebase/
+dataconnect/.dataconnect/
+.env*
+service-account*.json
+web/
