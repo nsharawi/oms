@@ -63,9 +63,9 @@ module.exports = async function (t) {
     if (d.edStudents.length < 6) throw new Error('seed missing students');
   });
   await t.step('UI: every area renders the seeded school without errors', async () => {
-    await t.page.reload(); await t.waitText(/Assalamu alaikum/); await t.go('education');
-    const areas = [['dash', /Needs attention/], ['adm', /Pipeline/], ['stu', /Directory/], ['acad', /Programs/], ['sch', /Timetable|No Academy classes/], ['att', /Daily register/], ['gb', /Gradebook/], ['rc', /Report cards/], ['cls', /Coming soon/],
-      ['beh', /Incidents/], ['hz', /Hifz students/], ['stf', /Directory/], ['bill', /Accounts receivable aging/], ['com', /Announcements/], ['cal', /Add event/], ['svc', /Coming soon/], ['rep', /Enrollment by grade/], ['ca', /Private School Affidavit/]];
+    await t.page.reload(); await t.waitText(/Assalamu alaikum|Dashboard/); await t.go('education'); await t.waitText(/Needs attention/);
+    const areas = [['dash', /Needs attention/], ['adm', /Pipeline/], ['stu', /Directory/], ['acad', /Programs/], ['sch', /Timetable|No Academy classes/], ['att', /Grades marked/], ['gb', /class average/], ['rc', /Report cards/], ['cls', /Coming soon/],
+      ['beh', /Incidents/], ['hz', /Hifz students/], ['stf', /Directory/], ['bill', /Accounts receivable aging/], ['com', /Announcements/], ['cal', /Add event/], ['svc', /Coming soon/], ['rep', /Admissions funnel/], ['ca', /Private School Affidavit/]];
     for (const [a, re] of areas) await area(a, re);
     await t.shot('areas');
   });
@@ -80,7 +80,7 @@ module.exports = async function (t) {
     if (!d.ok || !d.data.edAttendanceRows.some((r) => r.code === 'T')) throw new Error('attendance not saved from the UI');
   });
   await t.step('UI: enter a score in the gradebook', async () => {
-    await area('gb', /Gradebook/);
+    await area('gb', /class average/);
     await click('[data-act="ed_ui"][data-k="gbg"][data-v="3"]');
     await t.waitText(/Math · Grade 3/);
     await t.page.evaluate(() => { const b = [...document.querySelectorAll('[data-act="ed_open"][data-k="gb"]')].find((x) => /Math · Grade 3/.test(x.textContent)); b.click(); });
