@@ -1,0 +1,297 @@
+# ───────────────────────── Giving operations (prefix Gv) ─────────────────────────
+# Reads: GvFunds needs view, GvManage needs edit (donor contact details and giving history).
+# Writes need edit; status changes that correct money (void, confirm, close) need manage.
+# GvDonate is the only public operation: insert-only, status "pending", payment "not_connected".
+
+query GvFunds($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Giving") { level }
+  gvFunds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) {
+    id name story goalCents endsOn zakatEligible featured status createdAt
+  }
+  wall: gvGifts(where: {orgId: {eq: $orgId}, status: {eq: "completed"}, anonymous: {eq: false}}, orderBy: [{receivedOn: DESC}, {createdAt: DESC}], limit: 5000) {
+    id amountCents designation frequency receivedOn dedicationType dedicationName fund { id } donor { id name }
+  }
+  anon: gvGifts(where: {orgId: {eq: $orgId}, status: {eq: "completed"}, anonymous: {eq: true}}, orderBy: [{receivedOn: DESC}, {createdAt: DESC}], limit: 5000) {
+    id amountCents designation frequency receivedOn dedicationType dedicationName fund { id }
+  }
+}
+
+query GvManage($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Giving") {
+    level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to see donors and gifts")
+  }
+  gvDonors(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name email phone notes createdAt }
+  gvGifts(where: {orgId: {eq: $orgId}}, orderBy: [{receivedOn: DESC}, {createdAt: DESC}], limit: 5000) {
+    id amountCents feeCents designation method frequency status payment anonymous dedicationType dedicationName
+    checkNumber donorName donorEmail receivedOn createdAt fund { id } donor { id } plan { id } pledge { id }
+  }
+  gvPledges(where: {orgId: {eq: $orgId}}, orderBy: [{dueOn: ASC}]) {
+    id event amountCents dueOn lastRemindedAt status createdAt donor { id } fund { id }
+  }
+  gvPlans(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) {
+    id amountCents designation dayOfMonth status createdAt donor { id } fund { id }
+  }
+  gvReceiptBatches(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) { id year donorCount totalCents createdAt }
+}
+
+mutation GvCreateFund($orgId: UUID!, $name: String!, $story: String, $goalCents: Int!, $endsOn: Date, $zakatEligible: Boolean!, $featured: Boolean!) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120 && vars.goalCents >= 100 && vars.goalCents <= 10000000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+  }
+  gvFund_insert(data: {orgId: $orgId, name: $name, story: $story, goalCents: $goalCents, endsOn: $endsOn, zakatEligible: $zakatEligible, featured: $featured})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "fund.create", entity: "fund", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvUpdateFund($orgId: UUID!, $id: UUID!, $name: String!, $story: String, $goalCents: Int!, $endsOn: Date, $zakatEligible: Boolean!, $featured: Boolean!) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120 && vars.goalCents >= 100 && vars.goalCents <= 10000000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    fund: gvFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
+  }
+  gvFund_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, story: $story, goalCents: $goalCents, endsOn: $endsOn, zakatEligible: $zakatEligible, featured: $featured, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "fund.update", entity: "fund", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvSetFundStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "vars.status in ['active', 'closed']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
+    }
+    fund: gvFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
+  }
+  gvFund_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "fund.status", entity: "fund", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvCreateDonor($orgId: UUID!, $name: String!, $email: String, $phone: String, $notes: String) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+  }
+  gvDonor_insert(data: {orgId: $orgId, name: $name, email: $email, phone: $phone, notes: $notes})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "donor.create", entity: "donor", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvUpdateDonor($orgId: UUID!, $id: UUID!, $name: String!, $email: String, $phone: String, $notes: String) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    donor: gvDonors(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+  }
+  gvDonor_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, email: $email, phone: $phone, notes: $notes, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "donor.update", entity: "donor", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvRecordGift($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!, $dedicationType: String, $dedicationName: String) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+  }
+  gvGift_insert(data: {orgId: $orgId, donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, dedicationType: $dedicationType, dedicationName: $dedicationName, status: "completed", payment: "received"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.record", entity: "gift", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvRecordAnonGift($orgId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!, $dedicationType: String, $dedicationName: String) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+  }
+  gvGift_insert(data: {orgId: $orgId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, dedicationType: $dedicationType, dedicationName: $dedicationName, status: "completed", payment: "received"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.record", entity: "gift", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvRecordPledgePayment($orgId: UUID!, $pledgeId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    pledge: gvPledges(where: {id: {eq: $pledgeId}, orgId: {eq: $orgId}, donorId: {eq: $donorId}, fundId: {eq: $fundId}, status: {eq: "open"}}) @check(expr: "this.size() == 1", message: "That pledge was not found or is cancelled") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+  }
+  gvGift_insert(data: {orgId: $orgId, pledgeId: $pledgeId, donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, status: "completed", payment: "received"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.payment", entity: "gift", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvRecordPlanPayment($orgId: UUID!, $planId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $method: String!, $checkNumber: String, $receivedOn: Date!) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    plan: gvPlans(where: {id: {eq: $planId}, orgId: {eq: $orgId}, donorId: {eq: $donorId}, fundId: {eq: $fundId}, designation: {eq: $designation}, status: {eq: "active"}}) @check(expr: "this.size() == 1", message: "That monthly plan was not found or is not active") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+  }
+  gvGift_insert(data: {orgId: $orgId, planId: $planId, frequency: "monthly", donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, status: "completed", payment: "received"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "plan.payment", entity: "gift", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvVoidGift($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
+    }
+    gift: gvGifts(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {ne: "void"}}) @check(expr: "this.size() == 1", message: "That gift was not found in this organization") { id }
+  }
+  gvGift_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "void", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.void", entity: "gift", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvConfirmGift($orgId: UUID!, $id: UUID!, $donorId: UUID!, $method: String!) @auth(expr: "vars.method in ['card', 'cash', 'check', 'box', 'bank']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
+    }
+    gift: gvGifts(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}}) @check(expr: "this.size() == 1", message: "That gift was not found or is not pending") { id }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+  }
+  gvGift_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}}}, data: {donorId: $donorId, method: $method, status: "completed", payment: "received", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.confirm", entity: "gift", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvCreatePlan($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCents: Int!, $designation: String!, $dayOfMonth: Int!) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.dayOfMonth >= 1 && vars.dayOfMonth <= 28") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+  }
+  gvPlan_insert(data: {orgId: $orgId, donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, dayOfMonth: $dayOfMonth})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "plan.create", entity: "plan", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvSetPlanStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "vars.status in ['active', 'paused', 'cancelled']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    plan: gvPlans(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That monthly plan was not found in this organization") { id }
+  }
+  gvPlan_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "plan.status", entity: "plan", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvCreatePledge($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $event: String, $amountCents: Int!, $dueOn: Date!) @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
+  }
+  gvPledge_insert(data: {orgId: $orgId, donorId: $donorId, fundId: $fundId, event: $event, amountCents: $amountCents, dueOn: $dueOn})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.create", entity: "pledge", summary: $event, actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvRemindPledge($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    pledge: gvPledges(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() == 1", message: "That pledge was not found in this organization") { id }
+  }
+  gvPledge_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {lastRemindedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.remind", entity: "pledge", summary: "Reminder recorded; email is not connected", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvCancelPledge($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
+    }
+    pledge: gvPledges(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That pledge was not found in this organization") { id }
+  }
+  gvPledge_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "cancelled", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.cancel", entity: "pledge", actorEmail_expr: "auth.token.email"})
+}
+
+mutation GvIssueReceipts($orgId: UUID!, $year: Int!, $donorCount: Int!, $totalCents: Int!) @auth(expr: "vars.year >= 2000 && vars.year <= 2100 && vars.donorCount >= 0 && vars.totalCents >= 0") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
+    }
+  }
+  gvReceiptBatch_insert(data: {orgId: $orgId, year: $year, donorCount: $donorCount, totalCents: $totalCents})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "receipts.generate", entity: "receipts", actorEmail_expr: "auth.token.email"})
+}
+
+# PUBLIC: an online donation intent. Card payments are not connected, so the gift is saved as
+# status "pending" / payment "not_connected" and is never marked paid from here. Insert-only; returns only the new id.
+mutation GvDonate($orgId: UUID!, $fundId: UUID!, $amountCents: Int!, $feeCents: Int!, $designation: String!, $frequency: String!,
+  $anonymous: Boolean!, $dedicationType: String!, $dedicationName: String!, $donorName: String!, $donorEmail: String!, $receivedOn: Date!)
+  @auth(expr: "vars.amountCents >= 100 && vars.amountCents <= 10000000 && vars.feeCents >= 0 && vars.feeCents <= vars.amountCents && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.frequency in ['once', 'monthly'] && vars.dedicationType in ['', 'honor', 'memory'] && vars.dedicationName.size() <= 120 && vars.donorName.size() <= 120 && vars.donorEmail.size() >= 3 && vars.donorEmail.size() <= 200 && vars.donorEmail.contains('@')",
+    insecureReason: "Public donation intent: insert-only, status and payment are set server-side, inputs are validated, nothing is returned but the new id")
+  @transaction {
+  query @redact {
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}, status: {eq: "active"}})
+      @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This campaign is not open for giving, or does not accept zakat") { id zakatEligible }
+  }
+  gvGift_insert(data: {orgId: $orgId, fundId: $fundId, amountCents: $amountCents, feeCents: $feeCents, designation: $designation, method: "card",
+    frequency: $frequency, status: "pending", payment: "not_connected", anonymous: $anonymous, dedicationType: $dedicationType,
+    dedicationName: $dedicationName, donorName: $donorName, donorEmail: $donorEmail, receivedOn: $receivedOn, createdBy: "public"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.intent", entity: "gift", summary: "Online donation intent (payment not connected)", actorUid: "public", actorEmail: $donorEmail})
+}
+
+# Demo organizations only: adds fictional sample records. Needs organization admin (admin: manage).
+mutation GvSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  f1: gvFund_insert(data: {orgId: $orgId, name: "New classroom wing", story: "Over 300 children learn Quran, Arabic and Islamic studies in hallways and the prayer hall. The new wing adds six classrooms and a small library.", goalCents: 25000000, endsOn: "2027-03-31", zakatEligible: false, featured: true})
+  f2: gvFund_insert(data: {orgId: $orgId, name: "Zakat fund", story: "Your zakat reaches eligible local families through our zakat committee: rent, groceries and emergency needs.", goalCents: 6000000, endsOn: null, zakatEligible: true, featured: false})
+  f3: gvFund_insert(data: {orgId: $orgId, name: "General masjid fund", story: "Keeps the masjid open every day: utilities, cleaning, staff, repairs and programs.", goalCents: 12000000, endsOn: "2026-12-31", zakatEligible: false, featured: false})
+  f4: gvFund_insert(data: {orgId: $orgId, name: "Ramadan iftar 2027", story: "A free iftar on all 30 nights of Ramadan for families, students and guests.", goalCents: 4000000, endsOn: "2027-02-07", zakatEligible: false, featured: false})
+  d1: gvDonor_insert(data: {orgId: $orgId, name: "Ahmed Saleh", email: "ahmed.s@example.com"})
+  d2: gvDonor_insert(data: {orgId: $orgId, name: "Fatima Noor", email: "fatima.n@example.com"})
+  d3: gvDonor_insert(data: {orgId: $orgId, name: "Omar Haddad", email: "omar.h@example.com"})
+  d4: gvDonor_insert(data: {orgId: $orgId, name: "Aisha Rahman", email: "aisha.r@example.com"})
+  d5: gvDonor_insert(data: {orgId: $orgId, name: "Yusuf Ibrahim", email: null})
+  d6: gvDonor_insert(data: {orgId: $orgId, name: "Mariam Khalil", email: "mariam.k@example.com"})
+  p1: gvPlan_insert(data: {orgId: $orgId, donorId_expr: "response.d3.id", fundId_expr: "response.f3.id", amountCents: 10000, designation: "general", dayOfMonth: 1})
+  k1: gvPledge_insert(data: {orgId: $orgId, donorId_expr: "response.d2.id", fundId_expr: "response.f1.id", event: "Annual fundraising dinner", amountCents: 250000, dueOn: "2026-12-31"})
+  k2: gvPledge_insert(data: {orgId: $orgId, donorId_expr: "response.d6.id", fundId_expr: "response.f1.id", event: "Annual fundraising dinner", amountCents: 100000, dueOn: "2026-11-20"})
+  g0: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f1.id", donorId_expr: "response.d1.id", amountCents: 50000, designation: "general", method: "card", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-20"})
+  g1: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f2.id", donorId_expr: "response.d2.id", amountCents: 75000, designation: "zakat", method: "card", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-18"})
+  g2: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f3.id", donorId_expr: "response.d3.id", planId_expr: "response.p1.id", amountCents: 10000, designation: "general", method: "card", frequency: "monthly", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-01"})
+  g3: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f3.id", donorId_expr: "response.d3.id", planId_expr: "response.p1.id", amountCents: 10000, designation: "general", method: "card", frequency: "monthly", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-10-01"})
+  g4: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f1.id", donorId_expr: "response.d4.id", amountCents: 25000, designation: "sadaqah", method: "check", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-14", checkNumber: "1044"})
+  g5: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f4.id", donorId_expr: "response.d5.id", amountCents: 10000, designation: "sadaqah", method: "cash", frequency: "once", status: "completed", payment: "received", anonymous: true, receivedOn: "2026-11-06"})
+  g6: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f2.id", donorId_expr: "response.d6.id", amountCents: 120000, designation: "zakat", method: "bank", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-10-22"})
+  g7: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f3.id", donorId_expr: "response.d1.id", amountCents: 5000, designation: "general", method: "card", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-09-12"})
+  g8: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f3.id", amountCents: 6500, designation: "general", method: "box", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-20"})
+  g9: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f1.id", donorId_expr: "response.d2.id", pledgeId_expr: "response.k1.id", amountCents: 100000, designation: "general", method: "check", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-14", checkNumber: "1049"})
+  gp: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f4.id", amountCents: 5000, designation: "sadaqah", method: "card", status: "pending", payment: "not_connected", donorName: "Hamza Ali", donorEmail: "hamza.a@example.com", receivedOn: "2026-11-26", createdBy: "public"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "seed.demo", entity: "org", summary: "Sample giving data added", actorEmail_expr: "auth.token.email"})
+}
