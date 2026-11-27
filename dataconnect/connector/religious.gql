@@ -27,7 +27,7 @@ query RlRequests($orgId: UUID!) @auth(level: USER) {
   rlRequestNotes(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id body createdAt request { id } }
 }
 
-mutation RlAddKhatib($orgId: UUID!, $name: String!, $email: String, $role: String!, $priorCount: Int!) @auth(expr: "auth.uid != null && vars.role in ['res', 'asst', 'guest', 'youth', 'qari'] && size(vars.name) > 0 && size(vars.name) <= 120 && vars.priorCount >= 0 && vars.priorCount <= 200") @transaction {
+mutation RlAddKhatib($orgId: UUID!, $name: String!, $email: String, $role: String!, $priorCount: Int!) @auth(expr: "size(auth.uid) > 0 && vars.role in ['res', 'asst', 'guest', 'youth', 'qari'] && size(vars.name) > 0 && size(vars.name) <= 120 && vars.priorCount >= 0 && vars.priorCount <= 200") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -38,7 +38,7 @@ mutation RlAddKhatib($orgId: UUID!, $name: String!, $email: String, $role: Strin
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khatib.add", entity: "khatib", entityId_expr: "response.rlKhatib_insert.id", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlUpdateKhatib($orgId: UUID!, $id: UUID!, $name: String!, $email: String, $role: String!, $availability: String!) @auth(expr: "auth.uid != null && vars.role in ['res', 'asst', 'guest', 'youth', 'qari'] && vars.availability in ['ok', 'limited', 'away'] && size(vars.name) > 0 && size(vars.name) <= 120") @transaction {
+mutation RlUpdateKhatib($orgId: UUID!, $id: UUID!, $name: String!, $email: String, $role: String!, $availability: String!) @auth(expr: "size(auth.uid) > 0 && vars.role in ['res', 'asst', 'guest', 'youth', 'qari'] && vars.availability in ['ok', 'limited', 'away'] && size(vars.name) > 0 && size(vars.name) <= 120") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -74,7 +74,7 @@ mutation RlRemoveBlockout($orgId: UUID!, $id: UUID!) @auth(level: USER) @transac
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khatib.unblock", entity: "blockout", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlRequestKhutbah($orgId: UUID!, $day: Date!, $slot: Int!, $khatibId: UUID!, $topic: String) @auth(expr: "auth.uid != null && vars.slot in [1, 2]") @transaction {
+mutation RlRequestKhutbah($orgId: UUID!, $day: Date!, $slot: Int!, $khatibId: UUID!, $topic: String) @auth(expr: "size(auth.uid) > 0 && vars.slot in [1, 2]") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -111,7 +111,7 @@ mutation RlSaveKhutbahTopic($orgId: UUID!, $id: UUID!, $topic: String) @auth(lev
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.topic", entity: "khutbah", entityId_expr: "vars.id", summary: $topic, actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlSetKhutbahStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "auth.uid != null && vars.status in ['accepted', 'declined']") @transaction {
+mutation RlSetKhutbahStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "size(auth.uid) > 0 && vars.status in ['accepted', 'declined']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -135,7 +135,7 @@ mutation RlRemindKhutbah($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.remind", entity: "khutbah", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlSwapKhutbahs($orgId: UUID!, $idA: UUID!, $idB: UUID!) @auth(expr: "auth.uid != null && vars.idA != vars.idB") @transaction {
+mutation RlSwapKhutbahs($orgId: UUID!, $idA: UUID!, $idB: UUID!) @auth(expr: "size(auth.uid) > 0 && vars.idA != vars.idB") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -149,7 +149,7 @@ mutation RlSwapKhutbahs($orgId: UUID!, $idA: UUID!, $idB: UUID!) @auth(expr: "au
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.swap", entity: "khutbah", entityId_expr: "vars.idA", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlScheduleIqamah($orgId: UUID!, $prayer: String!, $iqamahTime: String, $minutesAfterAdhan: Int, $effectiveOn: Date!) @auth(expr: "auth.uid != null && vars.prayer in ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'jum1', 'jum2'] && ((has(vars.iqamahTime) && vars.iqamahTime != null && vars.iqamahTime.matches('^[0-2][0-9]:[0-5][0-9]$')) || (has(vars.minutesAfterAdhan) && vars.minutesAfterAdhan != null && vars.minutesAfterAdhan >= 1 && vars.minutesAfterAdhan <= 60))") @transaction {
+mutation RlScheduleIqamah($orgId: UUID!, $prayer: String!, $iqamahTime: String, $minutesAfterAdhan: Int, $effectiveOn: Date!) @auth(expr: "size(auth.uid) > 0 && vars.prayer in ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'jum1', 'jum2'] && ((has(vars.iqamahTime) && vars.iqamahTime.matches('^[0-2][0-9]:[0-5][0-9]$')) || (has(vars.minutesAfterAdhan) && vars.minutesAfterAdhan >= 1 && vars.minutesAfterAdhan <= 60))") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -160,7 +160,7 @@ mutation RlScheduleIqamah($orgId: UUID!, $prayer: String!, $iqamahTime: String, 
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "iqamah.schedule", entity: "iqamah", entityId_expr: "response.rlIqamahChange_insert.id", summary: $prayer, actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlAnnounceIqamah($orgId: UUID!, $id: UUID!, $channels: String!) @auth(expr: "auth.uid != null && size(vars.channels) > 0 && size(vars.channels) <= 40") @transaction {
+mutation RlAnnounceIqamah($orgId: UUID!, $id: UUID!, $channels: String!) @auth(expr: "size(auth.uid) > 0 && size(vars.channels) > 0 && size(vars.channels) <= 40") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -186,12 +186,12 @@ mutation RlDeleteIqamahChange($orgId: UUID!, $id: UUID!) @auth(level: USER) @tra
 
 # PUBLIC (imam service booking form): insert only, status is always "new", returns only the new id.
 mutation RlRequestService($orgId: UUID!, $service: String!, $startsAt: Timestamp!, $durationMin: Int!, $name: String!, $email: String!, $phone: String, $message: String, $groomName: String, $brideName: String)
-  @auth(expr: "vars.service in ['nikah', 'shahada', 'counsel', 'consult', 'visit'] && vars.durationMin in [30, 45, 60] && size(vars.name) >= 2 && size(vars.name) <= 120 && size(vars.email) <= 200 && vars.email.contains('@') && (!has(vars.phone) || vars.phone == null || size(vars.phone) <= 40) && (!has(vars.message) || vars.message == null || size(vars.message) <= 2000) && (!has(vars.groomName) || vars.groomName == null || size(vars.groomName) <= 120) && (!has(vars.brideName) || vars.brideName == null || size(vars.brideName) <= 120) && (vars.service != 'nikah' || (has(vars.groomName) && has(vars.brideName) && vars.groomName != null && vars.brideName != null && size(vars.groomName) > 0 && size(vars.brideName) > 0))") @transaction {
+  @auth(expr: "vars.service in ['nikah', 'shahada', 'counsel', 'consult', 'visit'] && vars.durationMin in [30, 45, 60] && size(vars.name) >= 2 && size(vars.name) <= 120 && size(vars.email) <= 200 && vars.email.contains('@') && (!has(vars.phone) || size(vars.phone) <= 40) && (!has(vars.message) || size(vars.message) <= 2000) && (!has(vars.groomName) || size(vars.groomName) <= 120) && (!has(vars.brideName) || size(vars.brideName) <= 120) && (vars.service != 'nikah' || (has(vars.groomName) && has(vars.brideName) && size(vars.groomName) > 0 && size(vars.brideName) > 0))") @transaction {
   rlServiceRequest_insert(data: {orgId: $orgId, service: $service, startsAt: $startsAt, durationMin: $durationMin, name: $name, email: $email, phone: $phone, message: $message, groomName: $groomName, brideName: $brideName, status: "new", createdBy: "public"})
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.public", entity: "request", entityId_expr: "response.rlServiceRequest_insert.id", summary: $service, actorUid: "public"})
 }
 
-mutation RlSetRequestStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "auth.uid != null && vars.status in ['new', 'confirmed', 'cancelled']") @transaction {
+mutation RlSetRequestStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "size(auth.uid) > 0 && vars.status in ['new', 'confirmed', 'cancelled']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -228,7 +228,7 @@ mutation RlCompleteRequest($orgId: UUID!, $id: UUID!, $waliName: String, $mahr: 
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.complete", entity: "request", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlAddRequestNote($orgId: UUID!, $requestId: UUID!, $body: String!) @auth(expr: "auth.uid != null && size(vars.body) > 0 && size(vars.body) <= 4000") @transaction {
+mutation RlAddRequestNote($orgId: UUID!, $requestId: UUID!, $body: String!) @auth(expr: "size(auth.uid) > 0 && size(vars.body) > 0 && size(vars.body) <= 4000") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -240,7 +240,7 @@ mutation RlAddRequestNote($orgId: UUID!, $requestId: UUID!, $body: String!) @aut
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.note", entity: "request", entityId_expr: "vars.requestId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlAddSeason($orgId: UUID!, $hijriYear: Int!, $ramadanStartsOn: Date!, $eidOn: Date!) @auth(expr: "auth.uid != null && vars.hijriYear >= 1440 && vars.hijriYear <= 1600") @transaction {
+mutation RlAddSeason($orgId: UUID!, $hijriYear: Int!, $ramadanStartsOn: Date!, $eidOn: Date!) @auth(expr: "size(auth.uid) > 0 && vars.hijriYear >= 1440 && vars.hijriYear <= 1600") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -251,7 +251,7 @@ mutation RlAddSeason($orgId: UUID!, $hijriYear: Int!, $ramadanStartsOn: Date!, $
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "season.add", entity: "season", entityId_expr: "response.rlSeason_insert.id", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlUpdateSeason($orgId: UUID!, $id: UUID!, $hijriYear: Int!, $ramadanStartsOn: Date!, $eidOn: Date!) @auth(expr: "auth.uid != null && vars.hijriYear >= 1440 && vars.hijriYear <= 1600") @transaction {
+mutation RlUpdateSeason($orgId: UUID!, $id: UUID!, $hijriYear: Int!, $ramadanStartsOn: Date!, $eidOn: Date!) @auth(expr: "size(auth.uid) > 0 && vars.hijriYear >= 1440 && vars.hijriYear <= 1600") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -263,7 +263,7 @@ mutation RlUpdateSeason($orgId: UUID!, $id: UUID!, $hijriYear: Int!, $ramadanSta
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "season.update", entity: "season", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlSetReader($orgId: UUID!, $seasonId: UUID!, $night: Int!, $part: Int!, $readerId: UUID!) @auth(expr: "auth.uid != null && vars.night >= 1 && vars.night <= 30 && vars.part in [1, 2]") @transaction {
+mutation RlSetReader($orgId: UUID!, $seasonId: UUID!, $night: Int!, $part: Int!, $readerId: UUID!) @auth(expr: "size(auth.uid) > 0 && vars.night >= 1 && vars.night <= 30 && vars.part in [1, 2]") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -277,7 +277,7 @@ mutation RlSetReader($orgId: UUID!, $seasonId: UUID!, $night: Int!, $part: Int!,
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "taraweeh.assign", entity: "season", entityId_expr: "vars.seasonId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlClearReader($orgId: UUID!, $seasonId: UUID!, $night: Int!, $part: Int!) @auth(expr: "auth.uid != null && vars.night >= 1 && vars.night <= 30 && vars.part in [1, 2]") @transaction {
+mutation RlClearReader($orgId: UUID!, $seasonId: UUID!, $night: Int!, $part: Int!) @auth(expr: "size(auth.uid) > 0 && vars.night >= 1 && vars.night <= 30 && vars.part in [1, 2]") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -289,7 +289,7 @@ mutation RlClearReader($orgId: UUID!, $seasonId: UUID!, $night: Int!, $part: Int
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "taraweeh.clear", entity: "season", entityId_expr: "vars.seasonId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlAddEidPrayer($orgId: UUID!, $seasonId: UUID!, $startTime: String!, $location: String!, $imamId: UUID!) @auth(expr: "auth.uid != null && vars.startTime.matches('^[0-2][0-9]:[0-5][0-9]$') && vars.location in ['main', 'gym', 'tent']") @transaction {
+mutation RlAddEidPrayer($orgId: UUID!, $seasonId: UUID!, $startTime: String!, $location: String!, $imamId: UUID!) @auth(expr: "size(auth.uid) > 0 && vars.startTime.matches('^[0-2][0-9]:[0-5][0-9]$') && vars.location in ['main', 'gym', 'tent']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
@@ -302,7 +302,7 @@ mutation RlAddEidPrayer($orgId: UUID!, $seasonId: UUID!, $startTime: String!, $l
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "eid.add", entity: "eid", entityId_expr: "response.rlEidPrayer_insert.id", summary: $startTime, actorEmail_expr: "auth.token.email"})
 }
 
-mutation RlUpdateEidPrayer($orgId: UUID!, $id: UUID!, $startTime: String!, $location: String!, $imamId: UUID!) @auth(expr: "auth.uid != null && vars.startTime.matches('^[0-2][0-9]:[0-5][0-9]$') && vars.location in ['main', 'gym', 'tent']") @transaction {
+mutation RlUpdateEidPrayer($orgId: UUID!, $id: UUID!, $startTime: String!, $location: String!, $imamId: UUID!) @auth(expr: "size(auth.uid) > 0 && vars.startTime.matches('^[0-2][0-9]:[0-5][0-9]$') && vars.location in ['main', 'gym', 'tent']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
       @check(expr: "this != null", message: "You do not have access to Religious services") {
