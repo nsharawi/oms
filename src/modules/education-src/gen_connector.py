@@ -29,7 +29,7 @@ def mut(name, params, body, level='edit', checks='', action='', entity='', summa
     s += body.rstrip() + '\n'
     extra = ''
     if summary: extra += f', summary: {summary}'
-    if entity_id: extra += f', entityId: {entity_id}'
+    if entity_id: extra += f', entityId_expr: "vars.{entity_id[1:]}"'
     s += f'  auditEvent_insert(data: {{orgId: $orgId, module: "education", action: "{action}", entity: "{entity}"{extra}, actorEmail_expr: "auth.token.email"}})\n}}\n\n'
     return s
 

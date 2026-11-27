@@ -93,7 +93,7 @@ mutation EdDeleteTerm($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
     trm: edTerms(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
   }
   edTerm_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "term.delete", entity: "term", entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "term.delete", entity: "term", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateProgram($orgId: UUID!, $name: String!, $kind: String!, $schedule: String, $monthlyFeeCents: Int!) @auth(level: USER) @transaction {
@@ -114,7 +114,7 @@ mutation EdUpdateProgram($orgId: UUID!, $id: UUID!, $name: String!, $kind: Strin
     prg: edPrograms(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This program was not found in your organization") { id }
   }
   edProgram_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, kind: $kind, schedule: $schedule, monthlyFeeCents: $monthlyFeeCents, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "program.update", entity: "program", summary: $name, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "program.update", entity: "program", summary: $name, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateStaff($orgId: UUID!, $name: String!, $role: String!, $email: String, $phone: String, $hiredOn: Date) @auth(level: USER) @transaction {
@@ -135,7 +135,7 @@ mutation EdUpdateStaff($orgId: UUID!, $id: UUID!, $name: String!, $role: String!
     stf: edStaffMembers(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
   }
   edStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, role: $role, email: $email, phone: $phone, hiredOn: $hiredOn, active: $active, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "staff.update", entity: "staff", summary: $name, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "staff.update", entity: "staff", summary: $name, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdSaveStaffCheck($orgId: UUID!, $staffId: UUID!, $fingerprintStatus: String!, $fingerprintOn: Date, $reporterTrainedOn: Date, $tbScreenedOn: Date) @auth(level: USER) @transaction {
@@ -146,7 +146,7 @@ mutation EdSaveStaffCheck($orgId: UUID!, $staffId: UUID!, $fingerprintStatus: St
     stf: edStaffMembers(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
   }
   edStaffCheck_upsert(data: {orgId: $orgId, staffId: $staffId, fingerprintStatus: $fingerprintStatus, fingerprintOn: $fingerprintOn, reporterTrainedOn: $reporterTrainedOn, tbScreenedOn: $tbScreenedOn, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "staff.compliance", entity: "staff", entityId: $staffId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "staff.compliance", entity: "staff", entityId_expr: "vars.staffId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateSection($orgId: UUID!, $programId: UUID!, $name: String!, $subject: String!, $gradeLevel: Int, $teacherId: UUID, $room: String, $period: Int, $capacity: Int!) @auth(level: USER) @transaction {
@@ -168,7 +168,7 @@ mutation EdUpdateSection($orgId: UUID!, $id: UUID!, $name: String!, $teacherId: 
     sec: edSections(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
   }
   edSection_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, teacherId: $teacherId, room: $room, period: $period, capacity: $capacity, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.update", entity: "section", summary: $name, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.update", entity: "section", summary: $name, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdSetWeights($orgId: UUID!, $id: UUID!, $weights: Any!) @auth(level: USER) @transaction {
@@ -179,7 +179,7 @@ mutation EdSetWeights($orgId: UUID!, $id: UUID!, $weights: Any!) @auth(level: US
     sec: edSections(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
   }
   edSection_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {weights: $weights, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.weights", entity: "section", entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.weights", entity: "section", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdAddToSection($orgId: UUID!, $sectionId: UUID!, $studentId: UUID!) @auth(level: USER) @transaction {
@@ -191,7 +191,7 @@ mutation EdAddToSection($orgId: UUID!, $sectionId: UUID!, $studentId: UUID!) @au
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edSectionStudent_upsert(data: {orgId: $orgId, sectionId: $sectionId, studentId: $studentId, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.enroll", entity: "section", entityId: $sectionId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.enroll", entity: "section", entityId_expr: "vars.sectionId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdRemoveFromSection($orgId: UUID!, $sectionId: UUID!, $studentId: UUID!) @auth(level: USER) @transaction {
@@ -203,7 +203,7 @@ mutation EdRemoveFromSection($orgId: UUID!, $sectionId: UUID!, $studentId: UUID!
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edSectionStudent_deleteMany(where: {sectionId: {eq: $sectionId}, studentId: {eq: $studentId}, orgId: {eq: $orgId}})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.unenroll", entity: "section", entityId: $sectionId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.unenroll", entity: "section", entityId_expr: "vars.sectionId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateFamily($orgId: UUID!, $name: String!, $address: String, $carTag: String, $plan: String!, $guardianName: String!, $relation: String!, $phone: String, $email: String) @auth(level: USER) @transaction {
@@ -225,7 +225,7 @@ mutation EdUpdateFamily($orgId: UUID!, $id: UUID!, $name: String!, $address: Str
     fam: edFamilies(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edFamily_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, address: $address, carTag: $carTag, plan: $plan, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "family.update", entity: "family", summary: $name, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "family.update", entity: "family", summary: $name, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdAddGuardian($orgId: UUID!, $familyId: UUID!, $name: String!, $relation: String!, $phone: String, $email: String) @auth(level: USER) @transaction {
@@ -236,7 +236,7 @@ mutation EdAddGuardian($orgId: UUID!, $familyId: UUID!, $name: String!, $relatio
     fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edGuardian_insert(data: {orgId: $orgId, familyId: $familyId, name: $name, relation: $relation, phone: $phone, email: $email})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "guardian.create", entity: "family", summary: $name, entityId: $familyId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "guardian.create", entity: "family", summary: $name, entityId_expr: "vars.familyId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateStudent($orgId: UUID!, $familyId: UUID!, $firstName: String!, $lastName: String!, $gradeLevel: Int, $gender: String, $birthDate: Date, $status: String!, $enrolledOn: Date) @auth(level: USER) @transaction {
@@ -258,7 +258,7 @@ mutation EdUpdateStudent($orgId: UUID!, $id: UUID!, $firstName: String!, $lastNa
     stu: edStudents(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edStudent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {firstName: $firstName, lastName: $lastName, gradeLevel: $gradeLevel, gender: $gender, birthDate: $birthDate, status: $status, notes: $notes, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "student.update", entity: "student", summary: $firstName, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "student.update", entity: "student", summary: $firstName, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdSaveHealth($orgId: UUID!, $studentId: UUID!, $allergies: String, $severe: Boolean!, $medications: String, $conditions: String) @auth(level: USER) @transaction {
@@ -269,7 +269,7 @@ mutation EdSaveHealth($orgId: UUID!, $studentId: UUID!, $allergies: String, $sev
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHealth_upsert(data: {orgId: $orgId, studentId: $studentId, allergies: $allergies, severe: $severe, medications: $medications, conditions: $conditions, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "health.save", entity: "student", entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "health.save", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdSetImmunization($orgId: UUID!, $studentId: UUID!, $vaccine: String!, $doses: Int!, $dueOn: Date) @auth(level: USER) @transaction {
@@ -280,7 +280,7 @@ mutation EdSetImmunization($orgId: UUID!, $studentId: UUID!, $vaccine: String!, 
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edImmunization_upsert(data: {orgId: $orgId, studentId: $studentId, vaccine: $vaccine, doses: $doses, dueOn: $dueOn, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "immunization.save", entity: "student", summary: $vaccine, entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "immunization.save", entity: "student", summary: $vaccine, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdAddPickup($orgId: UUID!, $studentId: UUID!, $name: String!, $relation: String!, $phone: String!, $canPickUp: Boolean!) @auth(level: USER) @transaction {
@@ -291,7 +291,7 @@ mutation EdAddPickup($orgId: UUID!, $studentId: UUID!, $name: String!, $relation
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edPickup_insert(data: {orgId: $orgId, studentId: $studentId, name: $name, relation: $relation, phone: $phone, canPickUp: $canPickUp})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "pickup.create", entity: "student", entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "pickup.create", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdRemovePickup($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
@@ -302,7 +302,7 @@ mutation EdRemovePickup($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
     pk: edPickups(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This contact was not found in your organization") { id }
   }
   edPickup_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "pickup.delete", entity: "pickup", entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "pickup.delete", entity: "pickup", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdSetCustody($orgId: UUID!, $studentId: UUID!, $note: String!) @auth(level: USER) @transaction {
@@ -313,7 +313,7 @@ mutation EdSetCustody($orgId: UUID!, $studentId: UUID!, $note: String!) @auth(le
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edCustody_upsert(data: {orgId: $orgId, studentId: $studentId, note: $note, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "custody.save", entity: "student", entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "custody.save", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdClearCustody($orgId: UUID!, $studentId: UUID!) @auth(level: USER) @transaction {
@@ -324,7 +324,7 @@ mutation EdClearCustody($orgId: UUID!, $studentId: UUID!) @auth(level: USER) @tr
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edCustody_deleteMany(where: {studentId: {eq: $studentId}, orgId: {eq: $orgId}})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "custody.clear", entity: "student", entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "custody.clear", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 # PUBLIC: the school application form. Insert only; stage is always "new"; inputs are length- and value-checked.
@@ -353,7 +353,7 @@ mutation EdUpdateApplication($orgId: UUID!, $id: UUID!, $stage: String!, $decisi
     app: edApplications(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This application was not found in your organization") { id }
   }
   edApplication_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {stage: $stage, decision: $decision, assessOn: $assessOn, assessScore: $assessScore, assessNotes: $assessNotes, contractSigned: $contractSigned, depositPaid: $depositPaid, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "application.update", entity: "application", summary: $stage, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "application.update", entity: "application", summary: $stage, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdEnrollApplication($orgId: UUID!, $id: UUID!, $familyId: UUID!, $firstName: String!, $lastName: String!, $gradeLevel: Int, $birthDate: Date, $status: String!, $enrolledOn: Date!) @auth(level: USER) @transaction {
@@ -366,7 +366,7 @@ mutation EdEnrollApplication($orgId: UUID!, $id: UUID!, $familyId: UUID!, $first
   }
   edStudent_insert(data: {orgId: $orgId, familyId: $familyId, firstName: $firstName, lastName: $lastName, gradeLevel: $gradeLevel, birthDate: $birthDate, status: $status, enrolledOn: $enrolledOn})
   edApplication_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {stage: "enrolled", studentId_expr: "response.edStudent_insert.id", updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "application.enroll", entity: "application", summary: $firstName, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "application.enroll", entity: "application", summary: $firstName, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdMarkAttendance($orgId: UUID!, $studentId: UUID!, $day: Date!, $scope: String!, $code: String!) @auth(level: USER) @transaction {
@@ -377,7 +377,7 @@ mutation EdMarkAttendance($orgId: UUID!, $studentId: UUID!, $day: Date!, $scope:
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edAttendance_upsert(data: {orgId: $orgId, studentId: $studentId, day: $day, scope: $scope, code: $code, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "attendance.mark", entity: "student", summary: $code, entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "attendance.mark", entity: "student", summary: $code, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateAssignment($orgId: UUID!, $sectionId: UUID!, $title: String!, $category: String!, $points: Int!, $dueOn: Date!) @auth(level: USER) @transaction {
@@ -400,7 +400,7 @@ mutation EdDeleteAssignment($orgId: UUID!, $id: UUID!) @auth(level: USER) @trans
   }
   edScore_deleteMany(where: {assignmentId: {eq: $id}, orgId: {eq: $orgId}})
   edAssignment_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "assignment.delete", entity: "assignment", entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "assignment.delete", entity: "assignment", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdSetScore($orgId: UUID!, $assignmentId: UUID!, $studentId: UUID!, $score: Float, $flag: String!, $comment: String) @auth(level: USER) @transaction {
@@ -412,7 +412,7 @@ mutation EdSetScore($orgId: UUID!, $assignmentId: UUID!, $studentId: UUID!, $sco
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edScore_upsert(data: {orgId: $orgId, assignmentId: $assignmentId, studentId: $studentId, score: $score, flag: $flag, comment: $comment, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "score.set", entity: "assignment", entityId: $assignmentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "score.set", entity: "assignment", entityId_expr: "vars.assignmentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdAddJuz($orgId: UUID!, $studentId: UUID!, $juz: Int!) @auth(level: USER) @transaction {
@@ -423,7 +423,7 @@ mutation EdAddJuz($orgId: UUID!, $studentId: UUID!, $juz: Int!) @auth(level: USE
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHifzJuz_upsert(data: {orgId: $orgId, studentId: $studentId, juz: $juz, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.juz.add", entity: "student", entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.juz.add", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdRemoveJuz($orgId: UUID!, $studentId: UUID!, $juz: Int!) @auth(level: USER) @transaction {
@@ -434,7 +434,7 @@ mutation EdRemoveJuz($orgId: UUID!, $studentId: UUID!, $juz: Int!) @auth(level: 
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHifzJuz_deleteMany(where: {studentId: {eq: $studentId}, juz: {eq: $juz}, orgId: {eq: $orgId}})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.juz.remove", entity: "student", entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.juz.remove", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdLogHifzLesson($orgId: UUID!, $studentId: UUID!, $day: Date!, $sabaqSurah: Int!, $sabaqFrom: Int!, $sabaqTo: Int!, $sabaqQuality: String!, $sabqiJuz: Int, $sabqiQuality: String, $manzilJuz: Int, $manzilQuality: String, $note: String) @auth(level: USER) @transaction {
@@ -445,7 +445,7 @@ mutation EdLogHifzLesson($orgId: UUID!, $studentId: UUID!, $day: Date!, $sabaqSu
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHifzLesson_insert(data: {orgId: $orgId, studentId: $studentId, day: $day, sabaqSurah: $sabaqSurah, sabaqFrom: $sabaqFrom, sabaqTo: $sabaqTo, sabaqQuality: $sabaqQuality, sabqiJuz: $sabqiJuz, sabqiQuality: $sabqiQuality, manzilJuz: $manzilJuz, manzilQuality: $manzilQuality, note: $note})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.lesson", entity: "student", entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.lesson", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdRecordHifzTest($orgId: UUID!, $studentId: UUID!, $juz: Int!, $day: Date!, $score: Int!, $result: String!, $examiner: String) @auth(level: USER) @transaction {
@@ -456,7 +456,7 @@ mutation EdRecordHifzTest($orgId: UUID!, $studentId: UUID!, $juz: Int!, $day: Da
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHifzTest_insert(data: {orgId: $orgId, studentId: $studentId, juz: $juz, day: $day, score: $score, result: $result, examiner: $examiner})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.test", entity: "student", entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.test", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateInvoice($orgId: UUID!, $familyId: UUID!, $title: String!, $issuedOn: Date!, $dueOn: Date!, $amountCents: Int!, $discountCents: Int!, $aidCents: Int!) @auth(level: USER) @transaction {
@@ -467,7 +467,7 @@ mutation EdCreateInvoice($orgId: UUID!, $familyId: UUID!, $title: String!, $issu
     fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edInvoice_insert(data: {orgId: $orgId, familyId: $familyId, title: $title, issuedOn: $issuedOn, dueOn: $dueOn, amountCents: $amountCents, discountCents: $discountCents, aidCents: $aidCents, status: "open"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "invoice.create", entity: "family", summary: $title, entityId: $familyId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "invoice.create", entity: "family", summary: $title, entityId_expr: "vars.familyId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdVoidInvoice($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
@@ -478,7 +478,7 @@ mutation EdVoidInvoice($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
     inv: edInvoices(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This invoice was not found in your organization") { id }
   }
   edInvoice_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "void", updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "invoice.void", entity: "invoice", entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "invoice.void", entity: "invoice", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdRecordPayment($orgId: UUID!, $familyId: UUID!, $amountCents: Int!, $method: String!, $reference: String, $paidOn: Date!) @auth(level: USER) @transaction {
@@ -489,7 +489,7 @@ mutation EdRecordPayment($orgId: UUID!, $familyId: UUID!, $amountCents: Int!, $m
     fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edPayment_insert(data: {orgId: $orgId, familyId: $familyId, amountCents: $amountCents, method: $method, reference: $reference, paidOn: $paidOn})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "payment.record", entity: "family", entityId: $familyId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "payment.record", entity: "family", entityId_expr: "vars.familyId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateAid($orgId: UUID!, $familyId: UUID!, $schoolYear: String!, $incomeCents: Int, $householdSize: Int, $requestedCents: Int!) @auth(level: USER) @transaction {
@@ -500,7 +500,7 @@ mutation EdCreateAid($orgId: UUID!, $familyId: UUID!, $schoolYear: String!, $inc
     fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edAid_insert(data: {orgId: $orgId, familyId: $familyId, schoolYear: $schoolYear, incomeCents: $incomeCents, householdSize: $householdSize, requestedCents: $requestedCents, status: "submitted"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "aid.create", entity: "family", entityId: $familyId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "aid.create", entity: "family", entityId_expr: "vars.familyId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdDecideAid($orgId: UUID!, $id: UUID!, $status: String!, $awardCents: Int!) @auth(level: USER) @transaction {
@@ -511,7 +511,7 @@ mutation EdDecideAid($orgId: UUID!, $id: UUID!, $status: String!, $awardCents: I
     aid: edAidRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This aid request was not found in your organization") { id }
   }
   edAid_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, awardCents: $awardCents, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "aid.decide", entity: "aid", summary: $status, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "aid.decide", entity: "aid", summary: $status, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdLogIncident($orgId: UUID!, $studentId: UUID!, $day: Date!, $category: String!, $severity: String!, $location: String!, $description: String!, $action: String!, $parentNotified: Boolean!, $followUp: String) @auth(level: USER) @transaction {
@@ -522,7 +522,7 @@ mutation EdLogIncident($orgId: UUID!, $studentId: UUID!, $day: Date!, $category:
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edIncident_insert(data: {orgId: $orgId, studentId: $studentId, day: $day, category: $category, severity: $severity, location: $location, description: $description, action: $action, parentNotified: $parentNotified, followUp: $followUp, status: "open"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "incident.create", entity: "student", summary: $category, entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "incident.create", entity: "student", summary: $category, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdUpdateIncident($orgId: UUID!, $id: UUID!, $parentNotified: Boolean!, $followUpDone: Boolean!, $status: String!) @auth(level: USER) @transaction {
@@ -533,7 +533,7 @@ mutation EdUpdateIncident($orgId: UUID!, $id: UUID!, $parentNotified: Boolean!, 
     inc: edIncidents(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This incident was not found in your organization") { id }
   }
   edIncident_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {parentNotified: $parentNotified, followUpDone: $followUpDone, status: $status, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "incident.update", entity: "incident", summary: $status, entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "incident.update", entity: "incident", summary: $status, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdAddMerit($orgId: UUID!, $studentId: UUID!, $day: Date!, $category: String!, $points: Int!) @auth(level: USER) @transaction {
@@ -544,7 +544,7 @@ mutation EdAddMerit($orgId: UUID!, $studentId: UUID!, $day: Date!, $category: St
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edMerit_insert(data: {orgId: $orgId, studentId: $studentId, day: $day, category: $category, points: $points})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "merit.create", entity: "student", summary: $category, entityId: $studentId, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "merit.create", entity: "student", summary: $category, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdCreateAnnouncement($orgId: UUID!, $audience: String!, $subject: String!, $body: String!, $channels: String!) @auth(level: USER) @transaction {
@@ -575,7 +575,7 @@ mutation EdDeleteEvent($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
     evt: edEvents(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This event was not found in your organization") { id }
   }
   edEvent_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
-  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "event.delete", entity: "event", entityId: $id, actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "event.delete", entity: "event", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 # Demo organizations only: a small, fictional sample school. Requires organization admin (manage) and isDemo == true.
