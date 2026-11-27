@@ -14,7 +14,7 @@ module.exports = async function (t) {
     await t.waitText(/No one in the directory yet/);
     const d = await data();
     if (d.ppPersons.length || d.ppPlans.length || d.ppMessages.length) throw new Error('new org is not empty');
-    await tab('mem'); await t.waitText(/No membership plans yet.*No General Assembly scheduled/);
+    await tab('mem'); await t.waitText(/No General Assembly scheduled.*No membership plans yet/);
     await tab('msg'); await t.waitText(/No messages yet/);
     await tab('lead'); await t.waitText(/No board members yet/);
     await t.shot('empty');
