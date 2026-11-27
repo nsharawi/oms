@@ -4,7 +4,8 @@ const inDays = (n) => iso(new Date(Date.now() + n * 864e5));
 
 module.exports = async function (t) {
   const { page } = t;
-  const dlgText = async () => ((await page.textContent('#dlg')) || '').replace(/\s+/g, ' ');
+  // Text of the open dialog only (a closed dialog keeps its old markup).
+  const dlgText = async () => (await page.evaluate(() => { const d = document.getElementById('dlg'); return d && d.classList.contains('on') ? d.textContent : ''; })).replace(/\s+/g, ' ');
   // Click the first visible element that matches (the section rail and the chip row share data-act).
   const act = async (sel) => {
     const ok = await page.evaluate((s) => {
@@ -185,7 +186,7 @@ module.exports = async function (t) {
     await act('[data-act="fc_sec"][data-v="req"]');
     await t.waitText(/Main prayer hall/);
     await act('#main [data-act="fc_rqOk"]');
-    await waitDlg(/WO-/);
+    await waitDlg(/WO-\d+.*Main prayer hall|Main prayer hall.*WO-\d+/, 20000);
     await page.evaluate(() => MH.closeDlg());
     const d2 = await load(t.orgId);
     const rq2 = d2.fcRequests.find((x) => x.id === rq.id);
