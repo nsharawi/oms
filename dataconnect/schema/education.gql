@@ -1,0 +1,422 @@
+# ───────────────────────── Education (prefix Ed) ─────────────────────────
+# Money is an Int in cents. Dates use Date. Status values are documented next to each field.
+# Sensitive tables (health, immunizations, pickup authorization, custody, behavior incidents,
+# staff background checks) are read only through operations that require Edit or higher.
+
+# One settings row per organization
+type EdSetting @table(key: ["org"], plural: "edSettings") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  tuitionK5Cents: Int! @default(value: 780000)
+  tuition68Cents: Int! @default(value: 840000)
+  sibling2Pct: Int! @default(value: 10)
+  sibling3Pct: Int! @default(value: 15)
+  chronicPct: Int! @default(value: 10)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Grading periods (quarters or semesters) of the school year
+type EdTerm @table(plural: "edTerms") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  schoolYear: String!
+  startsOn: Date!
+  endsOn: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# kind: academy | weekend | hifz | adult | other
+type EdProgram @table(plural: "edPrograms") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  schedule: String
+  monthlyFeeCents: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# role: teacher | quran | admin | office | volunteer | sub
+type EdStaff @table(plural: "edStaffMembers") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  role: String!
+  email: String
+  phone: String
+  hiredOn: Date
+  active: Boolean! @default(value: true)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# SENSITIVE. fingerprintStatus: none | pending | cleared
+type EdStaffCheck @table(key: ["staff"], plural: "edStaffChecks") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: EdStaff!
+  fingerprintStatus: String!
+  fingerprintOn: Date
+  reporterTrainedOn: Date
+  tbScreenedOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# subject: QUR | ARB | ISL | ELA | MTH | SCI | SST | PEA | OTH ; gradeLevel 0 = kindergarten
+type EdSection @table(plural: "edSections") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  program: EdProgram!
+  name: String!
+  subject: String!
+  gradeLevel: Int
+  teacher: EdStaff
+  room: String
+  period: Int
+  capacity: Int! @default(value: 16)
+  weights: Any
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# plan: annual | p10 | p12 | none
+type EdFamily @table(plural: "edFamilies") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  address: String
+  carTag: String
+  plan: String! @default(value: "p10")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# relation: father | mother | guardian | self | other
+type EdGuardian @table(plural: "edGuardians") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  family: EdFamily!
+  name: String!
+  relation: String!
+  phone: String
+  email: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# status: active | incoming | withdrawn ; gradeLevel null = program-only student
+type EdStudent @table(plural: "edStudents") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  family: EdFamily!
+  firstName: String!
+  lastName: String!
+  gradeLevel: Int
+  gender: String
+  birthDate: Date
+  status: String! @default(value: "active")
+  enrolledOn: Date
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Enrollment in a program class (weekend school level, hifz circle, adult class)
+type EdSectionStudent @table(key: ["section", "student"], plural: "edSectionStudents") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  section: EdSection!
+  student: EdStudent!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# SENSITIVE
+type EdHealth @table(key: ["student"], plural: "edHealthRecords") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  allergies: String
+  severe: Boolean! @default(value: false)
+  medications: String
+  conditions: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# SENSITIVE. vaccine: dtap | polio | hepb | mmr | var | tdap
+type EdImmunization @table(key: ["student", "vaccine"], plural: "edImmunizations") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  vaccine: String!
+  doses: Int!
+  dueOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# SENSITIVE. People allowed to pick up a student, and emergency contacts
+type EdPickup @table(plural: "edPickups") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  name: String!
+  relation: String!
+  phone: String!
+  canPickUp: Boolean! @default(value: true)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# SENSITIVE. Custody instructions (court orders, pickup restrictions)
+type EdCustody @table(key: ["student"], plural: "edCustodyNotes") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  note: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# stage: inquiry | new | assessment | decision | contract | enrolled ; decision: accepted | waitlist | declined
+# programKind: academy | weekend | hifz | adult ; source: web | office
+type EdApplication @table(plural: "edApplications") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  childName: String!
+  gradeLevel: Int
+  programKind: String!
+  schoolYear: String!
+  birthDate: Date
+  guardianName: String!
+  phone: String!
+  email: String
+  prevSchool: String
+  notes: String
+  stage: String!
+  decision: String
+  assessOn: Date
+  assessScore: Int
+  assessNotes: String
+  contractSigned: Boolean! @default(value: false)
+  depositPaid: Boolean! @default(value: false)
+  source: String!
+  student: EdStudent
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Daily register (scope "day") and class sessions (scope = section id). code: P | T | E | U
+type EdAttendance @table(key: ["student", "day", "scope"], plural: "edAttendanceRows") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  day: Date!
+  scope: String!
+  code: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# category: hw | cw | qz | ts | rec | mem | par | prj
+type EdAssignment @table(plural: "edAssignments") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  section: EdSection!
+  title: String!
+  category: String!
+  points: Int!
+  dueOn: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# flag: none | missing | late | exempt
+type EdScore @table(key: ["assignment", "student"], plural: "edScores") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  assignment: EdAssignment!
+  student: EdStudent!
+  score: Float
+  flag: String!
+  comment: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Juz memorized (1–30)
+type EdHifzJuz @table(key: ["student", "juz"], plural: "edHifzJuzRows") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  juz: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# quality: ex | gd | nw
+type EdHifzLesson @table(plural: "edHifzLessons") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  day: Date!
+  sabaqSurah: Int!
+  sabaqFrom: Int!
+  sabaqTo: Int!
+  sabaqQuality: String!
+  sabqiJuz: Int
+  sabqiQuality: String
+  manzilJuz: Int
+  manzilQuality: String
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# result: pass | retake
+type EdHifzTest @table(plural: "edHifzTests") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  juz: Int!
+  day: Date!
+  score: Int!
+  result: String!
+  examiner: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# status: open | void
+type EdInvoice @table(plural: "edInvoices") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  family: EdFamily!
+  title: String!
+  issuedOn: Date!
+  dueOn: Date!
+  amountCents: Int!
+  discountCents: Int! @default(value: 0)
+  aidCents: Int! @default(value: 0)
+  status: String! @default(value: "open")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# method: card | ach | check | cash
+type EdPayment @table(plural: "edPayments") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  family: EdFamily!
+  amountCents: Int!
+  method: String!
+  reference: String
+  paidOn: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# status: submitted | review | awarded | declined
+type EdAid @table(plural: "edAidRequests") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  family: EdFamily!
+  schoolYear: String!
+  incomeCents: Int
+  householdSize: Int
+  requestedCents: Int!
+  awardCents: Int! @default(value: 0)
+  status: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# SENSITIVE. severity: minor | major ; status: open | closed
+type EdIncident @table(plural: "edIncidents") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  day: Date!
+  category: String!
+  severity: String!
+  location: String!
+  description: String!
+  action: String!
+  parentNotified: Boolean! @default(value: false)
+  followUp: String
+  followUpDone: Boolean! @default(value: false)
+  status: String! @default(value: "open")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type EdMerit @table(plural: "edMerits") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  day: Date!
+  category: String!
+  points: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Announcements are recorded only; sending is not connected yet. status: not_sent
+# audience: all | staff | grade:<n> | program:<uuid> | section:<uuid> ; channels: comma list of email,sms,app
+type EdAnnouncement @table(plural: "edAnnouncements") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  audience: String!
+  subject: String!
+  body: String!
+  channels: String!
+  status: String! @default(value: "not_sent")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# kind: acad | event | admin | isl | off
+type EdEvent @table(plural: "edEvents") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  title: String!
+  startsOn: Date!
+  endsOn: Date
+  kind: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}

@@ -1,0 +1,54 @@
+/* ---------- navigation shell ---------- */
+const AREAS=[['dash','space_dashboard'],['adm','how_to_reg'],['stu','groups'],['acad','account_tree'],['sch','calendar_view_week'],['att','fact_check'],['gb','grading'],['rc','workspace_premium'],['cls','co_present'],
+ ['beh','emoji_events'],['hz','auto_stories'],['stf','badge'],['bill','payments'],['com','campaign'],['cal','calendar_month'],['svc','restaurant'],['rep','bar_chart'],['ca','gavel']];
+const AV={},PG={},ACT={},SEGH={};
+const top=()=>st.stack[st.stack.length-1];
+const areaBadge=k=>{try{if(k==='att')return GR.filter(g=>!st.taken[g]).length+st.absReq.filter(a=>a.st==='new').length;if(k==='adm')return st.apps.filter(a=>a.stage==='app'||a.stage==='inq').length;if(k==='ca')return caItems().filter(x=>x.st!=='ok').length}catch(e){}return 0};
+function navSide(){return `<nav class="ed_side" aria-label="${et('sections')}">${AREAS.map(([k,ic])=>{const n=areaBadge(k);return `<button class="ed_sn st ${st.area===k?'on':''}" data-act="ed_area" data-v="${k}" aria-current="${st.area===k?'page':'false'}">${ms(ic)}<span class="l">${et('a_'+k)}</span>${n?`<span class="badge num">${n}</span>`:''}</button>`}).join('')}</nav>`}
+function navChips(){return `<div class="chips ed_navchips" role="navigation" aria-label="${et('sections')}">${AREAS.map(([k,ic])=>`<button class="chip st ${st.area===k?'on':''}" data-act="ed_area" data-v="${k}" id="ed_nav_${k}">${ms(ic)}${et('a_'+k)}</button>`).join('')}</div>`}
+const backBar=(title,sub='',extra='')=>`<div class="ed_backbar"><button class="icon-btn st" data-act="ed_back" aria-label="${et('back')}">${ms('arrow_back','flip')}</button><div class="ed_bt"><h2 class="t-title-l ed_h">${title}</h2>${sub?`<div class="t-body-m muted">${sub}</div>`:''}</div>${extra?`<div class="btn-row">${extra}</div>`:''}</div>`;
+const areaHead=(k,extra='',sub='')=>`<div class="ed_ah"><div><h2 class="t-headline ed_h">${et('a_'+k)}</h2>${sub?`<div class="t-body-m muted">${sub}</div>`:''}</div>${extra?`<div class="btn-row">${extra}</div>`:''}</div>`;
+function shellView(){const pg=top();let body;try{body=pg?PG[pg.k](pg):AV[st.area]()}catch(e){console.error(e);body=`<div class="empty">${et('err')}</div>`}
+ return `<div class="ed_wrap"><div class="ed_top"><div class="ph-back"><button class="icon-btn st" data-act="go" data-v="departments" aria-label="${et('back')}">${ms('arrow_back','flip')}</button><h1 class="t-headline ed_h">${esc(t('mod_education'))}</h1></div>
+ <div class="btn-row ed_topr"><span class="tag neutral">${ms('event')}${et('yearN',{y:YEAR.name})}</span><button class="btn outlined has-icon st" data-act="ed_portal" id="ed_portalBtn">${ms('family_restroom')}${et('parentView')}</button></div></div>
+ <div class="ed_shell">${navSide()}<div class="ed_main">${navChips()}${body}</div></div></div>`}
+ACT.ed_area=d=>{st.area=d.v;st.stack=[];if(MH.view!=='education')go('education');else{render();window.scrollTo(0,0)}const c=document.getElementById('ed_nav_'+d.v);c&&c.scrollIntoView&&c.scrollIntoView({block:'nearest',inline:'center'})};
+ACT.ed_go=d=>{closeDlg();st.portal=false;st.area=d.v;st.stack=[];if(d.t)st.ui[d.v]=d.t;go('education')};
+ACT.ed_back=()=>{st.stack.pop();render();window.scrollTo(0,0)};
+ACT.ed_open=d=>{closeDlg();if(d.r==='1')st.stack=[];if(d.a)st.area=d.a;st.portal=false;st.stack.push({k:d.k,id:d.id,x:d.x});if(MH.view!=='education')go('education');else{render();window.scrollTo(0,0)}};
+ACT.ed_ui=d=>{st.ui[d.k]=d.v;render()};
+const ui=(k,def)=>st.ui[k]??def;
+/* generic segmented / checkbox behaviour */
+ACT.ed_seg=(d,el)=>{el.parentNode.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b===el);b.setAttribute('aria-checked',b===el)});if(el.closest('#ed_attList'))attSum();const f=el.parentNode.dataset.f;if(SEGH[f])SEGH[f](d.v)};
+ACT.ed_ck=(d,el)=>{const on=el.getAttribute('aria-checked')!=='true';el.setAttribute('aria-checked',on);const c=el.querySelector('.cb');c.classList.toggle('on',on);c.innerHTML=on?ms('check'):''};
+/* ---------- dashboard ---------- */
+function attnItems(){const A_=[];const nt=GR.filter(g=>!st.taken[g]);
+ if(nt.length)A_.push({icon:'fact_check',tone:'md',title:tt('attNotTaken',{n:nt.length}),sub:nt.map(gName).join(' · '),tag:{tone:'warn',label:tt('today')},act:'ed_go',data:{v:'att'}});
+ const nr=st.absReq.filter(a=>a.st==='new');if(nr.length)A_.push({icon:'sick',tone:'pri',title:tt('absReqN',{n:nr.length}),sub:tt('fromPortal'),tag:{tone:'info',label:tt('review')},act:'ed_go',data:{v:'att'}});
+ const ch=chronicList();if(ch.length)A_.push({icon:'trending_down',tone:'hi',title:tt('chronicN',{n:ch.length}),sub:tt('chronicSub',{p:st.chronicPct}),tag:{tone:'bad',label:tt('alert')},act:'ed_go',data:{v:'att',t:'chronic'}});
+ const im=acad().filter(s=>!immStatus(s).ok);if(im.length)A_.push({icon:'vaccines',tone:'hi',title:tt('immN',{n:im.length}),sub:tt('immSub'),tag:{tone:'bad',label:tt('health')},act:'ed_go',data:{v:'stu',t:'health'}});
+ const apps=st.apps.filter(a=>a.stage==='app');if(apps.length)A_.push({icon:'how_to_reg',tone:'pri',title:tt('appsN',{n:apps.length}),sub:tt('a_adm'),tag:{tone:'info',label:tt('review')},act:'ed_go',data:{v:'adm'}});
+ const col=FAMS.filter(f=>['d60','d90'].includes(collStage(f.id)));if(col.length)A_.push({icon:'receipt_long',tone:'hi',title:tt('collN',{n:col.length}),sub:money(sum(col.map(f=>balance(f.id)))),tag:{tone:'bad',label:tt('pastDue')},act:'ed_go',data:{v:'bill',t:'coll'}});
+ const sc=STAFF.filter(s=>staffIssues(s).length);if(sc.length)A_.push({icon:'badge',tone:'md',title:tt('staffCompN',{n:sc.length}),sub:tt('staffCompSub'),tag:{tone:'warn',label:tt('a_ca')},act:'ed_go',data:{v:'stf'}});
+ const cov=uncovered();if(cov.length)A_.push({icon:'person_off',tone:'md',title:tt('covN',{n:cov.length}),sub:tt('a_stf'),tag:{tone:'warn',label:tt('today')},act:'ed_go',data:{v:'stf',t:'subs'}});
+ return A_}
+const curPeriod=()=>{const n=new Date();const m=n.getHours()*60+n.getMinutes();const toM=s=>{let[h,mm]=s.split(':').map(Number);if(h<7)h+=12;return h*60+mm};return BELL.find(b=>b[2]&&m>=toM(b[1])&&m<toM(b[2]))};
+const bellName=k=>/^p\d/.test(k)?tt('periodN',{n:k.slice(1)}):tt('bell_'+k);
+AV.dash=()=>{const ac=acad();const tk=ac.filter(s=>st.att[s.id][TI]);const pres=tk.filter(s=>'PT'.includes(st.att[s.id][TI])).length;const ar=sum(FAMS.map(f=>Math.max(0,balance(f.id))));
+ const cp=curPeriod();const ev=st.events.filter(e=>e.d>=TODAY).sort((a,b)=>a.d-b.d).slice(0,5);
+ return areaHead('dash','',`${esc(fFull(TODAY))} · ${eL(curTerm().n)}`)+statTiles([['groups',ac.length,tt('enrolledAc')],['fact_check',tk.length?pct(pres,tk.length)+'%':'—',tt('presentToday')],['account_balance_wallet',money(ar),tt('arTotal')],['how_to_reg',st.apps.filter(a=>!['enr'].includes(a.stage)&&a.dec!=='dec').length,tt('inPipeline')]])+`
+ <div class="cols"><section class="section">${secH(et('needsAttn'))}${list(attnItems().map(li))||empty('allClear')}</section>
+ <section class="section">${secH(et('bellToday'),btn('text','ed_area','calendar_view_week',tt('a_sch'),{v:'sch'}))}<div class="list ed_bell">${BELL.map(b=>`<div class="li ed_bl ${cp&&cp[0]===b[0]?'on':''} ${b[0]==='dh'?'dh':''}"><span class="num t-label-l ed_bt1">${b[1]}${b[2]?'–'+b[2]:''}</span><span class="grow t-body-m">${b[0]==='dh'?ms('mosque','sm')+' ':''}${esc(bellName(b[0]))}</span>${cp&&cp[0]===b[0]?tg('ok',tt('now')):''}</div>`).join('')}</div></section></div>
+ <section class="section">${secH(et('upcoming'),btn('text','ed_area','calendar_month',tt('a_cal'),{v:'cal'}))}${list(ev.map(e=>li({date:e.d,title:L(e.n),sub:tt('ek_'+e.k)})))}</section>
+ <section class="section">${secH(et('quick'))}<div class="ed_qa">${[['ed_take','fact_check','takeAtt'],['ed_newApp','person_add','newApp'],['ed_payDlg','add_card','recordPay'],['ed_incDlg','report','logInc'],['ed_annDlg','campaign','newAnn'],['ed_alertDlg','emergency','emAlert']].map(([a,i,k])=>`<button class="ed_qb st" data-act="${a}">${ms(i)}<span>${et(k)}</span></button>`).join('')}</div></section>`};
+w({sections:['Education sections','أقسام التعليم'],back:['Back','رجوع'],err:['This page could not load.','تعذر تحميل هذه الصفحة.'],yearN:['School year {y}','العام الدراسي {y}'],parentView:['Parent view','عرض ولي الأمر'],
+ a_dash:['Dashboard','لوحة المتابعة'],a_adm:['Admissions','القبول والتسجيل'],a_stu:['Students','الطلاب'],a_acad:['Academics','الشؤون الأكاديمية'],a_sch:['Master schedule','الجدول الرئيسي'],a_att:['Attendance','الحضور والغياب'],a_gb:['Gradebook','سجل الدرجات'],
+ a_rc:['Report cards','الشهادات والتقارير'],a_cls:['Classroom','الفصل الافتراضي'],a_beh:['Behavior','السلوك'],a_hz:['Hifz','التحفيظ'],a_stf:['Staff','الموظفون'],a_bill:['Billing','الرسوم والفواتير'],a_com:['Communication','التواصل'],
+ a_cal:['Calendar','التقويم'],a_svc:['Lunch, carpool, library','الغداء والسيارات والمكتبة'],a_rep:['Reports','التقارير'],a_ca:['California compliance','الامتثال لقوانين كاليفورنيا'],
+ attNotTaken:['Daily attendance not taken for {n} grades','لم يُسجَّل الحضور اليومي في {n} صفوف'],absReqN:['{n} absence reports from parents','{n} بلاغات غياب من أولياء الأمور'],fromPortal:['Sent from the parent portal','أُرسلت من بوابة أولياء الأمور'],review:['Review','مراجعة'],
+ chronicN:['{n} students chronically absent','{n} طلاب غيابهم مزمن'],chronicSub:['Absent {p}% or more of school days','غابوا {p}% أو أكثر من أيام الدراسة'],alert:['Alert','تنبيه'],immN:['{n} students with incomplete immunizations','{n} طلاب سجلات تطعيمهم غير مكتملة'],immSub:['Follow up before the due date','تجب المتابعة قبل الموعد المحدد'],health:['Health','الصحة'],
+ appsN:['{n} new applications to review','{n} طلبات التحاق جديدة للمراجعة'],collN:['{n} families 60+ days past due','{n} أسر متأخرة أكثر من 60 يومًا'],pastDue:['Past due','متأخر السداد'],staffCompN:['{n} staff with compliance items','{n} موظفين لديهم متطلبات امتثال'],staffCompSub:['Fingerprints, training or TB screening','البصمات أو التدريب أو فحص السل'],
+ covN:['{n} classes need a substitute','{n} حصص تحتاج إلى معلم بديل'],enrolledAc:['Students in the Academy','طلاب الأكاديمية'],presentToday:['Present today','الحضور اليوم'],arTotal:['Tuition outstanding','الرسوم المستحقة'],inPipeline:['Applications in progress','طلبات قيد المعالجة'],
+ needsAttn:['Needs attention','يحتاج إلى متابعة'],allClear:['Nothing needs attention','لا شيء يحتاج إلى متابعة'],bellToday:["Today's bell schedule",'جدول الحصص اليوم'],now:['Now','الآن'],upcoming:['Coming up','قادم'],quick:['Quick actions','إجراءات سريعة'],periodN:['Period {n}','الحصة {n}'],
+ bell_rec:['Recess','الاستراحة'],bell_lun:['Lunch','الغداء'],bell_dh:['Dhuhr prayer in congregation','صلاة الظهر جماعة'],bell_dis:['Dismissal and carpool','الانصراف وطابور السيارات'],
+ ek_acad:['Academic','أكاديمي'],ek_event:['School event','فعالية مدرسية'],ek_admin:['Administration','إداري'],ek_isl:['Islamic calendar','التقويم الهجري'],ek_off:['No school','لا دراسة']});
