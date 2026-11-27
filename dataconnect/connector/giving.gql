@@ -247,7 +247,7 @@ mutation GvIssueReceipts($orgId: UUID!, $year: Int!, $donorCount: Int!, $totalCe
 # status "pending" / payment "not_connected" and is never marked paid from here. Insert-only; returns only the new id.
 mutation GvDonate($orgId: UUID!, $fundId: UUID!, $amountCents: Int!, $feeCents: Int!, $designation: String!, $frequency: String!,
   $anonymous: Boolean!, $dedicationType: String!, $dedicationName: String!, $donorName: String!, $donorEmail: String!, $receivedOn: Date!)
-  @auth(level: PUBLIC, expr: "vars.amountCents >= 100 && vars.amountCents <= 10000000 && vars.feeCents >= 0 && vars.feeCents <= vars.amountCents && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.frequency in ['once', 'monthly'] && vars.dedicationType in ['', 'honor', 'memory'] && vars.dedicationName.size() <= 120 && vars.donorName.size() <= 120 && vars.donorEmail.size() >= 3 && vars.donorEmail.size() <= 200 && vars.donorEmail.contains('@')",
+  @auth(expr: "vars.amountCents >= 100 && vars.amountCents <= 10000000 && vars.feeCents >= 0 && vars.feeCents <= vars.amountCents && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.frequency in ['once', 'monthly'] && vars.dedicationType in ['', 'honor', 'memory'] && vars.dedicationName.size() <= 120 && vars.donorName.size() <= 120 && vars.donorEmail.size() >= 3 && vars.donorEmail.size() <= 200 && vars.donorEmail.contains('@')",
     insecureReason: "Public donation intent: insert-only, status and payment are set server-side, inputs are validated, nothing is returned but the new id")
   @transaction {
   query @redact {
