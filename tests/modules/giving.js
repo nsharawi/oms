@@ -9,6 +9,12 @@ module.exports = async function (t) {
   };
   const dlgOpen = () => page.evaluate(() => document.getElementById('dlg').classList.contains('on'));
   const waitClosed = async () => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { if (!(await dlgOpen())) return; await page.waitForTimeout(200); } throw new Error('dialog did not close: ' + (await dlg()).slice(0, 200)); };
+  const clickDlg = async (sel) => {
+    try { await page.waitForSelector('#dlg ' + sel, { state: 'visible', timeout: 10000 }); }
+    catch (e) { throw new Error('missing ' + sel + ' — dialog shows: ' + (await dlg()).slice(0, 300)); }
+    await page.click('#dlg ' + sel);
+  };
+  const poll = async (fn, what) => { for (let i = 0; i < 40; i++) { if (await fn()) return; await page.waitForTimeout(250); } throw new Error(what); };
   const must = (r, what) => { if (!r.ok) throw new Error(what + ': ' + r.error); return r.data; };
   const denied = (r, what) => { if (r.ok) throw new Error(what + ' was allowed'); };
   const manage = async () => must(await t.q('GvManage', {}), 'GvManage');
@@ -110,17 +116,16 @@ module.exports = async function (t) {
     await page.click('[data-act="gv_tab"][data-v="pledges"]');
     await t.waitText(/Fundraising dinner/);
     await page.click('#main .list .li');
-    await page.click('#dlg [data-act="gv_plPay"]');
+    await clickDlg('[data-act="gv_plPay"]');
     await page.fill('#gv_yAmt', '5000');
     await page.click('#dlg [data-act="gv_paySave"]');
     await waitDlg(/up to/);
     await page.fill('#gv_yAmt', '250');
     await page.click('#dlg [data-act="gv_paySave"]');
-    await waitDlg(/Pledge/);
-    await page.click('#dlg [data-act="gv_remind"]');
     await waitDlg(/Last reminder/);
+    await clickDlg('[data-act="gv_remind"]');
+    await poll(async () => !!(await manage()).gvPledges[0].lastRemindedAt, 'reminder not recorded');
     const p = (await manage()).gvPledges[0];
-    if (!p.lastRemindedAt) throw new Error('reminder not recorded');
     const paid = (await manage()).gvGifts.filter((g) => g.pledge && g.pledge.id === p.id).reduce((s, g) => s + g.amountCents, 0);
     if (paid !== 25000) throw new Error('pledge payment not stored: ' + paid);
     await page.click('#dlg .dlg-head [data-act="closeDlg"]');
@@ -142,10 +147,11 @@ module.exports = async function (t) {
     await page.click('[data-act="gv_tab"][data-v="overview"]');
     await page.click('#main [data-act="gv_yearEnd"]');
     await waitDlg(/Bilal Rashid.*Sara Mahmoud|Sara Mahmoud.*Bilal Rashid/);
-    await page.click('#dlg [data-act="gv_stmt"]');
+    await clickDlg('[data-act="gv_stmt"]');
     await waitDlg(/Giving statement/);
-    await page.click('#dlg .dlg-foot [data-act="gv_yearEnd"]');
-    await page.click('#dlg [data-act="gv_yeSave"]');
+    await clickDlg('.dlg-foot [data-act="gv_yearEnd"]');
+    await waitDlg(/One statement per donor/);
+    await clickDlg('[data-act="gv_yeSave"]');
     await waitClosed();
     const b = (await manage()).gvReceiptBatches;
     if (b.length !== 1 || b[0].donorCount !== 2) throw new Error('statement run not saved: ' + JSON.stringify(b));
@@ -171,6 +177,7 @@ module.exports = async function (t) {
   });
 
   await t.step('a view-only user can see campaigns but cannot write or read donors', async () => {
+    await page.evaluate(() => MH.closeDlg());
     await t.signInAs(t.viewer.email, t.viewer.password);
     await t.waitText(/Assalamu alaikum/);
     await t.go('giving');
