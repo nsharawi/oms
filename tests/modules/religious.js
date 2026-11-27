@@ -212,6 +212,16 @@ module.exports = async function (t) {
     await t.shot('seeded');
   });
 
+  await t.step('swap two khutbahs (server swaps khatib and topic, both back to requested)', async () => {
+    const b = must(await t.q('RlBoard', { orgId: t.orgId }), 'RlBoard');
+    const [a, c] = b.rlKhutbahs.filter((k) => k.khatib && k.khatib.id && k.topic).filter((k, i, arr) => arr.findIndex((x) => x.khatib.id === k.khatib.id) === i);
+    must(await t.m('RlSwapKhutbahs', { orgId: t.orgId, idA: a.id, idB: c.id }), 'RlSwapKhutbahs');
+    const b2 = must(await t.q('RlBoard', { orgId: t.orgId }), 'RlBoard');
+    const a2 = b2.rlKhutbahs.find((k) => k.id === a.id), c2 = b2.rlKhutbahs.find((k) => k.id === c.id);
+    if (a2.khatib.id !== c.khatib.id || c2.khatib.id !== a.khatib.id || a2.topic !== c.topic || a2.status !== 'requested') throw new Error('swap result wrong: ' + JSON.stringify([a2, c2]));
+    denied(await t.m('RlSwapKhutbahs', { orgId: t.otherOrgId, idA: a.id, idB: c.id }), 'swap from another org');
+  });
+
   await t.step('cross-organization ids are denied', async () => {
     const r = must(await t.m('RlAddKhatib', { orgId: t.otherOrgId, name: 'Other Org Khatib', role: 'guest', priorCount: 0 }), 'add khatib in other org');
     otherKhatib = r.rlKhatib_insert.id;
