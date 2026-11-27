@@ -35,7 +35,7 @@ query FnWorkspace($orgId: UUID!) @auth(level: USER) {
   fnAnnouncements(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) { id funeralCase { id } channels status createdAt }
 }
 
-mutation FnCreateCase($orgId: UUID!, $name: String!, $gender: String!, $age: Int, $diedAt: Timestamp!, $placeType: String!, $placeName: String, $releaseStatus: String!, $coordinator: String, $nokName: String!, $nokRelation: String, $nokPhone: String!) @auth(expr: "auth.uid != null && vars.gender in ['m', 'f'] && vars.placeType in ['hosp', 'home', 'care', 'other'] && vars.releaseStatus in ['pending', 'released', 'coroner'] && vars.name.size() > 0 && vars.nokName.size() > 0") @transaction {
+mutation FnCreateCase($orgId: UUID!, $name: String!, $gender: String!, $age: Int, $diedAt: Timestamp!, $placeType: String!, $placeName: String, $releaseStatus: String!, $coordinator: String, $nokName: String!, $nokRelation: String, $nokPhone: String!) @auth(expr: "vars.gender in ['m', 'f'] && vars.placeType in ['hosp', 'home', 'care', 'other'] && vars.releaseStatus in ['pending', 'released', 'coroner'] && vars.name.size() > 0 && vars.nokName.size() > 0") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -47,7 +47,7 @@ mutation FnCreateCase($orgId: UUID!, $name: String!, $gender: String!, $age: Int
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.create", entity: "case", entityId_expr: "response.fnCase_insert.id", summary: "Funeral case opened", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnSetRelease($orgId: UUID!, $caseId: UUID!, $releaseStatus: String!) @auth(expr: "auth.uid != null && vars.releaseStatus in ['pending', 'released', 'coroner']") @transaction {
+mutation FnSetRelease($orgId: UUID!, $caseId: UUID!, $releaseStatus: String!) @auth(expr: "vars.releaseStatus in ['pending', 'released', 'coroner']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -59,7 +59,7 @@ mutation FnSetRelease($orgId: UUID!, $caseId: UUID!, $releaseStatus: String!) @a
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.release", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnSaveCompliance($orgId: UUID!, $caseId: UUID!, $coronerStatus: String!, $medicalCertifiedAt: Timestamp, $birthDate: Date, $refrigerated: Boolean!, $gplGiven: Boolean!, $containerRule: String!, $feName: String, $feLicense: String, $feAddress: String, $fdName: String, $fdLicense: String, $rtcName: String, $rtcRelation: String, $rtcCategory: Int!) @auth(expr: "auth.uid != null && vars.coronerStatus in ['unknown', 'no', 'yes'] && vars.containerRule in ['unknown', 'shroud', 'container'] && vars.rtcCategory >= 0 && vars.rtcCategory <= 9") @transaction {
+mutation FnSaveCompliance($orgId: UUID!, $caseId: UUID!, $coronerStatus: String!, $medicalCertifiedAt: Timestamp, $birthDate: Date, $refrigerated: Boolean!, $gplGiven: Boolean!, $containerRule: String!, $feName: String, $feLicense: String, $feAddress: String, $fdName: String, $fdLicense: String, $rtcName: String, $rtcRelation: String, $rtcCategory: Int!) @auth(expr: "vars.coronerStatus in ['unknown', 'no', 'yes'] && vars.containerRule in ['unknown', 'shroud', 'container'] && vars.rtcCategory >= 0 && vars.rtcCategory <= 9") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -71,7 +71,7 @@ mutation FnSaveCompliance($orgId: UUID!, $caseId: UUID!, $coronerStatus: String!
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.compliance", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnStepAssign($orgId: UUID!, $caseId: UUID!, $step: String!, $responsible: String) @auth(expr: "auth.uid != null && vars.step in ['dc', 'permit', 'transport', 'ghusl', 'kafan', 'salah', 'burial']") @transaction {
+mutation FnStepAssign($orgId: UUID!, $caseId: UUID!, $step: String!, $responsible: String) @auth(expr: "vars.step in ['dc', 'permit', 'transport', 'ghusl', 'kafan', 'salah', 'burial']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -83,7 +83,7 @@ mutation FnStepAssign($orgId: UUID!, $caseId: UUID!, $step: String!, $responsibl
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "step.assign", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.step", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnStepUndo($orgId: UUID!, $caseId: UUID!, $step: String!) @auth(expr: "auth.uid != null && vars.step in ['dc', 'permit', 'transport', 'ghusl', 'kafan', 'salah']") @transaction {
+mutation FnStepUndo($orgId: UUID!, $caseId: UUID!, $step: String!) @auth(expr: "vars.step in ['dc', 'permit', 'transport', 'ghusl', 'kafan', 'salah']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -95,7 +95,7 @@ mutation FnStepUndo($orgId: UUID!, $caseId: UUID!, $step: String!) @auth(expr: "
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "step.undo", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.step", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnStepDone($orgId: UUID!, $caseId: UUID!, $step: String!, $responsible: String!) @auth(expr: "auth.uid != null && vars.step in ['dc', 'transport', 'ghusl', 'kafan', 'salah']") @transaction {
+mutation FnStepDone($orgId: UUID!, $caseId: UUID!, $step: String!, $responsible: String!) @auth(expr: "vars.step in ['dc', 'transport', 'ghusl', 'kafan', 'salah']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -148,7 +148,7 @@ mutation FnAddContact($orgId: UUID!, $caseId: UUID!, $name: String!, $relation: 
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "contact.add", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnScheduleJanazah($orgId: UUID!, $caseId: UUID!, $janazahAt: Timestamp!, $janazahPrayer: String!, $janazahPlace: String!) @auth(expr: "auth.uid != null && vars.janazahPrayer in ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'jumuah'] && vars.janazahPlace in ['hall', 'yard']") @transaction {
+mutation FnScheduleJanazah($orgId: UUID!, $caseId: UUID!, $janazahAt: Timestamp!, $janazahPrayer: String!, $janazahPlace: String!) @auth(expr: "vars.janazahPrayer in ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'jumuah'] && vars.janazahPlace in ['hall', 'yard']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -160,7 +160,7 @@ mutation FnScheduleJanazah($orgId: UUID!, $caseId: UUID!, $janazahAt: Timestamp!
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "janazah.schedule", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnRecordAnnouncement($orgId: UUID!, $caseId: UUID!, $deceasedName: String!, $janazahAt: Timestamp!, $janazahPrayer: String!, $place: String!, $burialPlace: String, $note: String, $channels: String!) @auth(expr: "auth.uid != null && vars.channels.size() > 0 && vars.channels.size() <= 40") @transaction {
+mutation FnRecordAnnouncement($orgId: UUID!, $caseId: UUID!, $deceasedName: String!, $janazahAt: Timestamp!, $janazahPrayer: String!, $place: String!, $burialPlace: String, $note: String, $channels: String!) @auth(expr: "vars.channels.size() > 0 && vars.channels.size() <= 40") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -185,7 +185,7 @@ mutation FnSetTaziyah($orgId: UUID!, $caseId: UUID!, $tazWhere: String!, $tazDay
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "taziyah.save", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnSetCosts($orgId: UUID!, $caseId: UUID!, $costKafan: Int!, $costTransport: Int!, $costPlot: Int!, $costOpen: Int!, $costPermit: Int!, $fundCents: Int!, $familyPaid: Boolean!) @auth(expr: "auth.uid != null && vars.costKafan >= 0 && vars.costTransport >= 0 && vars.costPlot >= 0 && vars.costOpen >= 0 && vars.costPermit >= 0 && vars.fundCents >= 0 && vars.fundCents <= vars.costKafan + vars.costTransport + vars.costPlot + vars.costOpen + vars.costPermit") @transaction {
+mutation FnSetCosts($orgId: UUID!, $caseId: UUID!, $costKafan: Int!, $costTransport: Int!, $costPlot: Int!, $costOpen: Int!, $costPermit: Int!, $fundCents: Int!, $familyPaid: Boolean!) @auth(expr: "vars.costKafan >= 0 && vars.costTransport >= 0 && vars.costPlot >= 0 && vars.costOpen >= 0 && vars.costPermit >= 0 && vars.fundCents >= 0 && vars.fundCents <= vars.costKafan + vars.costTransport + vars.costPlot + vars.costOpen + vars.costPermit") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -210,7 +210,7 @@ mutation FnSetDirCemetery($orgId: UUID!, $caseId: UUID!, $cemDirId: String!, $ce
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "cemetery.set", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnAddTeamMember($orgId: UUID!, $name: String!, $gender: String!, $phone: String!) @auth(expr: "auth.uid != null && vars.gender in ['m', 'f'] && vars.name.size() > 0") @transaction {
+mutation FnAddTeamMember($orgId: UUID!, $name: String!, $gender: String!, $phone: String!) @auth(expr: "vars.gender in ['m', 'f'] && vars.name.size() > 0") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -259,7 +259,7 @@ mutation FnUnassignTeamMember($orgId: UUID!, $caseId: UUID!, $memberId: UUID!) @
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "team.unassign", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnAddSection($orgId: UUID!, $code: String!, $cemetery: String!, $address: String, $plotCount: Int!) @auth(expr: "auth.uid != null && vars.plotCount >= 1 && vars.plotCount <= 400 && vars.code.size() > 0") @transaction {
+mutation FnAddSection($orgId: UUID!, $code: String!, $cemetery: String!, $address: String, $plotCount: Int!) @auth(expr: "vars.plotCount >= 1 && vars.plotCount <= 400 && vars.code.size() > 0") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -271,7 +271,7 @@ mutation FnAddSection($orgId: UUID!, $code: String!, $cemetery: String!, $addres
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "section.add", entity: "section", entityId_expr: "response.fnSection_insert.id", summary_expr: "vars.code", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnAssignPlot($orgId: UUID!, $caseId: UUID!, $sectionId: UUID!, $number: Int!) @auth(expr: "auth.uid != null && vars.number >= 1") @transaction {
+mutation FnAssignPlot($orgId: UUID!, $caseId: UUID!, $sectionId: UUID!, $number: Int!) @auth(expr: "vars.number >= 1") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -288,7 +288,7 @@ mutation FnAssignPlot($orgId: UUID!, $caseId: UUID!, $sectionId: UUID!, $number:
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "plot.assign", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnReservePlot($orgId: UUID!, $sectionId: UUID!, $number: Int!, $holderName: String!, $holderPhone: String!) @auth(expr: "auth.uid != null && vars.number >= 1 && vars.holderName.size() > 0") @transaction {
+mutation FnReservePlot($orgId: UUID!, $sectionId: UUID!, $number: Int!, $holderName: String!, $holderPhone: String!) @auth(expr: "vars.number >= 1 && vars.holderName.size() > 0") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -316,7 +316,7 @@ mutation FnReleasePlot($orgId: UUID!, $sectionId: UUID!, $number: Int!) @auth(le
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "plot.release", entity: "plot", entityId_expr: "vars.sectionId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnRecordGift($orgId: UUID!, $amountCents: Int!, $source: String, $receivedAt: Timestamp!) @auth(expr: "auth.uid != null && vars.amountCents > 0") @transaction {
+mutation FnRecordGift($orgId: UUID!, $amountCents: Int!, $source: String, $receivedAt: Timestamp!) @auth(expr: "vars.amountCents > 0") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -328,7 +328,7 @@ mutation FnRecordGift($orgId: UUID!, $amountCents: Int!, $source: String, $recei
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "fund.gift", entity: "fund", entityId_expr: "response.fnFundEntry_insert.id", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnAddVehicle($orgId: UUID!, $name: String!, $kind: String!, $plate: String!, $capacity: Int!, $miles: Int, $serviceDue: Date) @auth(expr: "auth.uid != null && vars.kind in ['hearse', 'van'] && vars.capacity >= 1") @transaction {
+mutation FnAddVehicle($orgId: UUID!, $name: String!, $kind: String!, $plate: String!, $capacity: Int!, $miles: Int, $serviceDue: Date) @auth(expr: "vars.kind in ['hearse', 'van'] && vars.capacity >= 1") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -352,7 +352,7 @@ mutation FnSetVehicleMaintenance($orgId: UUID!, $vehicleId: UUID!, $inMaintenanc
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "vehicle.maintenance", entity: "vehicle", entityId_expr: "vars.vehicleId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnAddStaff($orgId: UUID!, $name: String!, $role: String!, $license: String, $isEstablishment: Boolean!) @auth(expr: "auth.uid != null && vars.role in ['fd', 'tech', 'vol']") @transaction {
+mutation FnAddStaff($orgId: UUID!, $name: String!, $role: String!, $license: String, $isEstablishment: Boolean!) @auth(expr: "vars.role in ['fd', 'tech', 'vol']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -364,7 +364,7 @@ mutation FnAddStaff($orgId: UUID!, $name: String!, $role: String!, $license: Str
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "staff.add", entity: "staff", entityId_expr: "response.fnStaff_insert.id", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnCreateTrip($orgId: UUID!, $caseId: UUID!, $kind: String!, $vehicleId: UUID!, $driverId: UUID!, $fromPlace: String!, $toPlace: String!, $startsAt: Timestamp!, $durationMin: Int!) @auth(expr: "auth.uid != null && vars.kind in ['first', 'masjid', 'cem'] && vars.durationMin >= 15 && vars.durationMin <= 480") @transaction {
+mutation FnCreateTrip($orgId: UUID!, $caseId: UUID!, $kind: String!, $vehicleId: UUID!, $driverId: UUID!, $fromPlace: String!, $toPlace: String!, $startsAt: Timestamp!, $durationMin: Int!) @auth(expr: "vars.kind in ['first', 'masjid', 'cem'] && vars.durationMin >= 15 && vars.durationMin <= 480") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -406,7 +406,7 @@ mutation FnTripDepart($orgId: UUID!, $tripId: UUID!, $caseId: UUID!) @auth(level
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "trip.status", entity: "case", entityId_expr: "vars.caseId", summary: "enroute", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnTripHandoff($orgId: UUID!, $tripId: UUID!, $caseId: UUID!, $status: String!, $fromParty: String!, $toParty: String!, $staffName: String!, $note: String) @auth(expr: "auth.uid != null && vars.status in ['picked', 'deliv']") @transaction {
+mutation FnTripHandoff($orgId: UUID!, $tripId: UUID!, $caseId: UUID!, $status: String!, $fromParty: String!, $toParty: String!, $staffName: String!, $note: String) @auth(expr: "vars.status in ['picked', 'deliv']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -432,7 +432,7 @@ mutation FnAddCustody($orgId: UUID!, $caseId: UUID!, $at: Timestamp!, $fromParty
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "custody.add", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnSaveDocument($orgId: UUID!, $caseId: UUID!, $doc: String!, $status: String!, $values: Any) @auth(expr: "auth.uid != null && vars.doc in ['vs11', 'vs9', 'rtc', 'sgs', 'auth'] && vars.status in ['ns', 'ip', 'cp', 'fd']") @transaction {
+mutation FnSaveDocument($orgId: UUID!, $caseId: UUID!, $doc: String!, $status: String!, $values: Any) @auth(expr: "vars.doc in ['vs11', 'vs9', 'rtc', 'sgs', 'auth'] && vars.status in ['ns', 'ip', 'cp', 'fd']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
