@@ -1,0 +1,390 @@
+# ───────────────────────── Religious services operations (prefix Rl) ─────────────────────────
+# Generated layout: every operation checks Access for module "religious".
+# view: RlBoard · edit: RlRequests (service requests hold private details) and all writes · manage: RlSeedDemo (plus admin + demo org)
+# Public: RlRequestService (insert only, status "new").
+
+query RlBoard($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Religious services") { level }
+  rlKhatibs(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name email role availability priorCount active }
+  rlBlockouts(where: {orgId: {eq: $orgId}}, orderBy: [{day: ASC}]) { id day khatib { id } }
+  rlKhutbahs(where: {orgId: {eq: $orgId}}, orderBy: [{day: ASC}, {slot: ASC}]) { id day slot topic status requestedAt remindedAt khatib { id name } }
+  rlIqamahChanges(where: {orgId: {eq: $orgId}}, orderBy: [{effectiveOn: ASC}, {createdAt: ASC}]) { id prayer iqamahTime minutesAfterAdhan effectiveOn announcedAt announceChannels }
+  rlSeasons(where: {orgId: {eq: $orgId}}, orderBy: [{hijriYear: DESC}], limit: 1) { id hijriYear ramadanStartsOn eidOn }
+  rlTaraweehReaders(where: {orgId: {eq: $orgId}}, orderBy: [{night: ASC}, {part: ASC}]) { id night part season { id } reader { id name } }
+  rlEidPrayers(where: {orgId: {eq: $orgId}}, orderBy: [{startTime: ASC}]) { id startTime location season { id } imam { id name } }
+}
+
+query RlRequests($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Religious services") {
+    level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to see imam service requests")
+  }
+  rlServiceRequests(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}]) {
+    id service startsAt durationMin name email phone message groomName brideName status
+    waliName mahr witness1 witness2 muslimName completedAt createdAt imam { id name }
+  }
+  rlRequestNotes(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id body createdAt request { id } }
+}
+
+mutation RlAddKhatib($orgId: UUID!, $name: String!, $email: String, $role: String!, $priorCount: Int!) @auth(expr: "auth.uid != null && vars.role in ['res', 'asst', 'guest', 'youth', 'qari'] && size(vars.name) > 0 && size(vars.name) <= 120 && vars.priorCount >= 0 && vars.priorCount <= 200") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+  }
+  rlKhatib_insert(data: {orgId: $orgId, name: $name, email: $email, role: $role, priorCount: $priorCount})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khatib.add", entity: "khatib", entityId_expr: "response.rlKhatib_insert.id", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlUpdateKhatib($orgId: UUID!, $id: UUID!, $name: String!, $email: String, $role: String!, $availability: String!) @auth(expr: "auth.uid != null && vars.role in ['res', 'asst', 'guest', 'youth', 'qari'] && vars.availability in ['ok', 'limited', 'away'] && size(vars.name) > 0 && size(vars.name) <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlKhatibs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khatib was not found in this organization") { id }
+  }
+  rlKhatib_update(id: $id, data: {name: $name, email: $email, role: $role, availability: $availability, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khatib.update", entity: "khatib", entityId_expr: "vars.id", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlAddBlockout($orgId: UUID!, $khatibId: UUID!, $day: Date!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlKhatibs(where: {id: {eq: $khatibId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khatib was not found in this organization") { id }
+  }
+  rlBlockout_insert(data: {orgId: $orgId, khatibId: $khatibId, day: $day})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khatib.blockout", entity: "khatib", entityId_expr: "vars.khatibId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlRemoveBlockout($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlBlockouts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This blocked-out date was not found") { id }
+  }
+  rlBlockout_delete(id: $id)
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khatib.unblock", entity: "blockout", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlRequestKhutbah($orgId: UUID!, $day: Date!, $slot: Int!, $khatibId: UUID!, $topic: String) @auth(expr: "auth.uid != null && vars.slot in [1, 2]") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlKhatibs(where: {id: {eq: $khatibId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khatib was not found in this organization") { id }
+  }
+  rlKhutbah_insert(data: {orgId: $orgId, day: $day, slot: $slot, khatibId: $khatibId, topic: $topic, status: "requested", requestedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.request", entity: "khutbah", entityId_expr: "response.rlKhutbah_insert.id", summary: $topic, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlResendKhutbah($orgId: UUID!, $id: UUID!, $khatibId: UUID!, $topic: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlKhutbahs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khutbah was not found in this organization") { id }
+    rlKhatibs(where: {id: {eq: $khatibId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khatib was not found in this organization") { id }
+  }
+  rlKhutbah_update(id: $id, data: {khatibId: $khatibId, topic: $topic, status: "requested", requestedAt_expr: "request.time", remindedAt: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.request", entity: "khutbah", entityId_expr: "vars.id", summary: $topic, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlSaveKhutbahTopic($orgId: UUID!, $id: UUID!, $topic: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlKhutbahs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khutbah was not found in this organization") { id }
+  }
+  rlKhutbah_update(id: $id, data: {topic: $topic, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.topic", entity: "khutbah", entityId_expr: "vars.id", summary: $topic, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlSetKhutbahStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "auth.uid != null && vars.status in ['accepted', 'declined']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlKhutbahs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khutbah was not found in this organization") { id }
+  }
+  rlKhutbah_update(id: $id, data: {status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.reply", entity: "khutbah", entityId_expr: "vars.id", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlRemindKhutbah($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlKhutbahs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khutbah was not found in this organization") { id }
+  }
+  rlKhutbah_update(id: $id, data: {remindedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.remind", entity: "khutbah", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlSwapKhutbahs($orgId: UUID!, $idA: UUID!, $idB: UUID!) @auth(expr: "auth.uid != null && vars.idA != vars.idB") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    a: rlKhutbahs(where: {id: {eq: $idA}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && this[0].khatib != null", message: "Both khutbahs need a khatib before they can be swapped") { topic khatib { id } }
+    b: rlKhutbahs(where: {id: {eq: $idB}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && this[0].khatib != null", message: "Both khutbahs need a khatib before they can be swapped") { topic khatib { id } }
+  }
+  a: rlKhutbah_update(id: $idA, data: {khatibId_expr: "response.query.b[0].khatib.id", topic_expr: "response.query.b[0].topic", status: "requested", requestedAt_expr: "request.time", remindedAt: null, updatedAt_expr: "request.time"})
+  b: rlKhutbah_update(id: $idB, data: {khatibId_expr: "response.query.a[0].khatib.id", topic_expr: "response.query.a[0].topic", status: "requested", requestedAt_expr: "request.time", remindedAt: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "khutbah.swap", entity: "khutbah", entityId_expr: "vars.idA", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlScheduleIqamah($orgId: UUID!, $prayer: String!, $iqamahTime: String, $minutesAfterAdhan: Int, $effectiveOn: Date!) @auth(expr: "auth.uid != null && vars.prayer in ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'jum1', 'jum2'] && ((has(vars.iqamahTime) && vars.iqamahTime != null && vars.iqamahTime.matches('^[0-2][0-9]:[0-5][0-9]$')) || (has(vars.minutesAfterAdhan) && vars.minutesAfterAdhan != null && vars.minutesAfterAdhan >= 1 && vars.minutesAfterAdhan <= 60))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+  }
+  rlIqamahChange_insert(data: {orgId: $orgId, prayer: $prayer, iqamahTime: $iqamahTime, minutesAfterAdhan: $minutesAfterAdhan, effectiveOn: $effectiveOn})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "iqamah.schedule", entity: "iqamah", entityId_expr: "response.rlIqamahChange_insert.id", summary: $prayer, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlAnnounceIqamah($orgId: UUID!, $id: UUID!, $channels: String!) @auth(expr: "auth.uid != null && size(vars.channels) > 0 && size(vars.channels) <= 40") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlIqamahChanges(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This iqamah change was not found") { id }
+  }
+  rlIqamahChange_update(id: $id, data: {announcedAt_expr: "request.time", announceChannels: $channels, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "iqamah.announce", entity: "iqamah", entityId_expr: "vars.id", summary: $channels, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlDeleteIqamahChange($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlIqamahChanges(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This iqamah change was not found") { id }
+  }
+  rlIqamahChange_delete(id: $id)
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "iqamah.remove", entity: "iqamah", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+# PUBLIC (imam service booking form): insert only, status is always "new", returns only the new id.
+mutation RlRequestService($orgId: UUID!, $service: String!, $startsAt: Timestamp!, $durationMin: Int!, $name: String!, $email: String!, $phone: String, $message: String, $groomName: String, $brideName: String)
+  @auth(expr: "vars.service in ['nikah', 'shahada', 'counsel', 'consult', 'visit'] && vars.durationMin in [30, 45, 60] && size(vars.name) >= 2 && size(vars.name) <= 120 && size(vars.email) <= 200 && vars.email.contains('@') && (!has(vars.phone) || vars.phone == null || size(vars.phone) <= 40) && (!has(vars.message) || vars.message == null || size(vars.message) <= 2000) && (!has(vars.groomName) || vars.groomName == null || size(vars.groomName) <= 120) && (!has(vars.brideName) || vars.brideName == null || size(vars.brideName) <= 120) && (vars.service != 'nikah' || (has(vars.groomName) && has(vars.brideName) && vars.groomName != null && vars.brideName != null && size(vars.groomName) > 0 && size(vars.brideName) > 0))") @transaction {
+  rlServiceRequest_insert(data: {orgId: $orgId, service: $service, startsAt: $startsAt, durationMin: $durationMin, name: $name, email: $email, phone: $phone, message: $message, groomName: $groomName, brideName: $brideName, status: "new", createdBy: "public"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.public", entity: "request", entityId_expr: "response.rlServiceRequest_insert.id", summary: $service, actorUid: "public"})
+}
+
+mutation RlSetRequestStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "auth.uid != null && vars.status in ['new', 'confirmed', 'cancelled']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlServiceRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This service request was not found in this organization") { id }
+  }
+  rlServiceRequest_update(id: $id, data: {status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.status", entity: "request", entityId_expr: "vars.id", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlSetRequestImam($orgId: UUID!, $id: UUID!, $imamId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlServiceRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This service request was not found in this organization") { id }
+    rlKhatibs(where: {id: {eq: $imamId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khatib was not found in this organization") { id }
+  }
+  rlServiceRequest_update(id: $id, data: {imamId: $imamId, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.imam", entity: "request", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlCompleteRequest($orgId: UUID!, $id: UUID!, $waliName: String, $mahr: String, $witness1: String, $witness2: String, $muslimName: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlServiceRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This service request was not found in this organization") { id }
+  }
+  rlServiceRequest_update(id: $id, data: {status: "completed", completedAt_expr: "request.time", waliName: $waliName, mahr: $mahr, witness1: $witness1, witness2: $witness2, muslimName: $muslimName, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.complete", entity: "request", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlAddRequestNote($orgId: UUID!, $requestId: UUID!, $body: String!) @auth(expr: "auth.uid != null && size(vars.body) > 0 && size(vars.body) <= 4000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlServiceRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This service request was not found in this organization") { id }
+  }
+  rlRequestNote_insert(data: {orgId: $orgId, requestId: $requestId, body: $body})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.note", entity: "request", entityId_expr: "vars.requestId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlAddSeason($orgId: UUID!, $hijriYear: Int!, $ramadanStartsOn: Date!, $eidOn: Date!) @auth(expr: "auth.uid != null && vars.hijriYear >= 1440 && vars.hijriYear <= 1600") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+  }
+  rlSeason_insert(data: {orgId: $orgId, hijriYear: $hijriYear, ramadanStartsOn: $ramadanStartsOn, eidOn: $eidOn})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "season.add", entity: "season", entityId_expr: "response.rlSeason_insert.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlUpdateSeason($orgId: UUID!, $id: UUID!, $hijriYear: Int!, $ramadanStartsOn: Date!, $eidOn: Date!) @auth(expr: "auth.uid != null && vars.hijriYear >= 1440 && vars.hijriYear <= 1600") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlSeasons(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This Ramadan season was not found") { id }
+  }
+  rlSeason_update(id: $id, data: {hijriYear: $hijriYear, ramadanStartsOn: $ramadanStartsOn, eidOn: $eidOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "season.update", entity: "season", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlSetReader($orgId: UUID!, $seasonId: UUID!, $night: Int!, $part: Int!, $readerId: UUID!) @auth(expr: "auth.uid != null && vars.night >= 1 && vars.night <= 30 && vars.part in [1, 2]") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlSeasons(where: {id: {eq: $seasonId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This Ramadan season was not found") { id }
+    rlKhatibs(where: {id: {eq: $readerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khatib was not found in this organization") { id }
+  }
+  rlTaraweehReader_deleteMany(where: {orgId: {eq: $orgId}, seasonId: {eq: $seasonId}, night: {eq: $night}, part: {eq: $part}})
+  rlTaraweehReader_insert(data: {orgId: $orgId, seasonId: $seasonId, night: $night, part: $part, readerId: $readerId})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "taraweeh.assign", entity: "season", entityId_expr: "vars.seasonId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlClearReader($orgId: UUID!, $seasonId: UUID!, $night: Int!, $part: Int!) @auth(expr: "auth.uid != null && vars.night >= 1 && vars.night <= 30 && vars.part in [1, 2]") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlSeasons(where: {id: {eq: $seasonId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This Ramadan season was not found") { id }
+  }
+  rlTaraweehReader_deleteMany(where: {orgId: {eq: $orgId}, seasonId: {eq: $seasonId}, night: {eq: $night}, part: {eq: $part}})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "taraweeh.clear", entity: "season", entityId_expr: "vars.seasonId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlAddEidPrayer($orgId: UUID!, $seasonId: UUID!, $startTime: String!, $location: String!, $imamId: UUID!) @auth(expr: "auth.uid != null && vars.startTime.matches('^[0-2][0-9]:[0-5][0-9]$') && vars.location in ['main', 'gym', 'tent']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlSeasons(where: {id: {eq: $seasonId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This Ramadan season was not found") { id }
+    rlKhatibs(where: {id: {eq: $imamId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khatib was not found in this organization") { id }
+  }
+  rlEidPrayer_insert(data: {orgId: $orgId, seasonId: $seasonId, startTime: $startTime, location: $location, imamId: $imamId})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "eid.add", entity: "eid", entityId_expr: "response.rlEidPrayer_insert.id", summary: $startTime, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlUpdateEidPrayer($orgId: UUID!, $id: UUID!, $startTime: String!, $location: String!, $imamId: UUID!) @auth(expr: "auth.uid != null && vars.startTime.matches('^[0-2][0-9]:[0-5][0-9]$') && vars.location in ['main', 'gym', 'tent']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlEidPrayers(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This Eid prayer was not found") { id }
+    rlKhatibs(where: {id: {eq: $imamId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This khatib was not found in this organization") { id }
+  }
+  rlEidPrayer_update(id: $id, data: {startTime: $startTime, location: $location, imamId: $imamId, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "eid.update", entity: "eid", entityId_expr: "vars.id", summary: $startTime, actorEmail_expr: "auth.token.email"})
+}
+
+mutation RlDeleteEidPrayer($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlEidPrayers(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This Eid prayer was not found") { id }
+  }
+  rlEidPrayer_delete(id: $id)
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "eid.remove", entity: "eid", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+# Demo sample data (fictional). Needs admin Manage and a demo organization.
+mutation RlSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  k1: rlKhatib_insert(data: {orgId: $orgId, name: "Imam Bilal Hassan", email: "hassan@example.org", role: "res", priorCount: 12, availability: "ok"})
+  k2: rlKhatib_insert(data: {orgId: $orgId, name: "Sh. Ahmad Karim", email: "karim@example.org", role: "asst", priorCount: 9, availability: "ok"})
+  k3: rlKhatib_insert(data: {orgId: $orgId, name: "Dr. Hassan Malik", email: "malik@example.org", role: "guest", priorCount: 5, availability: "limited"})
+  k4: rlKhatib_insert(data: {orgId: $orgId, name: "Ust. Yusuf Ibrahim", email: "ibrahim@example.org", role: "guest", priorCount: 4, availability: "ok"})
+  k5: rlKhatib_insert(data: {orgId: $orgId, name: "Br. Omar Haddad", email: "haddad@example.org", role: "youth", priorCount: 2, availability: "ok"})
+  k6: rlKhatib_insert(data: {orgId: $orgId, name: "Hafiz Ibrahim Saeed", email: "saeed@example.org", role: "qari", priorCount: 0, availability: "ok"})
+  bl1: rlBlockout_insert(data: {orgId: $orgId, khatibId_expr: "response.k2.id", day_date: {today: true, truncateTo: WEEK, add: {days: 32}}})
+  kh0: rlKhutbah_insert(data: {orgId: $orgId, day_date: {today: true, truncateTo: WEEK, add: {days: 4}}, slot: 1, khatibId_expr: "response.k1.id", topic: "Gratitude in hard times", status: "accepted", requestedAt_expr: "request.time"})
+  kh1: rlKhutbah_insert(data: {orgId: $orgId, day_date: {today: true, truncateTo: WEEK, add: {days: 4}}, slot: 2, khatibId_expr: "response.k5.id", topic: "Youth and the masjid", status: "accepted", requestedAt_expr: "request.time"})
+  kh2: rlKhutbah_insert(data: {orgId: $orgId, day_date: {today: true, truncateTo: WEEK, add: {days: 11}}, slot: 1, khatibId_expr: "response.k2.id", topic: "Rights of neighbors", status: "accepted", requestedAt_expr: "request.time"})
+  kh3: rlKhutbah_insert(data: {orgId: $orgId, day_date: {today: true, truncateTo: WEEK, add: {days: 11}}, slot: 2, khatibId_expr: "response.k4.id", topic: "Honesty in trade", status: "requested", requestedAt_expr: "request.time"})
+  kh4: rlKhutbah_insert(data: {orgId: $orgId, day_date: {today: true, truncateTo: WEEK, add: {days: 18}}, slot: 1, khatibId_expr: "response.k3.id", topic: "Raising children with faith", status: "requested", requestedAt_expr: "request.time"})
+  kh5: rlKhutbah_insert(data: {orgId: $orgId, day_date: {today: true, truncateTo: WEEK, add: {days: 18}}, slot: 2, khatibId_expr: "response.k1.id", topic: "The virtue of patience", status: "accepted", requestedAt_expr: "request.time"})
+  kh6: rlKhutbah_insert(data: {orgId: $orgId, day_date: {today: true, truncateTo: WEEK, add: {days: 25}}, slot: 2, khatibId_expr: "response.k4.id", topic: "Keeping family ties", status: "declined", requestedAt_expr: "request.time"})
+  iq0: rlIqamahChange_insert(data: {orgId: $orgId, prayer: "fajr", iqamahTime: "06:15", effectiveOn_date: {today: true, sub: {days: 30}}, announcedAt_expr: "request.time", announceChannels: "disp"})
+  iq1: rlIqamahChange_insert(data: {orgId: $orgId, prayer: "dhuhr", iqamahTime: "13:30", effectiveOn_date: {today: true, sub: {days: 30}}, announcedAt_expr: "request.time", announceChannels: "disp"})
+  iq2: rlIqamahChange_insert(data: {orgId: $orgId, prayer: "asr", iqamahTime: "15:15", effectiveOn_date: {today: true, sub: {days: 30}}, announcedAt_expr: "request.time", announceChannels: "disp"})
+  iq3: rlIqamahChange_insert(data: {orgId: $orgId, prayer: "maghrib", minutesAfterAdhan: 5, effectiveOn_date: {today: true, sub: {days: 30}}, announcedAt_expr: "request.time", announceChannels: "disp"})
+  iq4: rlIqamahChange_insert(data: {orgId: $orgId, prayer: "isha", iqamahTime: "19:30", effectiveOn_date: {today: true, sub: {days: 30}}, announcedAt_expr: "request.time", announceChannels: "disp"})
+  iq5: rlIqamahChange_insert(data: {orgId: $orgId, prayer: "jum1", iqamahTime: "12:30", effectiveOn_date: {today: true, sub: {days: 30}}, announcedAt_expr: "request.time", announceChannels: "disp"})
+  iq6: rlIqamahChange_insert(data: {orgId: $orgId, prayer: "jum2", iqamahTime: "13:30", effectiveOn_date: {today: true, sub: {days: 30}}, announcedAt_expr: "request.time", announceChannels: "disp"})
+  iqn: rlIqamahChange_insert(data: {orgId: $orgId, prayer: "fajr", iqamahTime: "06:30", effectiveOn_date: {today: true, add: {days: 9}}})
+  rq0: rlServiceRequest_insert(data: {orgId: $orgId, service: "nikah", startsAt_time: {now: true, truncateTo: DAY, add: {days: 8, hours: 19}}, durationMin: 60, name: "Khalid Mansour", email: "khalid@example.com", status: "new", imamId_expr: "response.k1.id", groomName: "Khalid Mansour", brideName: "Huda Nasser", message: "We would like a small ceremony with about 30 guests."})
+  rq1: rlServiceRequest_insert(data: {orgId: $orgId, service: "shahada", startsAt_time: {now: true, truncateTo: DAY, add: {days: 2, hours: 20}}, durationMin: 30, name: "Daniel Brooks", email: "daniel@example.com", status: "confirmed", imamId_expr: "response.k1.id", message: "I have been attending the Sunday open house for a few months."})
+  rq2: rlServiceRequest_insert(data: {orgId: $orgId, service: "counsel", startsAt_time: {now: true, truncateTo: DAY, add: {days: 4, hours: 18}}, durationMin: 45, name: "Aisha Rahman", email: "aisha@example.com", status: "new", imamId_expr: "response.k2.id"})
+  rq3: rlServiceRequest_insert(data: {orgId: $orgId, service: "consult", startsAt_time: {now: true, truncateTo: DAY, add: {days: 5, hours: 19}}, durationMin: 30, name: "Hamza Ali", email: "hamza@example.com", status: "confirmed", imamId_expr: "response.k2.id", message: "Question about zakat on retirement savings."})
+  rq4: rlServiceRequest_insert(data: {orgId: $orgId, service: "visit", startsAt_time: {now: true, truncateTo: DAY, add: {days: 6, hours: 18}}, durationMin: 60, name: "Ahmed Saleh", email: "ahmed@example.com", status: "new", imamId_expr: "response.k1.id", message: "My father is in the hospital, room 412."})
+  rq5: rlServiceRequest_insert(data: {orgId: $orgId, service: "nikah", startsAt_time: {now: true, truncateTo: DAY, sub: {days: 6}, add: {hours: 21}}, durationMin: 60, name: "Omar Haddad", email: "omar@example.com", status: "completed", imamId_expr: "response.k1.id", groomName: "Omar Haddad", brideName: "Zainab Qureshi", waliName: "Ibrahim Qureshi", mahr: "$5,000 and a copy of the Quran", witness1: "Ahmed Saleh", witness2: "Yusuf Ibrahim", completedAt_expr: "request.time"})
+  rq6: rlServiceRequest_insert(data: {orgId: $orgId, service: "shahada", startsAt_time: {now: true, truncateTo: DAY, sub: {days: 5}, add: {hours: 20}}, durationMin: 30, name: "Sarah Mitchell", email: "sarah@example.com", status: "completed", imamId_expr: "response.k2.id", muslimName: "Sumayyah", witness1: "Fatima Noor", witness2: "Mariam Khalil", completedAt_expr: "request.time"})
+  sn: rlSeason_insert(data: {orgId: $orgId, hijriYear: 1448, ramadanStartsOn: "2027-02-08", eidOn: "2027-03-10"})
+  t1a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 1, part: 1, readerId_expr: "response.k6.id"})
+  t1b: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 1, part: 2, readerId_expr: "response.k1.id"})
+  t2a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 2, part: 1, readerId_expr: "response.k6.id"})
+  t2b: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 2, part: 2, readerId_expr: "response.k2.id"})
+  t3a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 3, part: 1, readerId_expr: "response.k6.id"})
+  t3b: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 3, part: 2, readerId_expr: "response.k1.id"})
+  t4a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 4, part: 1, readerId_expr: "response.k6.id"})
+  t4b: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 4, part: 2, readerId_expr: "response.k2.id"})
+  t5a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 5, part: 1, readerId_expr: "response.k6.id"})
+  t5b: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 5, part: 2, readerId_expr: "response.k1.id"})
+  t6a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 6, part: 1, readerId_expr: "response.k6.id"})
+  t6b: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 6, part: 2, readerId_expr: "response.k2.id"})
+  t7a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 7, part: 1, readerId_expr: "response.k6.id"})
+  t7b: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 7, part: 2, readerId_expr: "response.k1.id"})
+  t8a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 8, part: 1, readerId_expr: "response.k6.id"})
+  t9a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 9, part: 1, readerId_expr: "response.k6.id"})
+  t10a: rlTaraweehReader_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", night: 10, part: 1, readerId_expr: "response.k6.id"})
+  e0: rlEidPrayer_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", startTime: "07:30", location: "main", imamId_expr: "response.k1.id"})
+  e1: rlEidPrayer_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", startTime: "09:00", location: "main", imamId_expr: "response.k2.id"})
+  e2: rlEidPrayer_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", startTime: "09:00", location: "gym", imamId_expr: "response.k4.id"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "seed.demo", entity: "org", summary: "Religious services sample data", actorEmail_expr: "auth.token.email"})
+}
