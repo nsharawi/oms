@@ -130,7 +130,7 @@ module.exports = async function (t) {
     const g = await t.m('EvWaitlistGiveSpot', { orgId: t.orgId, id: wl.id, regId, eventId, ticketTypeId: ev.ticketTypes[0].id });
     if (!g.ok) throw new Error('give spot: ' + g.error);
     a = await t.q('EvAttendees', { orgId: t.orgId, eventId });
-    if (!a.data.evRegistrations.some((r) => r.id === regId && r.name === 'Wait Person')) throw new Error('registration from waitlist missing');
+    if (!a.data.evRegistrations.some((r) => r.id === regId && r.name === 'Wait Person')) throw new Error('registration from waitlist missing: ' + JSON.stringify({ g: g.data, regs: a.data.evRegistrations.map((r) => [r.id === regId, r.name, r.status]) }));
     if (a.data.evWaitlists.some((x) => x.id === wl.id)) throw new Error('still waiting');
     const mine = await t.q('EvMine', { orgId: t.orgId });
     const own = mine.data.evRegistrations.find((r) => r.status === 'registered');
