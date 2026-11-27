@@ -1,0 +1,143 @@
+# ───────────────────────── Religious services (prefix Rl) ─────────────────────────
+# Khatib roster, Jumuah khutbah schedule, iqamah changes, imam service requests,
+# certificates (from completed requests), Ramadan taraweeh and Eid prayers.
+
+# A khatib, imam or qari. role: res | asst | guest | youth | qari
+# availability: ok | limited | away
+type RlKhatib @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  email: String
+  role: String!
+  availability: String! @default(value: "ok")
+  # Khutbahs given earlier this year, before the schedule was kept here
+  priorCount: Int! @default(value: 0)
+  active: Boolean! @default(value: true)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A Friday a khatib cannot give a khutbah
+type RlBlockout @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  khatib: RlKhatib!
+  day: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# One Jumuah khutbah. slot: 1 | 2. status: requested | accepted | declined
+type RlKhutbah @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  day: Date!
+  slot: Int!
+  khatib: RlKhatib
+  topic: String
+  status: String! @default(value: "requested")
+  requestedAt: Timestamp
+  remindedAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# An iqamah time that takes effect on a date. The current time for a prayer is the latest
+# row with effectiveOn <= today. prayer: fajr | dhuhr | asr | maghrib | isha | jum1 | jum2
+# Either iqamahTime ("HH:MM", 24h) or minutesAfterAdhan is set.
+type RlIqamahChange @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  prayer: String!
+  iqamahTime: String
+  minutesAfterAdhan: Int
+  effectiveOn: Date!
+  announcedAt: Timestamp
+  # comma-separated: disp,app,mail,read (recorded only; sending is not connected yet)
+  announceChannels: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A request for an imam service, made on the public booking form.
+# service: nikah | shahada | counsel | consult | visit
+# status: new | confirmed | completed | cancelled
+type RlServiceRequest @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  service: String!
+  startsAt: Timestamp!
+  durationMin: Int!
+  name: String!
+  email: String!
+  phone: String
+  message: String
+  groomName: String
+  brideName: String
+  status: String! @default(value: "new")
+  imam: RlKhatib
+  # Certificate details, recorded when a nikah or shahada is completed
+  waliName: String
+  mahr: String
+  witness1: String
+  witness2: String
+  muslimName: String
+  completedAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Private staff notes on a service request
+type RlRequestNote @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  request: RlServiceRequest!
+  body: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A Ramadan season (taraweeh and Eid al-Fitr)
+type RlSeason @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  hijriYear: Int!
+  ramadanStartsOn: Date!
+  eidOn: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A reader for one half of one taraweeh night. part: 1 (first 10 rakat) | 2 (last 10 rakat)
+type RlTaraweehReader @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  season: RlSeason!
+  night: Int!
+  part: Int!
+  reader: RlKhatib!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# One Eid prayer (several so everyone has room). location: main | gym | tent
+type RlEidPrayer @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  season: RlSeason!
+  startTime: String!
+  location: String!
+  imam: RlKhatib!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
