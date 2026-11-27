@@ -138,20 +138,40 @@ mutation EvDeleteTicketType($orgId: UUID!, $id: UUID!) @auth(level: USER) @trans
 }
 
 # ---------- Public flows (insert only) ----------
-# Registration with one line per ticket type. The client chooses the registration id so the lines can
-# reference it; every line must point at that id, this organization and this event.
+# Registration: the first ticket line is inserted with the registration. Further lines (other ticket types in the
+# same order) are added with EvPublicAddRegItem, which only accepts a new line for a registration created in the
+# last 10 minutes, for a ticket type of the same event, one line per ticket type, at most 10 lines.
 mutation EvPublicRegister($orgId: UUID!, $id: UUID!, $eventId: UUID!, $sessionDate: Date, $name: String!, $email: String!, $phone: String,
-  $section: String!, $items: [EvRegItem_Data!]!)
-  @auth(expr: "vars.name.size() >= 1 && vars.name.size() <= 120 && vars.email.size() <= 160 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && (!has(vars.phone) || vars.phone == null || vars.phone.size() <= 40) && vars.section in ['', 'bro', 'sis', 'fam'] && vars.items.size() >= 1 && vars.items.size() <= 10 && vars.items.all(i, i.quantity >= 1 && i.quantity <= 10 && i.registrationId == vars.id && i.orgId == vars.orgId && i.eventId == vars.eventId)")
+  $section: String!, $ticketTypeId: UUID!, $quantity: Int!)
+  @auth(expr: "vars.name.size() >= 1 && vars.name.size() <= 120 && vars.email.size() <= 160 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && (!has(vars.phone) || vars.phone == null || vars.phone.size() <= 40) && vars.section in ['', 'bro', 'sis', 'fam'] && vars.quantity >= 1 && vars.quantity <= 10")
   @transaction {
   query @redact {
     evEvents(where: {id: {eq: $eventId}, orgId: {eq: $orgId}, status: {eq: "published"}}, limit: 1)
       @check(expr: "this.size() == 1", message: "This event is not open for registration") { id }
+    evTicketTypes(where: {id: {eq: $ticketTypeId}, orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This ticket type is not available") { id }
   }
   evRegistration_insert(data: {id: $id, orgId: $orgId, eventId: $eventId, sessionDate: $sessionDate, name: $name, email: $email, phone: $phone, section: $section,
     status: "registered", checkedIn: false})
-  evRegItem_insertMany(data: $items)
+  evRegItem_insert(data: {orgId: $orgId, eventId: $eventId, registrationId: $id, ticketTypeId: $ticketTypeId, quantity: $quantity})
   auditEvent_insert(data: {orgId: $orgId, module: "events", action: "registration.create", entity: "registration", entityId_expr: "string(vars.id)", summary: $name, actorUid: "public"})
+}
+
+mutation EvPublicAddRegItem($orgId: UUID!, $registrationId: UUID!, $eventId: UUID!, $ticketTypeId: UUID!, $quantity: Int!)
+  @auth(expr: "vars.quantity >= 1 && vars.quantity <= 10")
+  @transaction {
+  query @redact {
+    evRegistrations(where: {id: {eq: $registrationId}, orgId: {eq: $orgId}, event: {id: {eq: $eventId}}, status: {eq: "registered"}, createdAt: {ge_expr: "request.time - duration('600s')"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This registration can no longer be changed") { id }
+    evTicketTypes(where: {id: {eq: $ticketTypeId}, orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This ticket type is not available") { id }
+    dup: evRegItems(where: {registration: {id: {eq: $registrationId}}, ticketType: {id: {eq: $ticketTypeId}}}, limit: 1)
+      @check(expr: "this.size() == 0", message: "This ticket type is already in the registration") { id }
+    lines: evRegItems(where: {registration: {id: {eq: $registrationId}}}, limit: 10)
+      @check(expr: "this.size() < 10", message: "A registration can have at most 10 ticket lines") { id }
+  }
+  evRegItem_insert(data: {orgId: $orgId, eventId: $eventId, registrationId: $registrationId, ticketTypeId: $ticketTypeId, quantity: $quantity})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "registration.line", entity: "registration", entityId_expr: "string(vars.registrationId)", actorUid: "public"})
 }
 
 mutation EvPublicJoinWaitlist($orgId: UUID!, $eventId: UUID!, $sessionDate: Date, $name: String!, $email: String!, $quantity: Int!)

@@ -451,10 +451,13 @@ h1.ev_h:not(.t-headline){font:inherit}
   ev_sec:d=>{st.co.sec=d.v;coDlg()},
   ev_place:async(d,el)=>{const c=st.co,e=evOf(c.ev),errs={};if(!c.name.trim())errs.name=1;if(!EMAIL.test(c.email.trim()))errs.email=1;if((SEATS[e.seat]||[]).length&&!c.sec)errs.sec=1;
    if(Object.keys(errs).length)return coDlg(errs);
-   const id=uuid(),orgId=MH.org.id;
-   const items=e.tickets.filter(x=>c.q[x.id]).map(x=>({orgId,eventId:e.id,registrationId:id,ticketTypeId:x.id,quantity:c.q[x.id]}));
-   const vars={id,eventId:e.id,sessionDate:e.repeat?c.sess:null,name:c.name.trim(),email:c.email.trim(),section:c.sec,items};if(c.phone.trim())vars.phone=c.phone.trim();
-   const r=await MH.mutate('EvPublicRegister',vars,{btn:el,invalidate:['events.']});if(!r)return;
+   const id=uuid();
+   const lines=e.tickets.filter(x=>c.q[x.id]).map(x=>({ticketTypeId:x.id,quantity:c.q[x.id]}));
+   const vars={id,eventId:e.id,sessionDate:e.repeat?c.sess:null,name:c.name.trim(),email:c.email.trim(),section:c.sec,...lines[0]};if(c.phone.trim())vars.phone=c.phone.trim();
+   el.disabled=true;
+   try{await MH.db.m('EvPublicRegister',vars);for(const ln of lines.slice(1))await MH.db.m('EvPublicAddRegItem',{registrationId:id,eventId:e.id,...ln})}
+   catch(err){snack(err.message||'','error');MH.invalidate('events.');if(el.isConnected)el.disabled=false;return}
+   MH.invalidate('events.');MH.render();
    const reg={id,name:vars.name,email:vars.email,sec:c.sec,status:'registered',sessionDate:vars.sessionDate,items:e.tickets.filter(x=>c.q[x.id]).map(x=>({q:c.q[x.id],tt:{id:x.id,name:x.name,priceCents:x.price}}))};
    st.co=null;ticketDlg(reg,{id:e.id,title:e.title,startsAt:e.start.toISOString(),location:e.loc,repeatWeekly:e.repeat},true)},
   ev_ticket:d=>{const f=findReg(d.id);if(f)ticketDlg(f.r,f.ev)},

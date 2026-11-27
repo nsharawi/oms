@@ -101,8 +101,7 @@ module.exports = async function (t) {
     const id = await page.evaluate(() => crypto.randomUUID());
     const ev = (await t.q('EvListEvents', { orgId: t.orgId })).data.evEvents.find((x) => x.id === eventId);
     const tt = ev.ticketTypes[0].id;
-    const bad = await t.m('EvPublicRegister', { orgId: t.orgId, id, eventId, name: 'X', email: 'x@example.org', section: '',
-      items: [{ orgId: t.orgId, eventId, registrationId: id, ticketTypeId: tt, quantity: 50 }] });
+    const bad = await t.m('EvPublicRegister', { orgId: t.orgId, id, eventId, name: 'X', email: 'x@example.org', section: '', ticketTypeId: tt, quantity: 50 });
     if (bad.ok) throw new Error('quantity 50 was accepted');
     const d = await t.m('EvCreateEvent', { orgId: t.orgId, title: 'Hidden draft', category: 'youth', startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), repeatWeekly: false, seating: 'open', status: 'draft' });
     if (!d.ok) throw new Error(d.error);
@@ -110,9 +109,15 @@ module.exports = async function (t) {
     const draftId = d.data.evEvent_insert.id;
     const r2 = await t.m('EvPublicJoinWaitlist', { orgId: t.orgId, eventId: draftId, name: 'X', email: 'x@example.org', quantity: 1 });
     if (r2.ok) throw new Error('joined the waitlist of a draft event');
-    const r3 = await t.m('EvPublicRegister', { orgId: t.orgId, id: id2, eventId, name: 'Y', email: 'y@example.org', section: '',
-      items: [{ orgId: t.otherOrgId, eventId, registrationId: id2, ticketTypeId: tt, quantity: 1 }] });
-    if (r3.ok) throw new Error('a line pointing at another organization was accepted');
+    const ok = await t.m('EvPublicRegister', { orgId: t.orgId, id: id2, eventId, name: 'Y', email: 'y@example.org', section: '', ticketTypeId: tt, quantity: 1 });
+    if (!ok.ok) throw new Error('valid public registration failed: ' + ok.error);
+    const dup = await t.m('EvPublicAddRegItem', { orgId: t.orgId, registrationId: id2, eventId, ticketTypeId: tt, quantity: 1 });
+    if (dup.ok) throw new Error('a second line for the same ticket type was accepted');
+    const tt2 = ev.ticketTypes[1].id;
+    const line = await t.m('EvPublicAddRegItem', { orgId: t.orgId, registrationId: id2, eventId, ticketTypeId: tt2, quantity: 2 });
+    if (!line.ok) throw new Error('adding a second ticket type failed: ' + line.error);
+    const x = await t.m('EvPublicAddRegItem', { orgId: t.otherOrgId, registrationId: id2, eventId, ticketTypeId: tt2, quantity: 1 });
+    if (x.ok) throw new Error('a line for another organization was accepted');
   });
 
   await t.step('cross-organization: a guessed id from another organization is denied', async () => {
