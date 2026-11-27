@@ -1,0 +1,111 @@
+# Demo organizations only: a small, fictional sample school. Requires organization admin (manage) and isDemo == true.
+mutation EdSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  edSetting_upsert(data: {orgId: $orgId, tuitionK5Cents: 780000, tuition68Cents: 840000, sibling2Pct: 10, sibling3Pct: 15, chronicPct: 10})
+  q1: edTerm_insert(data: {orgId: $orgId, name: "Quarter 1", schoolYear: "2026-27", startsOn: "2026-08-19", endsOn: "2026-10-16"})
+  q2: edTerm_insert(data: {orgId: $orgId, name: "Quarter 2", schoolYear: "2026-27", startsOn: "2026-10-19", endsOn: "2026-12-18"})
+  q3: edTerm_insert(data: {orgId: $orgId, name: "Quarter 3", schoolYear: "2026-27", startsOn: "2027-01-05", endsOn: "2027-03-12"})
+  q4: edTerm_insert(data: {orgId: $orgId, name: "Quarter 4", schoolYear: "2026-27", startsOn: "2027-03-15", endsOn: "2027-06-04"})
+
+  pAc: edProgram_insert(data: {orgId: $orgId, name: "Al-Huda Academy", kind: "academy", schedule: "Monday to Friday, 8:00 AM to 3:00 PM", monthlyFeeCents: 0})
+  pSs: edProgram_insert(data: {orgId: $orgId, name: "Sunday School", kind: "weekend", schedule: "Sundays, 10:00 AM to 1:00 PM", monthlyFeeCents: 4000})
+  pHf: edProgram_insert(data: {orgId: $orgId, name: "Hifz Program", kind: "hifz", schedule: "Monday to Thursday, 4:00 to 6:00 PM", monthlyFeeCents: 9000})
+  pAd: edProgram_insert(data: {orgId: $orgId, name: "Adult Classes", kind: "adult", schedule: "Tuesday and Thursday, 7:30 PM", monthlyFeeCents: 0})
+
+  s1: edStaff_insert(data: {orgId: $orgId, name: "Ms. Hiba Darwish", role: "teacher", email: "hiba.darwish@example.org", hiredOn: "2019-08-12"})
+  s2: edStaff_insert(data: {orgId: $orgId, name: "Mr. Hamza Ali", role: "teacher", email: "hamza.ali@example.org", hiredOn: "2021-08-09"})
+  s3: edStaff_insert(data: {orgId: $orgId, name: "Sh. Mahmoud Qasem", role: "quran", email: "mahmoud.qasem@example.org", hiredOn: "2016-08-15"})
+  s4: edStaff_insert(data: {orgId: $orgId, name: "Ust. Asmaa Barakat", role: "quran", email: "asmaa.barakat@example.org", hiredOn: "2020-01-06"})
+  s5: edStaff_insert(data: {orgId: $orgId, name: "Sr. Nadia Rahim", role: "office", email: "nadia.rahim@example.org", hiredOn: "2018-07-01"})
+  s6: edStaff_insert(data: {orgId: $orgId, name: "Ms. Jenna Carter", role: "sub", email: "jenna.carter@example.org", hiredOn: "2026-11-20"})
+  c1: edStaffCheck_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", fingerprintStatus: "cleared", fingerprintOn: "2019-07-30", reporterTrainedOn: "2026-08-10", tbScreenedOn: "2025-03-02"})
+  c2: edStaffCheck_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", fingerprintStatus: "cleared", fingerprintOn: "2021-07-28", reporterTrainedOn: "2025-08-11", tbScreenedOn: "2024-09-14"})
+  c3: edStaffCheck_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", fingerprintStatus: "cleared", fingerprintOn: "2016-08-01", reporterTrainedOn: "2026-08-10", tbScreenedOn: "2022-02-11"})
+  c4: edStaffCheck_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", fingerprintStatus: "cleared", fingerprintOn: "2019-12-20", reporterTrainedOn: "2026-08-10", tbScreenedOn: "2025-11-01"})
+  c6: edStaffCheck_insert(data: {orgId: $orgId, staffId_expr: "response.s6.id", fingerprintStatus: "pending", fingerprintOn: "2026-11-18"})
+
+  g3e: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pAc.id", name: "English · Grade 3", subject: "ELA", gradeLevel: 3, teacherId_expr: "response.s1.id", room: "104", period: 1, capacity: 16})
+  g3m: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pAc.id", name: "Math · Grade 3", subject: "MTH", gradeLevel: 3, teacherId_expr: "response.s1.id", room: "104", period: 2, capacity: 16})
+  g3q: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pAc.id", name: "Quran · Grade 3", subject: "QUR", gradeLevel: 3, teacherId_expr: "response.s4.id", room: "104", period: 3, capacity: 16})
+  g4e: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pAc.id", name: "English · Grade 4", subject: "ELA", gradeLevel: 4, teacherId_expr: "response.s2.id", room: "105", period: 1, capacity: 16})
+  g4m: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pAc.id", name: "Math · Grade 4", subject: "MTH", gradeLevel: 4, teacherId_expr: "response.s2.id", room: "105", period: 2, capacity: 16})
+  g4q: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pAc.id", name: "Quran · Grade 4", subject: "QUR", gradeLevel: 4, teacherId_expr: "response.s4.id", room: "105", period: 3, capacity: 16})
+  hb: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pHf.id", name: "Hifz · boys' circle", subject: "QUR", teacherId_expr: "response.s3.id", room: "Musalla", capacity: 10})
+  ss3: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pSs.id", name: "Sunday School · Level 3", subject: "ISL", room: "103", capacity: 12})
+  ar1: edSection_insert(data: {orgId: $orgId, programId_expr: "response.pAd.id", name: "Arabic for beginners", subject: "ARB", room: "Hall", capacity: 20})
+
+  fS: edFamily_insert(data: {orgId: $orgId, name: "Saleh", address: "1200 Homestead Rd, Santa Clara, CA", carTag: "101", plan: "p10"})
+  fH: edFamily_insert(data: {orgId: $orgId, name: "Haddad", address: "455 Monroe St, Santa Clara, CA", carTag: "102", plan: "p10"})
+  fR: edFamily_insert(data: {orgId: $orgId, name: "Rahman", address: "88 Kiely Blvd, San Jose, CA", carTag: "103", plan: "p12"})
+  fN: edFamily_insert(data: {orgId: $orgId, name: "Nasser", address: "2301 Bowers Ave, Santa Clara, CA", carTag: "104", plan: "annual"})
+  gS1: edGuardian_insert(data: {orgId: $orgId, familyId_expr: "response.fS.id", name: "Ahmed Saleh", relation: "father", phone: "(408) 555-0110", email: "ahmed.saleh@example.com"})
+  gS2: edGuardian_insert(data: {orgId: $orgId, familyId_expr: "response.fS.id", name: "Fatima Saleh", relation: "mother", phone: "(408) 555-0111", email: "fatima.saleh@example.com"})
+  gH1: edGuardian_insert(data: {orgId: $orgId, familyId_expr: "response.fH.id", name: "Omar Haddad", relation: "father", phone: "(408) 555-0112", email: "omar.haddad@example.com"})
+  gR1: edGuardian_insert(data: {orgId: $orgId, familyId_expr: "response.fR.id", name: "Aisha Rahman", relation: "mother", phone: "(408) 555-0114", email: "aisha.rahman@example.com"})
+  gN1: edGuardian_insert(data: {orgId: $orgId, familyId_expr: "response.fN.id", name: "Huda Nasser", relation: "mother", phone: "(408) 555-0116", email: "huda.nasser@example.com"})
+
+  sY: edStudent_insert(data: {orgId: $orgId, familyId_expr: "response.fS.id", firstName: "Yahya", lastName: "Saleh", gradeLevel: 4, gender: "m", birthDate: "2017-03-14", status: "active", enrolledOn: "2023-08-21"})
+  sSa: edStudent_insert(data: {orgId: $orgId, familyId_expr: "response.fS.id", firstName: "Sara", lastName: "Saleh", gradeLevel: 3, gender: "f", birthDate: "2018-06-02", status: "active", enrolledOn: "2024-08-19"})
+  sM: edStudent_insert(data: {orgId: $orgId, familyId_expr: "response.fH.id", firstName: "Maryam", lastName: "Haddad", gradeLevel: 3, gender: "f", birthDate: "2018-01-22", status: "active", enrolledOn: "2025-08-18"})
+  sZ: edStudent_insert(data: {orgId: $orgId, familyId_expr: "response.fH.id", firstName: "Zayd", lastName: "Haddad", gender: "m", birthDate: "2016-10-09", status: "active", enrolledOn: "2025-09-07"})
+  sI: edStudent_insert(data: {orgId: $orgId, familyId_expr: "response.fR.id", firstName: "Ibrahim", lastName: "Rahman", gradeLevel: 4, gender: "m", birthDate: "2017-05-30", status: "active", enrolledOn: "2022-08-22"})
+  sA: edStudent_insert(data: {orgId: $orgId, familyId_expr: "response.fN.id", firstName: "Ali", lastName: "Nasser", gradeLevel: 3, gender: "m", birthDate: "2018-02-11", status: "active", enrolledOn: "2024-08-19"})
+  e1: edSectionStudent_insert(data: {orgId: $orgId, sectionId_expr: "response.hb.id", studentId_expr: "response.sY.id"})
+  e2: edSectionStudent_insert(data: {orgId: $orgId, sectionId_expr: "response.hb.id", studentId_expr: "response.sI.id"})
+  e3: edSectionStudent_insert(data: {orgId: $orgId, sectionId_expr: "response.ss3.id", studentId_expr: "response.sZ.id"})
+
+  h1: edHealth_insert(data: {orgId: $orgId, studentId_expr: "response.sSa.id", allergies: "Peanuts", severe: true, medications: "EpiPen kept in the office"})
+  i1: edImmunization_insert(data: {orgId: $orgId, studentId_expr: "response.sM.id", vaccine: "mmr", doses: 1, dueOn: "2026-12-10"})
+  i2: edImmunization_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", vaccine: "dtap", doses: 5})
+  k1: edPickup_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", name: "Mariam Saleh", relation: "Grandmother", phone: "(408) 555-0120", canPickUp: true})
+  cu1: edCustody_insert(data: {orgId: $orgId, studentId_expr: "response.sA.id", note: "Court order on file: only the mother may pick up. Call the office if anyone else arrives."})
+
+  a1: edApplication_insert(data: {orgId: $orgId, childName: "Maya Odeh", gradeLevel: 3, programKind: "academy", schoolYear: "2027-28", guardianName: "Rami Odeh", phone: "(408) 555-0190", stage: "new", source: "web"})
+  a2: edApplication_insert(data: {orgId: $orgId, childName: "Tamim Sharif", gradeLevel: 0, programKind: "academy", schoolYear: "2027-28", guardianName: "Dalia Sharif", phone: "(408) 555-0174", stage: "assessment", assessOn: "2026-12-03", source: "office"})
+  a3: edApplication_insert(data: {orgId: $orgId, childName: "Huda Saeed", programKind: "hifz", schoolYear: "2026-27", guardianName: "Mona Saeed", phone: "(408) 555-0152", stage: "decision", decision: "waitlist", assessScore: 80, source: "office"})
+  a4: edApplication_insert(data: {orgId: $orgId, childName: "Jana Hamdi", gradeLevel: 4, programKind: "academy", schoolYear: "2027-28", guardianName: "Wael Hamdi", phone: "(408) 555-0161", stage: "contract", decision: "accepted", assessScore: 88, contractSigned: true, depositPaid: false, source: "web"})
+
+  t1: edAttendance_insert(data: {orgId: $orgId, studentId_expr: "response.sSa.id", day: "2026-11-24", scope: "day", code: "P"})
+  t2: edAttendance_insert(data: {orgId: $orgId, studentId_expr: "response.sM.id", day: "2026-11-24", scope: "day", code: "T"})
+  t3: edAttendance_insert(data: {orgId: $orgId, studentId_expr: "response.sA.id", day: "2026-11-24", scope: "day", code: "U"})
+  t4: edAttendance_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", day: "2026-11-24", scope: "day", code: "P"})
+  t5: edAttendance_insert(data: {orgId: $orgId, studentId_expr: "response.sI.id", day: "2026-11-24", scope: "day", code: "E"})
+
+  as1: edAssignment_insert(data: {orgId: $orgId, sectionId_expr: "response.g3m.id", title: "Quiz 1: place value", category: "qz", points: 20, dueOn: "2026-10-30"})
+  as2: edAssignment_insert(data: {orgId: $orgId, sectionId_expr: "response.g3m.id", title: "Homework 4", category: "hw", points: 10, dueOn: "2026-11-20"})
+  as3: edAssignment_insert(data: {orgId: $orgId, sectionId_expr: "response.g3m.id", title: "Unit test 2", category: "ts", points: 100, dueOn: "2026-12-11"})
+  sc1: edScore_insert(data: {orgId: $orgId, assignmentId_expr: "response.as1.id", studentId_expr: "response.sSa.id", score: 19, flag: "none"})
+  sc2: edScore_insert(data: {orgId: $orgId, assignmentId_expr: "response.as1.id", studentId_expr: "response.sM.id", score: 16, flag: "none"})
+  sc3: edScore_insert(data: {orgId: $orgId, assignmentId_expr: "response.as1.id", studentId_expr: "response.sA.id", score: 14, flag: "late"})
+  sc4: edScore_insert(data: {orgId: $orgId, assignmentId_expr: "response.as2.id", studentId_expr: "response.sSa.id", score: 10, flag: "none"})
+  sc5: edScore_insert(data: {orgId: $orgId, assignmentId_expr: "response.as2.id", studentId_expr: "response.sA.id", score: 0, flag: "missing"})
+
+  j1: edHifzJuz_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", juz: 30})
+  j2: edHifzJuz_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", juz: 29})
+  j3: edHifzJuz_insert(data: {orgId: $orgId, studentId_expr: "response.sI.id", juz: 30})
+  hl1: edHifzLesson_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", day: "2026-11-24", sabaqSurah: 58, sabaqFrom: 1, sabaqTo: 6, sabaqQuality: "gd", sabqiJuz: 29, sabqiQuality: "ex", manzilJuz: 30, manzilQuality: "gd", note: "Good effort. Review the last page twice at home."})
+  ht1: edHifzTest_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", juz: 30, day: "2026-10-02", score: 92, result: "pass", examiner: "Sh. Mahmoud Qasem"})
+
+  iv1: edInvoice_insert(data: {orgId: $orgId, familyId_expr: "response.fS.id", title: "Tuition, November 2026", issuedOn: "2026-10-20", dueOn: "2026-11-05", amountCents: 156000, discountCents: 7800, aidCents: 0, status: "open"})
+  iv2: edInvoice_insert(data: {orgId: $orgId, familyId_expr: "response.fH.id", title: "Tuition, November 2026", issuedOn: "2026-10-20", dueOn: "2026-11-05", amountCents: 82000, discountCents: 0, aidCents: 0, status: "open"})
+  iv3: edInvoice_insert(data: {orgId: $orgId, familyId_expr: "response.fR.id", title: "Tuition, October 2026", issuedOn: "2026-09-20", dueOn: "2026-10-05", amountCents: 74000, discountCents: 0, aidCents: 10000, status: "open"})
+  iv4: edInvoice_insert(data: {orgId: $orgId, familyId_expr: "response.fR.id", title: "Tuition, November 2026", issuedOn: "2026-10-20", dueOn: "2026-11-05", amountCents: 74000, discountCents: 0, aidCents: 10000, status: "open"})
+  py1: edPayment_insert(data: {orgId: $orgId, familyId_expr: "response.fS.id", amountCents: 148200, method: "card", paidOn: "2026-11-04"})
+  ai1: edAid_insert(data: {orgId: $orgId, familyId_expr: "response.fR.id", schoolYear: "2027-28", incomeCents: 5200000, householdSize: 5, requestedCents: 150000, status: "submitted"})
+
+  in1: edIncident_insert(data: {orgId: $orgId, studentId_expr: "response.sA.id", day: "2026-11-23", category: "dis", severity: "minor", location: "cls", description: "Talking repeatedly during the lesson after two reminders.", action: "war", parentNotified: false, followUp: "Call home", status: "open"})
+  m1: edMerit_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", day: "2026-11-20", category: "qur", points: 2})
+  m2: edMerit_insert(data: {orgId: $orgId, studentId_expr: "response.sSa.id", day: "2026-11-19", category: "hlp", points: 1})
+
+  an1: edAnnouncement_insert(data: {orgId: $orgId, audience: "all", subject: "Re-enrollment for 2027-28 opens soon", body: "Please watch for the re-enrollment form in January.", channels: "email,app", status: "not_sent"})
+  ev1: edEvent_insert(data: {orgId: $orgId, title: "Hifz recital night", startsOn: "2026-12-04", kind: "event"})
+  ev2: edEvent_insert(data: {orgId: $orgId, title: "Quarter 2 ends · report cards", startsOn: "2026-12-18", kind: "acad"})
+  ev3: edEvent_insert(data: {orgId: $orgId, title: "Winter break", startsOn: "2026-12-21", endsOn: "2027-01-01", kind: "off"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "seed.demo", entity: "org", summary: "Sample school data", actorEmail_expr: "auth.token.email"})
+}
