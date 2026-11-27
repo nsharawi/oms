@@ -1,8 +1,9 @@
-/* ===== Education v2: school management system (SIS) for Al-Huda Academy + weekend school + Hifz + adult classes ===== */
+/* ===== Education: school management on real data (Firebase SQL Connect). Academy K-8, weekend school, Hifz and adult classes ===== */
 const {register,t,L,P,esc,ms,listItem,openDlg,closeDlg,head,snack,render,go,$,money,tiles,kv,deptHead,dataAttrs,fFull,fDay,fMon,fTime,initials,hash,qr}=MH;
 const W={};const w=o=>Object.assign(W,o);
 const tt=(k,v)=>t('ed_'+k,v),et=(k,v)=>esc(tt(k,v)),eL=o=>esc(L(o));
-const D=(m,d,y=2026)=>new Date(y,m,d);const TODAY=D(10,26);const DAY=864e5;
+const DAY=864e5;const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const pad=n=>String(n).padStart(2,'0');const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());const pd=s=>s?new Date(String(s).slice(0,10)+'T12:00:00'):null;const cents=n=>Math.round(n*100);const usd=c=>money((c||0)/100);
 const loc=()=>MH.lang==='ar'?'ar-u-nu-latn':'en-US';
 const fMY=d=>new Intl.DateTimeFormat(loc(),{month:'long',year:'numeric'}).format(d);
 const fMD=d=>new Intl.DateTimeFormat(loc(),{month:'short',day:'numeric'}).format(d);
@@ -17,10 +18,6 @@ const daysBetween=(a,b)=>Math.round((b-a)/DAY);
 const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 const sameDay=(a,b)=>a&&b&&a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
 const nm=n=>typeof n==='string'?n:(n.en+' '+n.ar);
-/* seeded random so the demo is identical on every load */
-function rng(seed){let s=seed>>>0;return()=>{s=s+0x6D2B79F5|0;let x=Math.imul(s^s>>>15,1|s);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296}}
-const R=rng(2026);const pick=(a,r=R)=>a[Math.floor(r()*a.length)];const rint=(a,b,r=R)=>a+Math.floor(r()*(b-a+1));
-
 /* ---------- UI builders ---------- */
 const hp=o=>o.err?`<span class="help">${esc(o.err)}</span>`:o.help?`<span class="help">${esc(o.help)}</span>`:'';
 const tf=(id,lbl,v,o={})=>`<label class="tf ${o.err?'err':''}"><input id="${id}" type="${o.type||'text'}" value="${esc(v??'')}" ${o.a||''}><span class="lbl">${esc(lbl)}</span>${hp(o)}</label>`;

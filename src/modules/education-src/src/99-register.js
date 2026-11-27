@@ -68,7 +68,7 @@ h1.ed_h,h2.ed_h,h3.ed_h{margin:0}
 .ed_stk{position:sticky;inset-inline-start:0;background:var(--panel);z-index:1;min-width:150px}
 th.ed_stk{background:var(--surface-low)}
 .ed_sc{min-width:48px;height:40px;border-radius:8px;border:0;background:none;color:var(--on-surface);font-weight:600;font-size:14px}
-.ed_sc.f_m,.ed_sw.f_m{background:var(--error-container);color:var(--on-error-container)}.ed_sc.f_l,.ed_sw.f_l{background:var(--warn-container);color:var(--on-warn-container)}.ed_sc.f_x,.ed_sw.f_x{background:var(--surface-highest)}
+.ed_sc.f_m,.ed_sw.f_m{background:var(--error-container);color:var(--on-error-container)}.ed_sc.f_l,.ed_sw.f_l{background:var(--warn-container);color:var(--on-warn-container)}.ed_sc.f_e,.ed_sw.f_e{background:var(--surface-highest)}
 .ed_sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;vertical-align:-1px;background:var(--surface-highest)}
 .ed_sw.jz{background:var(--primary)}.ed_sw.jt{background:var(--tertiary)}
 .ed_legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--on-surface-variant)}
@@ -153,38 +153,38 @@ th.ed_stk{background:var(--surface-low)}
 .ed_upc{display:none}@media(min-width:840px){.ed_upc{display:block}}
 .ed_main .stat{min-width:0}.ed_main .stat .v{overflow-wrap:anywhere}
 `;
-w({sum:['{s} Academy students · {p} programs','{s} طالبًا في الأكاديمية · {p} برامج'],homeAtt:['Attendance today · {a}/9 grades','الحضور اليوم · {a}/9 صفوف'],homePast:['Tuition past due','رسوم متأخرة السداد'],crHz:['Log Hifz lesson','تسجيل درس تحفيظ'],class:['Class','فصل'],recordPay:['Record payment','تسجيل دفعة']});
+w({sum:['{s} active students · {p} programs','{s} طالبًا نشطًا · {p} برامج'],homeAtt:['Present today','الحضور اليوم'],homePast:['Tuition past due','رسوم متأخرة السداد'],class:['Class','فصل'],recordPay:['Record payment','تسجيل دفعة'],
+ addNote:['Edit notes','تعديل الملاحظات'],post:['Post','نشر']});
 /* ---------- register ---------- */
-const HOMEACT={dash:['ed_take','fact_check','takeAtt'],adm:['ed_newApp','person_add','newApp'],stu:['ed_newApp','person_add','enrollStu'],acad:['ed_take','fact_check','takeAtt'],att:['ed_take','fact_check','takeAtt'],beh:['ed_incDlg','report','logInc'],hz:['ed_hzLog','edit_note','logLesson'],
- stf:['ed_absDlg','person_off','reportAbs'],bill:['ed_payDlg','add_card','recordPay'],com:['ed_annDlg','campaign','newAnn'],cal:['ed_evDlg','add','addEvent'],svc:['ed_libDlg','book','checkOut'],gb:['ed_asgDlg','add','newAsg'],cls:['ed_asgDlg','add','newAsg']};
-const PGACT={stu:p=>['ed_noteDlg','note_add','addNote',{id:p.id}],hz:p=>['ed_hzLog','edit_note','logLesson',{id:p.id}],stmt:p=>['ed_payDlg','add_card','recordPay',{id:p.id}],sec:p=>['ed_take','fact_check','takeAtt',{id:p.id}],room:p=>['ed_postDlg','edit','post',{id:p.id}],gb:p=>['ed_asgDlg','add','newAsg',{id:p.id}],fam:p=>['ed_open','receipt_long','statement',{k:'stmt',id:p.id}]};
-function boot(){Object.assign(W,window.MH_EDU_I18N||{});register({key:'education',icon:'school',core:false,defaultOn:true,order:60,css:CSS,
+const HOMEACT={dash:['ed_take','fact_check','takeAtt'],adm:['ed_newApp','person_add','newApp'],stu:['ed_stuDlg','person_add','addStu'],acad:['ed_secDlg','add','addSec'],att:['ed_take','fact_check','takeAtt'],beh:['ed_incDlg','report','logInc'],hz:['ed_hzLog','edit_note','logLesson'],
+ stf:['ed_stfDlg','person_add','addStaff'],bill:['ed_payDlg','add_card','recordPay'],com:['ed_annDlg','campaign','newAnn'],cal:['ed_evDlg','add','addEvent'],gb:['ed_asgDlg','add','newAsg']};
+const PGACT={stu:p=>['ed_stuDlg','edit','edit',{id:p.id}],hz:p=>['ed_hzLog','edit_note','logLesson',{id:p.id}],stmt:p=>['ed_payDlg','add_card','recordPay',{id:p.id}],sec:p=>['ed_take','fact_check','takeAtt',{id:p.id}],gb:p=>['ed_asgDlg','add','newAsg',{id:p.id}],fam:p=>['ed_stuDlg','person_add','addStu',{fam:p.id}]};
+function boot(){Object.assign(W,window.MH_EDU_I18N||{});register({key:'education',icon:'school',core:false,defaultOn:true,order:60,css:CSS,seed:'EdSeedDemo',
  i18n:(()=>{const I={en:{mod_education:'Education',mod_education_d:'School management: admissions, students, grades, attendance, billing and Hifz'},ar:{mod_education:'التعليم',mod_education_d:'إدارة المدرسة: القبول والطلاب والدرجات والحضور والرسوم والتحفيظ'}};for(const k in W){I.en['ed_'+k]=W[k][0];I.ar['ed_'+k]=W[k][1]}return I})(),
- view(){return st.portal?portalView():shellView()},
- summary(){return tt('sum',{s:acad().length,p:PROGS.length})},
- home(){const ac=acad();const tk=ac.filter(s=>st.att[s.id][TI]);const pres=tk.filter(s=>'PT'.includes(st.att[s.id][TI])).length;const past=billFams().filter(f=>['d30','d60','d90'].includes(collStage(f.id)));
-  return{tiles:[{icon:'fact_check',value:tk.length?pct(pres,tk.length)+'%':'—',label:tt('homeAtt',{a:GR.filter(g=>st.taken[g]).length}),act:'ed_go',data:{v:'att'},alert:GR.some(g=>!st.taken[g])},
-   ...(past.length?[{icon:'receipt_long',value:money(Math.round(sum(past.map(f=>balance(f.id))))),label:tt('homePast'),act:'ed_go',data:{v:'bill',t:'coll'},alert:true}]:[])],
-   attention:attnItems().slice(0,4),upcoming:st.events.filter(e=>e.d>=TODAY&&e.k!=='off').sort((a,b)=>a.d-b.d).slice(0,3).map(e=>({date:e.d,title:L(e.n),sub:tt('a_cal')+' · '+tt('ek_'+e.k),act:'ed_go',data:{v:'cal'}})),
-   banners:st.alert?[`<button class="janazah st" data-act="ed_go" data-v="com" style="background:var(--error);color:var(--on-error)">${ms('emergency')}<span class="grow"><div class="t-title-s">${et('al_'+st.alert.k)}</div><div class="t-body-m">${esc(st.alert.msg)}</div></span>${ms('chevron_right','flip')}</button>`]:[]}},
- search(q){const R=[];const m=o=>nm(o).toLowerCase().includes(q);
-  STU.filter(s=>s.status!=='inactive'&&m(s.name)).slice(0,3).forEach(s=>R.push({icon:'person',title:L(s.name),sub:tt('a_stu')+' · '+stuLine(s),act:'ed_open',data:{k:'stu',id:s.id,r:1,a:'stu'}}));
-  STAFF.filter(s=>m(s.n)).slice(0,2).forEach(s=>R.push({icon:'badge',title:L(s.n),sub:tt('a_stf')+' · '+roleL(s.role),act:'ed_open',data:{k:'staff',id:s.id,r:1,a:'stf'}}));
-  SECS.filter(s=>m(s.name)).slice(0,2).forEach(s=>R.push({icon:course(s.c).icon,title:secName(s),sub:tt('class')+' · '+L(staff(s.tch).n),act:'ed_open',data:{k:'sec',id:s.id,r:1,a:'acad'}}));
-  FAMS.filter(f=>kidsOf(f.id).length&&!f.self&&m(f.sur)).slice(0,1).forEach(f=>R.push({icon:'family_restroom',title:famName(f),sub:tt('families'),act:'ed_open',data:{k:'fam',id:f.id,r:1,a:'stu'}}));
+ view(){return shellView()},
+ summary(){const x=X();if(!x){LD.base();return ''}return tt('sum',{s:active().length,p:x.programs.length})},
+ home(){if(!MH.can('education','view'))return null;LD.base();if(!X())return null;LD.att();LD.bill();LD.adm();LD.com();if(canE())LD.sens();
+  const ac=acad();const AXd=AX();const td=iso(today());const tk=AXd?ac.filter(s=>(AXd.day[s.id]||{})[td]):[];const pres=AXd?tk.filter(s=>'PT'.includes(AXd.day[s.id][td])).length:0;const past=BX()?BX().fams.filter(f=>['d30','d60','d90'].includes(collStage(f))):[];
+  const tiles_=[];if(ac.length)tiles_.push({icon:'fact_check',value:tk.length?pct(pres,tk.length)+'%':'—',label:tt('homeAtt'),act:'ed_go',data:{v:'att'},alert:false});if(past.length)tiles_.push({icon:'receipt_long',value:usd(sum(past.map(f=>BX().acct(f).bal))),label:tt('homePast'),act:'ed_go',data:{v:'bill',t:'coll'},alert:true});
+  const ev=ready('com')?ready('com').edEvents.filter(e=>pd(e.endsOn||e.startsOn)>=today()&&e.kind!=='off').slice(0,3):[];
+  return{tiles:tiles_,attention:attnItems().slice(0,4),upcoming:ev.map(e=>({date:pd(e.startsOn),title:e.title,sub:tt('a_cal')+' · '+tt('ek_'+e.kind),act:'ed_go',data:{v:'cal'}}))}},
+ search(q){const x=X();if(!x){if(MH.can('education','view'))LD.base();return[]}const R=[];const m=s=>String(s||'').toLowerCase().includes(q);
+  x.students.filter(s=>m(s.name)).slice(0,3).forEach(s=>R.push({icon:'person',title:s.name,sub:tt('a_stu')+' · '+stuLine(s),act:'ed_open',data:{k:'stu',id:s.id,r:1,a:'stu'}}));
+  x.staff.filter(s=>m(s.name)).slice(0,2).forEach(s=>R.push({icon:'badge',title:s.name,sub:tt('a_stf')+' · '+roleL(s.role),act:'ed_open',data:{k:'staff',id:s.id,r:1,a:'stf'}}));
+  x.sections.filter(s=>m(s.name)).slice(0,2).forEach(s=>R.push({icon:course(s.subject).icon,title:s.name,sub:tt('class')+(s.tch&&staffBy(s.tch)?' · '+staffBy(s.tch).name:''),act:'ed_open',data:{k:'sec',id:s.id,r:1,a:'acad'}}));
+  x.families.filter(f=>m(f.name)).slice(0,1).forEach(f=>R.push({icon:'family_restroom',title:famName(f),sub:tt('families'),act:'ed_open',data:{k:'fam',id:f.id,r:1,a:'stu'}}));
   return R.slice(0,5)},
- create(){return[['person_add','newApp','ed_newApp'],['fact_check','takeAtt','ed_take'],['add_card','recordPay','ed_payDlg'],['assignment','newAsg','ed_asgDlg'],['report','logInc','ed_incDlg'],['edit_note','crHz','ed_hzLog'],['campaign','newAnn','ed_annDlg'],['emergency','emAlert','ed_alertDlg']].map(([icon,k,act])=>({icon,label:tt(k),act}))},
- fab(){if(st.portal)return{icon:'sick',label:tt('reportAbsence'),act:'ed_pAbs'};const p=top();let a=p?PGACT[p.k]&&PGACT[p.k](p):HOMEACT[st.area];if(!a)return null;return{icon:a[1],label:tt(a[2]),act:a[0],data:a[3]||{}}},
+ create(){if(!canE())return[];return[['person_add','newApp','ed_newApp'],['person_add','addStu','ed_stuDlg'],['fact_check','takeAtt','ed_take'],['add_card','recordPay','ed_payDlg'],['report','logInc','ed_incDlg'],['edit_note','logLesson','ed_hzLog'],['campaign','newAnn','ed_annDlg']].map(([icon,k,act])=>({icon,label:tt(k),act}))},
+ fab(){if(!canE()||!X())return null;const p=top();let a=p?PGACT[p.k]&&PGACT[p.k](p):SOON.has(st.area)?null:HOMEACT[st.area];if(!a)return null;return{icon:a[1],label:tt(a[2]),act:a[0],data:a[3]||{}}},
  actions:ACT,
- onInput(e){const id=e.target.id;const map={ed_q:['q','#ed_stuList',stuListH],ed_fq:['fq','#ed_famList',()=>list(FAMS.filter(f=>kidsOf(f.id).length&&(nm(f.sur)+' '+f.g.map(g=>nm(g.n)).join(' ')).toLowerCase().includes(ui('fq','').toLowerCase())).slice(0,60).map(f=>row(av(famName(f)),esc(famName(f)),esc(kidsOf(f.id).map(k=>L(k.first)).join(', ')),`<b class="num">${money(Math.max(0,balance(f.id)))}</b>`,'ed_open',{k:'fam',id:f.id})))],
-   ed_bq:['bq','#ed_bList',()=>{const q=ui('bq','').toLowerCase();return list(billFams().filter(f=>!q||nm(f.sur).toLowerCase().includes(q)||f.g.some(g=>nm(g.n).toLowerCase().includes(q))).map(famBillRow))||empty('noRows')}]};
+ onInput(e){const id=e.target.id;const map={ed_q:['q','#ed_stuList',stuListH],ed_fq:['fq','#ed_famList',famListH],ed_bq:['bq','#ed_bList',billListH]};
   if(!map[id])return false;st.ui[map[id][0]]=e.target.value;const l=$(map[id][1]);if(l)l.innerHTML=map[id][2]();return true},
  onChange(e){const id=e.target.id,v=e.target.value;
-  const H={ed_gf:()=>{st.ui.gf=v;const l=$('#ed_stuList');if(l)l.innerHTML=stuListH()},ed_tsel:()=>{st.ui.tsel=v;render()},ed_pfam:()=>{st.pfam=v;render()},
-   ed_fP:()=>{const x=appVals();appForm(x,{},st.ui.form.pub,st.ui.form.inq)},ed_iG:()=>{const x=incVals();x.sid=null;incDlg(x)},ed_mG:()=>meritDlg({g:v}),ed_lbG:()=>libDlg({g:v,b:val('ed_lbB')}),
-   ed_nAud:()=>annDlg(annVals()),ed_hSid:()=>hzDlg(v),ed_hS:()=>{const x=hzVals();x.f=undefined;x.t=undefined;hzDlg(x.sid,x)},ed_pF:()=>payDlg(v,{m:segV('pm')})};
+  const H={ed_gf:()=>{st.ui.gf=v;const l=$('#ed_stuList');if(l)l.innerHTML=stuListH()},ed_tsel:()=>{st.ui.tsel=v;render()},ed_attDay:()=>{if(v){st.ui.attDay=v;render()}},
+   ed_fP:()=>appForm(appVals(),{},st.ui.formPub),ed_iG:()=>{const x=incVals();x.sid=null;incDlg(x)},ed_mG:()=>meritDlg({g:v}),ed_sFam:()=>{const x=stuVals();stuDlg(null,x)},
+   ed_scP:()=>{const x={p:v,n:val('ed_scN'),su:val('ed_scSu'),g:val('ed_scG'),t:val('ed_scT'),r:val('ed_scR'),pe:val('ed_scPe'),c:val('ed_scC')};secDlg(null,x)},
+   ed_nAud:()=>annDlg(annVals()),ed_hSid:()=>hzDlg(v),ed_hS:()=>{const x=hzVals();x.f=undefined;x.t=undefined;hzDlg(x.sid,x)},ed_pF:()=>payDlg(v,{m:segV('pm')}),ed_ivF:()=>invDlg(v)};
   if(!H[id])return false;H[id]();return true}});
 if(location.hash==='#education'&&MH.view!=='education')go('education')}
-/* the bilingual strings live in modules/education-parts/i18n.js to keep this file under ~250 KB */
+/* the bilingual strings live in modules/education-parts/i18n.js to keep this file small */
 if(window.MH_EDU_I18N)boot();else{const sc=document.createElement('script');const me=document.currentScript&&document.currentScript.src||'modules/education.js';sc.src=me.replace(/education\.js(\?.*)?$/,'')+'education-parts/i18n.js';sc.onload=boot;sc.onerror=()=>{console.error('[education] could not load i18n part');boot()};document.head.appendChild(sc)}
-MH.data.education={students:()=>acad().length,grades:()=>GR.map(g=>({g,name:gName(g),n:inGrade(g).length}))};

@@ -7,7 +7,7 @@ for p in parts:
     blocks=re.findall(r'^w\(\{.*?\}\);[ \t]*$',s,re.M|re.S)
     for b in blocks: s=s.replace(b,'',1);i18n.append(b)
     code.append(s)
-out="/* Education module v2 (school management system). Built from scratch-education/src by build-edu.py */\n(function(){\n'use strict';\n"+'\n'.join(code)+"\n})();\n"
+out="/* Education module (school management on Firebase SQL Connect). Built from src/modules/education-src by build-edu.py; edit the sources there. */\n(function(){\n'use strict';\n"+'\n'.join(code)+"\n})();\n"
 def ascii_js(t):
     # escape every non-ASCII character so the files decode correctly even when served without a charset
     o=[]

@@ -3,9 +3,29 @@ module.exports = async function (t) {
   const must = (r, what) => { if (!r.ok) throw new Error(what + ': ' + r.error); return r.data; };
   const denied = (r, what) => { if (r.ok) throw new Error(what + ' was allowed'); };
   let progId, famId, stuId, secId;
+  const click = (sel) => t.page.evaluate((s) => { const e = document.querySelector(s); if (!e) throw new Error('missing ' + s); e.click(); }, sel);
+  const area = async (a, re) => { await click(`[data-act="ed_area"][data-v="${a}"]`); await t.waitText(re); const tx = await t.text(); if (/could not load|Something went wrong/.test(tx)) throw new Error(a + ': ' + tx.slice(0, 200)); };
+  await t.step('UI: a brand-new organization shows the setup checklist and empty states', async () => {
+    await t.go('education');
+    await t.waitText(/Set up your school/);
+    await area('stu', /No students yet/);
+    await area('adm', /No applications yet/);
+    await area('bill', /No invoices yet/);
+    await area('hz', /No Hifz circle yet/);
+    await t.shot('empty');
+  });
+  await t.step('UI: create a program from Academics', async () => {
+    await area('acad', /No programs yet/);
+    await click('[data-act="ed_progDlg"]');
+    await t.page.fill('#ed_pgN', 'UI Sunday School');
+    await t.page.selectOption('#ed_pgK', 'weekend');
+    await t.page.fill('#ed_pgF', '40');
+    await click('[data-act="ed_progSave"]');
+    await t.waitText(/UI Sunday School/);
+  });
   await t.step('a new organization starts empty', async () => {
     const d = must(await t.q('EdBase', {}), 'EdBase');
-    if (d.edStudents.length || d.edPrograms.length) throw new Error('not empty');
+    if (d.edStudents.length || d.edFamilies.length) throw new Error('not empty');
   });
   await t.step('create program, class, family and student', async () => {
     progId = must(await t.m('EdCreateProgram', { name: 'Test Academy', kind: 'academy', schedule: null, monthlyFeeCents: 0 }), 'program').edProgram_insert.id;
@@ -42,6 +62,65 @@ module.exports = async function (t) {
     const d = must(await t.q('EdBase', {}), 'EdBase');
     if (d.edStudents.length < 6) throw new Error('seed missing students');
   });
+  await t.step('UI: every area renders the seeded school without errors', async () => {
+    await t.page.reload(); await t.waitText(/Assalamu alaikum/); await t.go('education');
+    const areas = [['dash', /Needs attention/], ['adm', /Pipeline/], ['stu', /Directory/], ['acad', /Programs/], ['sch', /Timetable|No Academy classes/], ['att', /Daily register/], ['gb', /Gradebook/], ['rc', /Report cards/], ['cls', /Coming soon/],
+      ['beh', /Incidents/], ['hz', /Hifz students/], ['stf', /Directory/], ['bill', /Accounts receivable aging/], ['com', /Announcements/], ['cal', /Add event/], ['svc', /Coming soon/], ['rep', /Enrollment by grade/], ['ca', /Private School Affidavit/]];
+    for (const [a, re] of areas) await area(a, re);
+    await t.shot('areas');
+  });
+  await t.step('UI: take attendance for a grade and see it saved', async () => {
+    await area('att', /Daily register/);
+    await click('[data-act="ed_take"][data-g="3"]');
+    await t.page.waitForSelector('#ed_attList');
+    await click('#ed_attList .ed_attrow:first-child button[data-v="T"]');
+    await click('[data-act="ed_saveAtt"]');
+    await t.waitText(/present/);
+    const d = await t.q('EdAttendance', { from: '2026-01-01', to: '2027-12-31' });
+    if (!d.ok || !d.data.edAttendanceRows.some((r) => r.code === 'T')) throw new Error('attendance not saved from the UI');
+  });
+  await t.step('UI: enter a score in the gradebook', async () => {
+    await area('gb', /Gradebook/);
+    await click('[data-act="ed_ui"][data-k="gbg"][data-v="3"]');
+    await t.waitText(/Math · Grade 3/);
+    await t.page.evaluate(() => { const b = [...document.querySelectorAll('[data-act="ed_open"][data-k="gb"]')].find((x) => /Math · Grade 3/.test(x.textContent)); b.click(); });
+    await t.waitText(/Scoresheet/);
+    await t.page.evaluate(() => { const g = [...document.querySelectorAll('[data-act="ed_ui"][data-k="gbt"], .ed_seg[data-f="gbt"] button')].find((b) => b.dataset.v === 'all'); if (g) g.click(); });
+    await t.page.waitForSelector('.ed_sc');
+    await click('.ed_sc');
+    await t.page.fill('#ed_scS', '9999');
+    await click('[data-act="ed_scSave"]');
+    await t.page.waitForSelector('#dlg .tf.err');
+    await t.page.fill('#ed_scS', '17');
+    await click('[data-act="ed_scSave"]');
+    await t.waitText(/Scoresheet/);
+  });
+  await t.step('UI: the public application form validates and submits', async () => {
+    await area('adm', /Pipeline/);
+    await click('[data-act="ed_newApp"][data-pub="1"]');
+    await click('[data-act="ed_submitApp"]');
+    await t.page.waitForSelector('#dlg .tf.err');
+    await t.page.fill('#ed_fChild', 'Form Child');
+    await t.page.fill('#ed_fGn', 'Form Parent');
+    await t.page.fill('#ed_fPh', '4085550142');
+    await click('#dlg .ed_ck[data-f="consent"]');
+    await click('[data-act="ed_submitApp"]');
+    await t.page.waitForSelector('#dlg .success-ic');
+    await t.page.keyboard.press('Escape');
+    await t.waitText(/Form Child/);
+  });
+  await t.step('UI: open a student, health tab and statement', async () => {
+    await area('stu', /Directory/);
+    await t.page.evaluate(() => { const b = [...document.querySelectorAll('#ed_stuList [data-act="ed_open"]')].find((x) => /Sara Saleh/.test(x.textContent)); b.click(); });
+    await t.waitText(/Sara Saleh/);
+    await click('[data-act="ed_stab"][data-v="health"]');
+    await t.waitText(/Peanuts/);
+    await click('[data-act="ed_stab"][data-v="fam"]');
+    await t.waitText(/Authorized pickup/);
+    await area('bill', /Accounts receivable aging/);
+    await click('[data-act="ed_ui"][data-k="bill"][data-v="acct"]');
+    await t.waitText(/Saleh family/);
+  });
   await t.step('cross-organization ids are denied', async () => {
     denied(await t.m('EdUpdateStudent', { orgId: t.otherOrgId, id: stuId, firstName: 'Hacked', lastName: 'X', status: 'active' }), 'cross-org update');
     denied(await t.m('EdMarkAttendance', { orgId: t.otherOrgId, studentId: stuId, day: '2026-11-25', scope: 'day', code: 'P' }), 'cross-org attendance');
@@ -53,6 +132,11 @@ module.exports = async function (t) {
     must(r, 'viewer read');
     denied(await t.m('EdCreateStudent', { orgId: t.orgId, familyId: famId, firstName: 'No', lastName: 'Way', status: 'active' }), 'viewer write');
     denied(await t.q('EdSensitive', { orgId: t.orgId }), 'viewer sensitive read');
+    await t.go('education');
+    await t.waitText(/Dashboard/);
+    if (await t.page.$('[data-act="ed_stuDlg"]')) throw new Error('viewer sees Add student');
+    await area('stu', /Directory/);
+    if (await t.page.$('[data-act="ed_ui"][data-k="stu"][data-v="health"]')) throw new Error('viewer sees the health tab');
     await t.signInAs(t.admin.email, t.admin.password);
     await t.waitText(/Assalamu alaikum|Welcome/);
   });
