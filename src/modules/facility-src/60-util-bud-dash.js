@@ -1,0 +1,25 @@
+/* ---------- dashboard and reports ---------- */
+function stats(){const open=openWOs(),done90=WOS.filter(w=>w.status==='done'&&w.done&&dd(w.done)>=-90);
+ const age=w=>-dd(w.created);const buckets=[open.filter(w=>age(w)<7).length,open.filter(w=>age(w)>=7&&age(w)<=30).length,open.filter(w=>age(w)>30).length];
+ const avgDays=avg(done90.map(w=>diffD(w.created,w.done||w.created)));const comp=pmCompliance();const spend=sum(WOS.filter(w=>w.done&&w.done.getFullYear()===TODAY.getFullYear()).map(woCost));
+ const byA={};WOS.filter(w=>w.asset&&w.type==='repair'&&dd(w.created)>=-365).forEach(w=>{byA[w.asset]=byA[w.asset]||{n:0,c:0};byA[w.asset].n++;byA[w.asset].c+=woCost(w)});
+ const top=Object.entries(byA).sort((a,b)=>b[1].n-a[1].n||b[1].c-a[1].c).slice(0,5);
+ const byT={};open.forEach(w=>byT[w.type]=(byT[w.type]||0)+1);
+ const months=[...Array(6)].map((_,i)=>addM(new Date(TODAY.getFullYear(),TODAY.getMonth(),1),i-5));const created=months.map(m=>WOS.filter(w=>w.created.getMonth()===m.getMonth()&&w.created.getFullYear()===m.getFullYear()).length),closed=months.map(m=>WOS.filter(w=>w.done&&w.done.getMonth()===m.getMonth()&&w.done.getFullYear()===m.getFullYear()).length);
+ return{open,buckets,avgDays,comp,spend,top,byT,months,created,closed}}
+function vDash(){if(!WOS.length&&!ASSETS.length&&!ROOMS.length&&!REQS.length)return MH.emptyView('home_repair_service',tt('emDashT'),tt('emDashS'),canE()?`<div class="btn-row">${btn('filled','fc_sec',tt('sec_loc'),'map',{v:'loc'})}${btn('tonal','fc_woNew',tt('newWO'),'add')}</div>`:'');const S2=stats(),mxB=Math.max(...S2.buckets,1),mxT=Math.max(...Object.values(S2.byT),1),mxM=Math.max(...S2.created,...S2.closed,1);
+ const att=attention();
+ return`<div class="grid g2 g4">${kpi('assignment',S2.open.length,tt('backlog'),tt('urgentN',{n:S2.open.filter(w=>w.pri==='high').length}),'','fc_go',{sec:'wo'})}${kpi('timelapse',S2.avgDays.toFixed(1),tt('avgDays'),tt('last90'))}${kpi('verified',S2.comp.pct+'%',tt('pmComp'),tt('pmCompS',{a:S2.comp.ok,b:S2.comp.total}),S2.comp.pct<90?'alert':'','fc_go',{sec:'pm'})}${kpi('payments',money(Math.round(S2.spend)),tt('spendYear'),tt('spendYearS'))}</div>
+ <div class="fc_cols fc_mt"><section class="card outlined">${sh(tt('needsAttn'))}${att.length?`<div class="list fc_mini">${att.slice(0,7).map(row).join('')}</div>`:empty(tt('allClear'))}</section>
+ <section class="card outlined">${sh(tt('backlogAge'))}${[tt('age1'),tt('age2'),tt('age3')].map((l,i)=>hbar(l,S2.buckets[i],mxB,String(S2.buckets[i]),i===2&&S2.buckets[2]?'bad':'')).join('')}<div class="divider"></div>${sh(tt('openByType'))}${Object.entries(S2.byT).sort((a,b)=>b[1]-a[1]).map(([k,n])=>hbar(tt('type_'+k),n,mxT,String(n))).join('')}</section></div>
+ <div class="fc_cols fc_mt"><section class="card outlined">${sh(tt('createdClosed'))}<div class="fc_vbars fc_pair">${S2.months.map((m,i)=>`<div class="fc_vb"><div class="fc_vbt2"><i class="a" style="height:${S2.created[i]/mxM*100}%" title="${S2.created[i]}"></i><i class="b" style="height:${S2.closed[i]/mxM*100}%" title="${S2.closed[i]}"></i></div><b class="t-body-s">${esc(fMs(m))}</b><span class="t-body-s muted num">${S2.created[i]}/${S2.closed[i]}</span></div>`).join('')}</div><div class="fc_legend"><span><i class="open"></i>${et('createdL')}</span><span><i class="done"></i>${et('closed')}</span></div></section>
+ <section class="card outlined">${sh(tt('topAssets'),'',tt('last12'))}<div class="list fc_mini">${S2.top.map(([id,o])=>{const a=asset(id);return row({icon:CAT_IC[a.cat],tone:o.n>=4?'hi':'md',sq:1,title:tx(a.name),sub:tt('repairsLine',{n:o.n,c:money(Math.round(o.c))}),act:'fc_asset',data:{id},trail:lifeTag(a)})}).join('')}</div></section></div>
+ `}
+function attention(){const A2=[];
+ openWOs().filter(w=>w.pri==='high').forEach(w=>A2.push({icon:'priority_high',tone:'hi',title:tx(w.title),sub:`${code(w)} · ${roomN(w.room)}`,act:'fc_wo',data:{id:w.id},trail:tag('bad',tt('urgent'))}));
+ COMP.filter(c=>compState(c)==='over').forEach(c=>A2.push({icon:'gavel',tone:'hi',title:tx(c.title),sub:tt('cNext',{d:fDay(compNext(c))}),act:'fc_comp',data:{id:c.id},trail:tag('bad',tt('cs_over'))}));
+ const nr=REQS.filter(r=>r.status==='new').length;if(nr)A2.push({icon:'inbox',tone:'ter',title:tt('attReq',{n:nr}),sub:tt('attReqS'),act:'fc_go',data:{sec:'req'},trail:tag('info',tt('review'))});
+ VEND.filter(v=>coiState(v)==='exp').forEach(v=>A2.push({icon:'shield',tone:'md',title:tt('coiExpT',{n:v.name}),sub:tt('coiExpOn',{d:fDay(v.coi)}),act:'fc_ven',data:{id:v.id},trail:tag('warn',tt('coiExp'))}));
+ const low=PARTS.filter(isLow);if(low.length)A2.push({icon:'inventory_2',tone:'md',title:tt('attLow',{n:low.length}),sub:low.slice(0,3).map(p=>tx(p.name)).join(MH.lang==='ar'?'، ':', '),act:'fc_go',data:{sec:'inv'},trail:tag('warn',tt('lowTag'))});
+ const pb=BK.filter(b=>b.status==='pending'&&dd(b.day)>=0).length;if(pb)A2.push({icon:'meeting_room',tone:'pri',title:tt('attBk',{n:pb}),sub:tt('attBkS'),act:'fc_goTab',data:{sec:'book',tab:'req'},trail:tag('info',tt('review'))});
+  return A2}

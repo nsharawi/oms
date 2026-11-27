@@ -1,24 +1,27 @@
-/* Facility module v2 (facility management system). Built from scratch-facility/src by build-fc.py */
+/* Facility module v2 (facility management system). Built from src/modules/facility-src by build-fc.py */
 (function(){
 'use strict';
 /* ===== Facility v2: facility management system for the Masjid Al-Huda campus =====
    Patterns: FMX/Brightly (requests, event setup, facility scheduling), MaintainX/UpKeep/Limble/Fiix (work orders, PM, meters, parts),
    Snipe-IT (asset tags, keys checkout), Sortly (stock), Skedda/EMS (space booking + setup), Envoy (visitor log). */
-const {register,t,L,P,esc,ms,openDlg,closeDlg,head,snack,kv,fDay,fFull,fTime,fMon,money,NM,dataAttrs}=MH;const $=MH.$;
+const {register,t,L,P,esc,ms,openDlg:mhOpenDlg,closeDlg,head,snack,kv,fDay,fFull,fTime,fMon,money,NM,dataAttrs}=MH;const $=MH.$;
+/* dialogs that set st.dlgRefresh are redrawn when fresh data arrives, but only while they are still the open dialog */
+function openDlg(html){const fn=st.dlgRefresh;st.dlgRefresh=null;mhOpenDlg(html);st.dlgMark=$('#dlg').firstElementChild;st.dlgFn=fn||null}
 const tt=(k,v)=>t('fc_'+k,v),et=(k,v)=>esc(tt(k,v));
-const DAY=864e5,TODAY=new Date(2026,10,26);
-const D=(m,d,y=2026)=>new Date(y,m,d);
+const DAY=864e5;
+const day0=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const TODAY=day0(new Date());
+const D=(m,d,y=TODAY.getFullYear())=>new Date(y,m,d);
 const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 const addM=(d,n)=>new Date(d.getFullYear(),d.getMonth()+n,d.getDate());
-const day0=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
 const dd=d=>Math.round((day0(d)-TODAY)/DAY);
 const diffD=(a,b)=>Math.round((day0(b)-day0(a))/DAY);
 const iso=d=>d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:'';
 const pd=s=>{if(!/^\d{4}-\d\d-\d\d$/.test(s||''))return null;const[y,m,d]=s.split('-').map(Number);const x=new Date(y,m-1,d);return isNaN(x)?null:x};
 const tx=v=>v==null?'':typeof v==='string'?v:L(v);
 const txAll=v=>v==null?'':typeof v==='string'?v:(v.en+' '+v.ar);
-const now=()=>{const n=new Date();return new Date(2026,10,26,n.getHours(),n.getMinutes())};
-const fM=m=>fTime(new Date(2026,0,1,Math.floor(m/60),m%60));
+const now=()=>new Date();
+const fM=m=>fTime(new Date(2000,0,1,Math.floor(m/60),m%60));
 const toM=s=>{const x=/^(\d\d):(\d\d)$/.exec(s||'');return x?+x[1]*60+ +x[2]:null};
 const hm=m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
 const lc=()=>MH.lang==='ar'?'ar-u-nu-latn':'en-US';
@@ -33,32 +36,60 @@ const match=(q,...v)=>!q||v.some(x=>txAll(x).toLowerCase().includes(q));
 const code=w=>'WO-'+String(w.n).padStart(4,'0');
 const sameDay=(a,b)=>iso(a)===iso(b);
 
-/* ---------- data (from facility-parts/data.js) ---------- */
-let DB=null,CAMPUS,BLDG,FLOORS,ROOMS,TEAM,TEAMS,VEND,ASSETS,STOCK,PARTS,POS,WOS,PMS,METERLOG,REQS,BK,SERIES,PRAY,CLEAN,CRIT,INSP,USAGE,READY,COMP,INCID,DRILLS,PLANS,KEYS,ALARM,VIS,LOCKITEMS,LOCKUP,UTIL,UREAD,BUD,PROJ;
-const st=MH.state.facility={sec:'dash',woF:'active',woX:{},q:{},f:{},redraw:null,s:null,as:'u1',timers:{},floor:'b1g',room:'',day:TODAY,shift:'jumuah',bkTab:'day',pmView:'list',pmMonth:D(11,1),astView:'tree',open:{},util:'e',secTab:'keys',safeTab:'comp',invTab:'parts',janTab:'sched',reqTab:'new',vendF:'all',procs:{status:'idle',list:[]},n:74,rn:217,pon:22,bn:200,lock:{},cmErr:false};
+/* ---------- data: loaded from Firebase SQL Connect (FcLoad) and shaped for the views ---------- */
+let BLDG=[],FLOORS=[],ROOMS=[],VEND=[],ASSETS=[],PARTS=[],POS=[],WOS=[],PMS=[],METERLOG=[],REQS=[],BK=[],SERIES=[],COMP=[];
+const TEAMS=['maint','jan','av','ops'];
+const PRAY={dhuhr:13*60+30,asr:15*60+15,maghrib:17*60+6,isha:19*60+30};
+const st=MH.state.facility={sec:'dash',woF:'active',woX:{},q:{},f:{},redraw:null,s:null,as:'',timers:{},floor:'',room:'',day:TODAY,bkTab:'day',pmView:'list',pmMonth:new Date(TODAY.getFullYear(),TODAY.getMonth(),1),astView:'tree',open:{},safeTab:'comp',invTab:'parts',reqTab:'new',vendF:'all',procs:{status:'idle',list:[]},cmErr:false,dlgRefresh:null,afterLoad:null};
+const canE=()=>MH.can('facility','edit'),canM=()=>MH.can('facility','manage');
 
 const room=id=>ROOMS.find(r=>r.id===id);
-const roomN=id=>room(id)?L(room(id).n):'\u2014';
-const floorOf=r=>FLOORS.find(f=>f.id===r.f);
-const bldgOf=r=>BLDG.find(b=>b.id===floorOf(r).b);
-const roomPath=id=>{const r=room(id);if(!r)return'\u2014';return`${L(bldgOf(r).n)} \u203a ${L(floorOf(r).n)} \u203a ${L(r.n)}`};
+const roomN=id=>room(id)?room(id).n:'\u2014';
+const floorOf=r=>FLOORS.find(f=>f.id===r.f)||{id:r.f,b:r.b,n:r.fl};
+const bldgOf=r=>BLDG.find(b=>b.id===r.b)||{id:r.b,n:'\u2014'};
+const roomPath=id=>{const r=room(id);if(!r)return'\u2014';return`${bldgOf(r).n} \u203a ${r.fl} \u203a ${r.n}`};
 const asset=id=>ASSETS.find(a=>a.id===id);
 const vend=id=>VEND.find(v=>v.id===id);
 const part=id=>PARTS.find(p=>p.id===id);
-const who=id=>TEAM.find(u=>u.id===id);
-const whoN=id=>who(id)?L(who(id).n):'\u2014';
-const byN=b=>b==='me'?tt('you'):b==='pub'?tt('community'):b==='sys'?tt('system'):whoN(b);
+const whoN=x=>x||'\u2014';
+const byN=b=>b==='me'?tt('you'):b==='pub'?tt('community'):b==='sys'?tt('system'):(b||tt('system'));
+const people=()=>[...new Set([...WOS.map(w=>w.who),...PMS.map(p=>p.who),...WOS.flatMap(w=>w.labor.map(l=>l.u))].filter(Boolean))].sort();
+const meName=()=>{const u=MH.user;return u?(u.displayName||u.email||''):''};
 const wo=id=>WOS.find(w=>w.id===id);
 const isOpen=w=>w.status!=='done';
 const openWOs=()=>WOS.filter(isOpen);
-const qtyOf=p=>sum(Object.values(p.qty));
+const qtyOf=p=>p.qty;
 const isLow=p=>qtyOf(p)<=p.min;
-const rate=u=>who(u)?who(u).rate:0;
 const laborMins=w=>sum(w.labor.map(l=>l.mins));
-const woCost=w=>sum(w.labor.map(l=>l.mins/60*rate(l.u)))+sum(w.parts.map(x=>x.q*(x.cost??(part(x.p)?part(x.p).cost:0))))+(w.vcost||0);
+const woCost=w=>sum(w.labor.map(l=>l.mins/60*(l.rate||0)))+sum(w.parts.map(x=>x.q*(x.cost??(part(x.p)?part(x.p).cost:0))))+(w.vcost||0);
+const nextWoNumber=()=>Math.max(0,st.lastN||0,...WOS.map(w=>w.n))+1;
+const nextTag=()=>'MH-'+String(Math.max(0,...ASSETS.map(a=>+(String(a.tag).match(/\d+/)||[0])[0]))+1).padStart(4,'0');
+const cents=n=>Math.round((+n||0)*100);
 
+function hydrate(d){const DT=s=>s?pd(String(s).slice(0,10)):null,TS=s=>s?new Date(s):null,id=o=>o?o.id:'';
+ BLDG=d.fcBuildings.map(b=>({id:b.id,n:b.name}));
+ ROOMS=d.fcRooms.map(r=>({id:r.id,n:r.name,b:r.building.id,fl:r.floor,f:r.building.id+'|'+r.floor,type:r.kind,cap:r.capacity,sqft:r.sqft,rate:r.rentalRateCents/100,bookable:r.bookable}));
+ const fm={};ROOMS.forEach(r=>{if(!fm[r.f])fm[r.f]={id:r.f,b:r.b,n:r.fl}});FLOORS=Object.values(fm).sort((a,b)=>(bldgOf({b:a.b}).n+a.n).localeCompare(bldgOf({b:b.b}).n+b.n));
+ VEND=d.fcVendors.map(v=>({id:v.id,name:v.name,trade:v.trade||'',phone:v.phone||'',email:v.email||'',coi:DT(v.coiExpires),start:DT(v.contractStart),end:DT(v.contractEnd),val:v.contractCents/100,renew:v.renew,sla:v.slaHours,rating:0}));
+ ASSETS=d.fcAssets.map(a=>({id:a.id,tag:a.tag,cat:a.category,name:a.name,room:id(a.room),cond:a.condition,ven:id(a.vendor),buy:DT(a.purchasedOn)||TODAY,cost:a.costCents/100,life:a.lifeYears,repl:a.replacementCents/100,warr:DT(a.warrantyEnds),docs:[],meter:a.meterUnit?{unit:a.meterUnit,val:a.meterValue||0}:null,hist:[]}));
+ METERLOG=d.fcMeterReadings.map(m=>({id:m.id,a:id(m.asset),at:DT(m.readOn),v:m.value}));
+ PMS=d.fcPmSchedules.map(p=>({id:p.id,title:p.title,trig:p.trigger,freq:p.frequency||'month',next:DT(p.nextDue)||TODAY,lead:p.leadDays,meterAsset:id(p.meterAsset),every:p.everyUnits||0,lastAt:p.lastAt||0,room:id(p.room),asset:id(p.asset),who:p.assignee||'',ven:id(p.vendor),pri:p.priority,on:p.active,steps:String(p.steps||'').split('\n').map(x=>x.trim()).filter(Boolean),team:'maint'}));
+ const by=(list,f)=>{const m={};list.forEach(x=>{const k=id(x.wo);(m[k]=m[k]||[]).push(f(x))});return m};
+ const S2=by(d.fcWoSteps,s=>({id:s.id,t:s.text,d:s.done,pos:s.position})),LB=by(d.fcWoLabors,l=>({id:l.id,u:l.person,mins:l.minutes,rate:l.rateCents/100,at:TS(l.createdAt)})),PT=by(d.fcWoParts,x=>({id:x.id,p:id(x.part),q:x.qty,cost:x.unitCostCents/100,at:TS(x.createdAt)})),CM=by(d.fcWoComments,c=>({at:TS(c.createdAt),by:c.authorEmail||'',k:c.kind==='status'?'status':c.kind==='merge'?'merge':'comment',s:c.text,c:c.text,txt:c.text}));
+ WOS=d.fcWorkOrders.map(w=>{const created=TS(w.createdAt)||new Date(),src=w.source;return{id:w.id,n:w.number,title:w.title,desc:w.description||'',pri:w.priority,status:w.status,type:w.kind,room:id(w.room),asset:id(w.asset),who:w.assignee||'',team:w.team,ven:id(w.vendor),due:DT(w.dueOn)||TODAY,created:day0(created),done:DT(w.doneOn),src,steps:(S2[w.id]||[]).sort((a,b)=>a.pos-b.pos),labor:LB[w.id]||[],parts:PT[w.id]||[],vcost:w.vendorCostCents/100,photos:{before:w.photoBefore,after:w.photoAfter},sign:w.status==='done'&&w.signedBy?{by:w.signedBy,at:DT(w.doneOn)||created,note:w.signNote||''}:null,recur:w.recur,pm:id(w.pm),bk:id(w.booking),log:[{at:created,by:src==='request'?'pub':src==='staff'?'':'sys',k:'create',src},...(CM[w.id]||[])]}});
+ PARTS=d.fcParts.map(p=>({id:p.id,cat:p.category,name:p.name,u:p.unit,cost:p.unitCostCents/100,min:p.minQty,max:p.maxQty,qty:p.qty,loc:p.location||'',ven:id(p.vendor)}));
+ const PL={};d.fcPoLines.forEach(l=>{const k=id(l.po);(PL[k]=PL[k]||[]).push({id:l.id,p:id(l.part),q:l.qty,cost:l.unitCostCents/100})});
+ POS=d.fcPurchaseOrders.map(p=>({id:p.id,n:p.number,ven:id(p.vendor),status:p.status,at:day0(TS(p.createdAt)||new Date()),eta:DT(p.eta),lines:PL[p.id]||[]}));
+ REQS=d.fcRequests.map(r=>{const a=ASSETS.find(x=>r.assetTag&&x.tag.toLowerCase()===String(r.assetTag).toLowerCase());const rm=a?a.room:(ROOMS.find(x=>x.n.toLowerCase()===String(r.location).toLowerCase())||{}).id||'';
+  return{id:r.id,status:r.status,issue:r.issue,loc:r.location,room:rm,assetTag:r.assetTag||'',asset:a?a.id:'',urgent:r.urgent,note:r.note||'',name:r.reporterName||'',contact:r.contact||'',src:r.source,wo:id(r.wo),reason:r.reason||'',reasonNote:r.reasonNote||'',at:TS(r.createdAt)||new Date()}});
+ BK=d.fcBookings.map(b=>({id:b.id,room:id(b.room),day:DT(b.day),s:b.startMin,e:b.endMin,title:b.title,org:b.organizer,contact:b.contact||'',status:b.status,ppl:b.people,type:b.kind,setup:{chairs:b.chairs,tables:b.tables,av:b.av,partition:b.partition,kitchen:b.kitchen},setupMins:b.setupMins,tearMins:b.teardownMins,deposit:b.deposit,series:b.series||'',notes:b.notes||'',wos:WOS.filter(w=>w.bk===b.id).map(w=>w.id)})).filter(b=>b.status!=='cancelled');
+ const sm={};BK.filter(b=>b.series).forEach(b=>{if(!sm[b.series])sm[b.series]={id:b.series,freq:'week',title:b.title}});SERIES=Object.values(sm);
+ COMP=d.fcComplianceItems.map(c=>({id:c.id,code:c.code||'',cat:c.category,title:c.title,months:c.months,last:DT(c.lastDone),src:c.source||'',url:c.url||'',verified:c.verified,ven:id(c.vendor),asset:id(c.asset),note:c.note||''}));
+ WOS.filter(w=>w.status==='done'&&w.asset).forEach(w=>{const a=asset(w.asset);if(a)a.hist.push({d:w.done||w.due,k:w.type==='pm'?'pm':w.type==='safety'?'insp':'repair',t:w.title,cost:woCost(w)})});ASSETS.forEach(a=>a.hist.sort((x,y)=>y.d-x.d));
+ if(!st.floor||!FLOORS.some(f=>f.id===st.floor))st.floor=FLOORS[0]?FLOORS[0].id:'';
+ if(!st.as){const ps=people(),m=meName();st.as=ps.find(p=>p===m)||ps[0]||m}}
 /* ---------- UI builders ---------- */
-const btn=(cls,act,lbl,ic,data={},x='')=>`<button class="btn ${cls}${ic?' has-icon':''} st" data-act="${act}" ${dataAttrs(data)} ${x}>${ic?ms(ic,ic==='send'||ic==='arrow_forward'?'flip':''):''}${esc(lbl)}</button>`;
+const btn=(cls,act,lbl,ic,data={},x='')=>(typeof WRITE!=='undefined'&&(WRITE.has(act)&&!canE()||MANAGE.has(act)&&!canM()))?'':`<button class="btn ${cls}${ic?' has-icon':''} st" data-act="${act}" ${dataAttrs(data)} ${x}>${ic?ms(ic,ic==='send'||ic==='arrow_forward'?'flip':''):''}${esc(lbl)}</button>`;
 const ibtn=(act,ic,lbl,data={},cls='')=>`<button class="icon-btn st ${cls}" data-act="${act}" ${dataAttrs(data)} aria-label="${esc(lbl)}" title="${esc(lbl)}">${ms(ic,['chevron_left','chevron_right','arrow_forward','arrow_back'].includes(ic)?'flip':'')}</button>`;
 const chip=(act,v,on,lbl,ic,data={})=>`<button class="chip st ${on?'on':''}" data-act="${act}" data-v="${esc(v)}" ${dataAttrs(data)} aria-pressed="${!!on}">${on?ms('check'):ic?ms(ic):''}${esc(lbl)}</button>`;
 const tag=(tone,lbl,ic)=>`<span class="tag ${tone}">${ic?ms(ic):''}${esc(lbl)}</span>`;
@@ -86,7 +117,9 @@ const hasErr=e=>Object.keys(e).some(k=>e[k]&&k!=='warn');
 function dlgForm(title,body,act,lbl,e={},extraFoot=''){openDlg(head(esc(title))+`<div class="dlg-body fc_dlgb">${hasErr(e)?`<div class="fc_errbox" role="alert">${ms('error')}<span>${et('fix')}</span></div>`:''}<form class="form fc_f" novalidate>${body}</form></div><div class="dlg-foot">${extraFoot}<button class="btn text st" data-act="closeDlg">${et('cancel')}</button><button class="btn filled st" data-act="${act}">${esc(lbl)}</button></div>`)}
 const roomOpts=(blank=true,filter)=>[...(blank?[['',tt('choose')]]:[]),...ROOMS.filter(filter||(()=>true)).map(r=>[r.id,L(r.n)])];
 const assetOpts=()=>[['',tt('none')],...ASSETS.map(a=>[a.id,`${tx(a.name)} \u00b7 ${a.tag}`])];
-const whoOpts=(blank=true)=>[...(blank?[['',tt('unassigned')]]:[]),...TEAM.map(u=>[u.id,`${L(u.n)} \u00b7 ${L(u.r)}`])];
+const whoOpts=(blank=true)=>[...(blank?[['',tt('unassigned')]]:[]),...people().map(p=>[p,p])];
+const peopleDL=()=>`<datalist id="fc_people">${people().map(p=>`<option value="${esc(p)}">`).join('')}</datalist>`;
+const whoInp=k=>inp(k,'text','list="fc_people" maxlength="80" autocomplete="off"')+peopleDL();
 const venOpts=()=>[['',tt('none')],...VEND.map(v=>[v.id,v.name])];
 const teamOpts=()=>TEAMS.map(k=>[k,tt('team_'+k)]);
 const priSeg=()=>segF('pri',tt('fPri'),[['low',tt('p_low')],['med',tt('p_med')],['high',tt('p_high')]]);
@@ -103,14 +136,12 @@ const priTag=p=>tag(PRI_T[p],tt('p_'+p));
 const rel=d=>{const n=dd(d);return n===0?tt('today'):n===1?tt('tomorrow'):n===-1?tt('yesterday'):n>1?(n<=14?tt('inDays',{n}):fDay(d)):tt('lateDays',{n:-n})};
 const late=w=>isOpen(w)&&dd(w.due)<0;
 const LG=(at,by,k,x={})=>({at,by,k,...x});
-function newWO(o){st.n++;const w=Object.assign({id:'w'+st.n,n:st.n,desc:'',pri:'med',status:'open',type:'repair',room:'',asset:'',who:'',team:'maint',ven:'',due:TODAY,created:TODAY,done:null,src:'staff',steps:[],labor:[],parts:[],vcost:0,photos:{before:false,after:false},sign:null,recur:'none',log:[]},o);
- w.log=[LG(now(),o.by||'me','create',{src:w.src})];delete w.by;WOS.unshift(w);return w}
 const dueLine=w=>`<div class="t-body-s fc_due ${late(w)?'fc_late':''}">${ms(late(w)?'schedule':'event','sm')}<span>${esc(tt('dueLbl',{d:rel(w.due)}))}</span>${st.timers[w.id]?`<span class="tag warn">${ms('timer')}${et('timerOn')}</span>`:''}</div>`;
 function woRow(w,mini){return`<button class="li st" data-act="fc_wo" data-id="${w.id}"><span class="lead ${isOpen(w)?PRI_L[w.pri]:'pri'}">${ms(TYPE_IC[w.type]||'build')}</span><span class="grow"><div class="t-body-l">${esc(tx(w.title))}</div><div class="t-body-m muted"><span class="num">${code(w)}</span> \u00b7 ${esc(roomN(w.room))}${w.who?' \u00b7 '+esc(whoN(w.who)):w.ven?' \u00b7 '+esc(vend(w.ven).name):''}</div>${isOpen(w)?dueLine(w):`<div class="t-body-s muted">${esc(tt('doneOn',{d:fDay(w.done||w.due)}))}${woCost(w)?' \u00b7 '+m2(woCost(w)):''}</div>`}</span>${mini?'':stTag(w.status)}</button>`}
 function woList(){const q=(st.q.wo||'').toLowerCase(),f=st.woF,x=st.woX;
  return WOS.filter(w=>(f==='all'||(f==='active'?isOpen(w):w.status===f))&&(!x.high||w.pri==='high')&&(!x.late||late(w))&&(!x.un||(!w.who&&!w.ven))&&(!x.ven||w.ven)&&(!x.type||w.type===x.type)&&match(q,w.title,code(w),room(w.room)&&room(w.room).n,asset(w.asset)&&asset(w.asset).name))
   .sort((a,b)=>(a.status==='done')-(b.status==='done')||(a.status==='done'?b.done-a.done:PRI_O[a.pri]-PRI_O[b.pri]||a.due-b.due))}
-function vWO(){const list=woList(),c=k=>WOS.filter(w=>k==='active'?isOpen(w):k==='all'||w.status===k).length,shown=list.slice(0,60);
+function vWO(){if(!WOS.length)return MH.emptyView('assignment',tt('emWoT'),tt('emWoS'),canE()?btn('filled','fc_woNew',tt('newWO'),'add'):'');const list=woList(),c=k=>WOS.filter(w=>k==='active'?isOpen(w):k==='all'||w.status===k).length,shown=list.slice(0,60);
  return`<div class="fc_bar">${searchBox(tt('searchWO'))}</div>
  <div class="chips">${['active','open','prog','hold','done','all'].map(k=>chip('fc_woF',k,st.woF===k,(k==='active'?tt('active'):k==='all'?tt('all'):tt('s_'+k))+' '+c(k))).join('')}</div>
  <div class="chips fc_chips2">${[['high','f_high','priority_high'],['late','f_late','schedule'],['un','f_un','person_off'],['ven','f_ven','storefront']].map(([k,l,ic])=>chip('fc_woX',k,!!st.woX[k],tt(l),ic)).join('')}${['repair','pm','setup','safety','project'].map(k=>chip('fc_woT',k,st.woX.type===k,tt('type_'+k),TYPE_IC[k])).join('')}</div>
@@ -118,11 +149,11 @@ function vWO(){const list=woList(),c=k=>WOS.filter(w=>k==='active'?isOpen(w):k==
 
 function woDlg(id){const w=wo(id);if(!w)return;const a=asset(w.asset),done=w.steps.filter(s=>s.d).length,tm=st.timers[w.id];
  const nxt=w.status==='open'?['prog','construction','start']:w.status==='prog'?['done','task_alt','markDone']:w.status==='hold'?['prog','play_arrow','resume']:['open','replay','reopen'];
- const lab=w.labor.map((l,i)=>`<div class="fc_line"><span class="grow">${esc(whoN(l.u))} \u00b7 <span class="muted">${esc(fDay(l.at))}</span></span><span class="num">${esc(tt('mins',{n:l.mins}))}</span>${rate(l.u)?`<span class="num muted">${m2(l.mins/60*rate(l.u))}</span>`:`<span class="muted t-body-s">${et('volunteer')}</span>`}</div>`).join('');
+ const lab=w.labor.map((l,i)=>`<div class="fc_line"><span class="grow">${esc(whoN(l.u))} \u00b7 <span class="muted">${esc(fDay(l.at))}</span></span><span class="num">${esc(tt('mins',{n:l.mins}))}</span>${l.rate?`<span class="num muted">${m2(l.mins/60*l.rate)}</span>`:`<span class="muted t-body-s">${et('volunteer')}</span>`}</div>`).join('');
  const prt=w.parts.map(x=>{const p=part(x.p);return`<div class="fc_line"><span class="grow">${esc(p?tx(p.name):'\u2014')}</span><span class="num">\u00d7 ${x.q}</span><span class="num muted">${m2(x.q*(x.cost??(p?p.cost:0)))}</span></div>`}).join('');
- const ph=k=>`<button class="fc_ph st ${w.photos[k]?'on':''}" data-act="fc_photo" data-id="${w.id}" data-k="${k}" aria-pressed="${w.photos[k]}">${ms(w.photos[k]?'image':'add_a_photo')}<span>${et(k==='before'?'before':'after')}</span><small>${et(w.photos[k]?'photoOk':'addPhoto')}</small></button>`;
- openDlg(head(code(w))+`<div class="dlg-body fc_dlgb">
-  <div class="seg full fc_seg" role="group" aria-label="${et('fStatus')}">${['open','hold','prog','done'].map(s=>`<button class="st ${w.status===s?'on':''}" data-act="fc_woSt" data-id="${w.id}" data-s="${s}" aria-pressed="${w.status===s}">${w.status===s?ms('check'):''}<span>${et('s_'+s)}</span></button>`).join('')}</div>
+ const ph=k=>`<button ${canE()?'':'disabled'} class="fc_ph st ${w.photos[k]?'on':''}" data-act="fc_photo" data-id="${w.id}" data-k="${k}" aria-pressed="${w.photos[k]}">${ms(w.photos[k]?'image':'add_a_photo')}<span>${et(k==='before'?'before':'after')}</span><small>${et(w.photos[k]?'photoOk':'addPhoto')}</small></button>`;
+ st.dlgRefresh=()=>woDlg(id);openDlg(head(code(w))+`<div class="dlg-body fc_dlgb">
+  <div class="seg full fc_seg ${canE()?'':'fc_ro'}" role="group" aria-label="${et('fStatus')}">${['open','hold','prog','done'].map(s=>`<button class="st ${w.status===s?'on':''}" data-act="fc_woSt" data-id="${w.id}" data-s="${s}" aria-pressed="${w.status===s}">${w.status===s?ms('check'):''}<span>${et('s_'+s)}</span></button>`).join('')}</div>
   <div class="t-title-l fc_wot">${esc(tx(w.title))}</div>
   <div class="btn-row">${priTag(w.pri)}${tag('neutral',tt('type_'+w.type),TYPE_IC[w.type])}${tag('neutral',tt('src_'+w.src))}${late(w)?tag('bad',tt('f_late')):''}${w.recur!=='none'?tag('info',tt('rec_'+w.recur),'repeat'):''}</div>
   ${tx(w.desc)?`<p class="t-body-m">${esc(tx(w.desc))}</p>`:''}
@@ -130,43 +161,47 @@ function woDlg(id){const w=wo(id);if(!w)return;const a=asset(w.asset),done=w.ste
   ${a?kv('inventory',et('asset'),`<button class="fc_link st" data-act="fc_asset" data-id="${a.id}">${esc(tx(a.name))} \u00b7 <span class="num">${a.tag}</span></button>`):''}
   ${kv('event',et('due'),esc(fFull(w.due))+(isOpen(w)?` <span class="muted">(${esc(rel(w.due))})</span>`:''))}
   ${w.bk?kv('meeting_room',et('forBooking'),`<button class="fc_link st" data-act="fc_bkO" data-id="${w.bk}">${esc(tx((BK.find(b=>b.id===w.bk)||{}).title))}</button>`):''}
-  <div class="fc_assign">${['who','team','ven'].map(k=>`<label class="tf"><select id="fc_wo_${k}" data-id="${w.id}">${(k==='who'?whoOpts():k==='team'?teamOpts():venOpts()).map(([v,l])=>`<option value="${esc(v)}"${String(w[k])===String(v)?' selected':''}>${esc(l)}</option>`).join('')}</select><span class="lbl">${et(k==='who'?'who':k==='team'?'team':'vendor')}</span><span class="trail">${ms('arrow_drop_down')}</span></label>`).join('')}</div>
+  ${canE()?`<div class="fc_assign"><label class="tf"><input id="fc_wo_who" data-id="${w.id}" value="${esc(w.who)}" list="fc_people" maxlength="80" autocomplete="off">${peopleDL()}<span class="lbl">${et('who')}</span></label>${['team','ven'].map(k=>`<label class="tf"><select id="fc_wo_${k}" data-id="${w.id}">${(k==='team'?teamOpts():venOpts()).map(([v,l])=>`<option value="${esc(v)}"${String(w[k])===String(v)?' selected':''}>${esc(l)}</option>`).join('')}</select><span class="lbl">${et(k==='team'?'team':'vendor')}</span><span class="trail">${ms('arrow_drop_down')}</span></label>`).join('')}</div>`:kv('person',et('who'),esc(whoN(w.who))+' \u00b7 '+et('team_'+w.team)+(w.ven&&vend(w.ven)?' \u00b7 '+esc(vend(w.ven).name):''))}
   <div class="divider"></div>${sh(tt('checklist'),`<span class="fc_hrow">${w.steps.length?`<span class="t-label-m muted num">${et('ckOf',{a:done,b:w.steps.length})}</span>`:''}${btn('text','fc_procPick',tt('addProc'),'library_add',{id:w.id})}</span>`)}
   ${w.steps.length?`<div class="bar" style="margin-bottom:4px"><i style="width:${done/w.steps.length*100}%"></i></div>`+w.steps.map((s,i)=>`<button class="check-row st ${s.d?'done':''}" data-act="fc_ck" data-id="${w.id}" data-i="${i}" role="checkbox" aria-checked="${s.d}"><span class="cb ${s.d?'on':''}">${s.d?ms('check'):''}</span><span class="lbl">${esc(tx(s.t))}</span></button>`).join(''):`<p class="t-body-m muted">${et('noSteps')}</p>`}
   <div class="divider"></div>${sh(tt('photos'))}<div class="fc_phs">${ph('before')}${ph('after')}</div>
   <div class="divider"></div>${sh(tt('labor'),`<span class="t-label-m muted num">${esc(tt('hrs',{n:(laborMins(w)/60).toFixed(1)}))}</span>`)}
   ${lab||`<p class="t-body-m muted">${et('noLabor')}</p>`}
-  ${isOpen(w)?`<div class="fc_inl">${tm?btn('filled','fc_tStop',tt('stopTimer'),'stop_circle',{id:w.id}):btn('tonal','fc_tStart',tt('startTimer'),'timer',{id:w.id})}<label class="tf fc_sm"><select id="fc_lab_u">${whoOpts(false).map(([v,l])=>`<option value="${v}"${(w.who||st.as)===v?' selected':''}>${esc(l)}</option>`).join('')}</select><span class="lbl">${et('who')}</span><span class="trail">${ms('arrow_drop_down')}</span></label><label class="tf fc_num ${st.labErr?'err':''}"><input id="fc_lab_m" type="number" min="1" max="720" inputmode="numeric" placeholder="30"><span class="lbl">${et('minutes')}</span></label>${btn('text','fc_labAdd',tt('logTime'),'add',{id:w.id})}</div>${st.labErr?`<div class="fc_ferr" role="alert">${et('eMins')}</div>`:''}${tm?`<p class="t-body-s muted">${esc(tt('timerSince',{t:fTime(new Date(tm.start)),n:whoN(tm.u)}))}</p>`:''}`:''}
+  ${isOpen(w)&&canE()?`<div class="fc_inl">${tm?btn('filled','fc_tStop',tt('stopTimer'),'stop_circle',{id:w.id}):btn('tonal','fc_tStart',tt('startTimer'),'timer',{id:w.id})}<label class="tf fc_sm"><input id="fc_lab_u" value="${esc(w.who||st.as)}" list="fc_people" maxlength="80" autocomplete="off"><span class="lbl">${et('who')}</span></label><label class="tf fc_num"><input id="fc_lab_r" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"><span class="lbl">${et('rateL')}</span></label><label class="tf fc_num ${st.labErr?'err':''}"><input id="fc_lab_m" type="number" min="1" max="720" inputmode="numeric" placeholder="30"><span class="lbl">${et('minutes')}</span></label>${btn('text','fc_labAdd',tt('logTime'),'add',{id:w.id})}</div>${st.labErr?`<div class="fc_ferr" role="alert">${et('eMins')}</div>`:''}${tm?`<p class="t-body-s muted">${esc(tt('timerSince',{t:fTime(new Date(tm.start)),n:whoN(tm.u)}))}</p>`:''}`:''}
   <div class="divider"></div>${sh(tt('partsUsed'))}${prt||`<p class="t-body-m muted">${et('noParts')}</p>`}
-  ${isOpen(w)?`<div class="fc_inl"><label class="tf fc_grow"><select id="fc_pt_p">${PARTS.map(p=>`<option value="${p.id}">${esc(tx(p.name))} (${qtyOf(p)})</option>`).join('')}</select><span class="lbl">${et('part')}</span><span class="trail">${ms('arrow_drop_down')}</span></label><label class="tf fc_num ${st.ptErr?'err':''}"><input id="fc_pt_q" type="number" min="1" inputmode="numeric" value="1"><span class="lbl">${et('qty')}</span></label>${btn('text','fc_ptAdd',tt('usePart'),'add',{id:w.id})}</div>${st.ptErr?`<div class="fc_ferr" role="alert">${esc(st.ptErr)}</div>`:''}`:''}
-  ${w.ven?`<div class="fc_inl"><label class="tf fc_num"><input id="fc_vc" type="number" min="0" inputmode="decimal" value="${w.vcost||''}" data-id="${w.id}"><span class="lbl">${et('vendorCost')}</span></label></div>`:''}
+  ${isOpen(w)&&canE()&&PARTS.length?`<div class="fc_inl"><label class="tf fc_grow"><select id="fc_pt_p">${PARTS.map(p=>`<option value="${p.id}">${esc(tx(p.name))} (${qtyOf(p)})</option>`).join('')}</select><span class="lbl">${et('part')}</span><span class="trail">${ms('arrow_drop_down')}</span></label><label class="tf fc_num ${st.ptErr?'err':''}"><input id="fc_pt_q" type="number" min="1" inputmode="numeric" value="1"><span class="lbl">${et('qty')}</span></label>${btn('text','fc_ptAdd',tt('usePart'),'add',{id:w.id})}</div>${st.ptErr?`<div class="fc_ferr" role="alert">${esc(st.ptErr)}</div>`:''}`:''}
+  ${w.ven&&canE()?`<div class="fc_inl"><label class="tf fc_num"><input id="fc_vc" type="number" min="0" inputmode="decimal" value="${w.vcost||''}" data-id="${w.id}"><span class="lbl">${et('vendorCost')}</span></label></div>`:''}
   <div class="total-row fc_mt"><span class="t-title-s">${et('woCost')}</span><b class="num">${m2(woCost(w))}</b></div>
   ${w.sign?`<div class="fc_sign">${ms('verified')}<div><div class="t-title-s">${esc(tt('signed',{n:whoN(w.sign.by),d:fDay(w.sign.at)}))}</div>${w.sign.note?`<div class="t-body-m">${esc(tx(w.sign.note))}</div>`:''}</div></div>`:''}
   <div class="divider"></div><div class="t-title-m">${et('activity')}</div>
   <div class="fc_log">${w.log.slice().reverse().map(g=>`<div class="fc_lg"><span class="lead ${g.k==='comment'?'pri':'lo'} fc_smic">${ms({create:'add_circle',status:'sync_alt',assign:'person',comment:'chat',merge:'merge',time:'timer',part:'build'}[g.k]||'info')}</span><div><div class="t-body-m"><b>${esc(byN(g.by))}</b> \u00b7 <span class="muted">${esc(fDT(g.at))}</span></div><div class="t-body-m${g.k==='comment'?'':' muted'}">${esc(logTxt(g))}</div></div></div>`).join('')}</div>
-  <div class="fc_cmt"><label class="tf ${st.cmErr?'err':''}"><textarea id="fc_cm" rows="2" placeholder=" "></textarea><span class="lbl">${et('comment')}</span>${st.cmErr?`<span class="help">${et('eComment')}</span>`:''}</label>${btn('tonal','fc_cmt',tt('post'),'send',{id:w.id})}</div>
+  ${canE()?`<div class="fc_cmt"><label class="tf ${st.cmErr?'err':''}"><textarea id="fc_cm" rows="2" placeholder=" "></textarea><span class="lbl">${et('comment')}</span>${st.cmErr?`<span class="help">${et('eComment')}</span>`:''}</label>${btn('tonal','fc_cmt',tt('post'),'send',{id:w.id})}</div>`:''}
  </div><div class="dlg-foot">${btn('text','fc_woEdit',tt('edit'),'edit',{id:w.id})}${btn('filled','fc_woSt',tt(nxt[2]),nxt[1],{id:w.id,s:nxt[0]})}</div>`);st.cmErr=false;st.labErr=false;st.ptErr=''}
 function logTxt(g){if(g.k==='create')return tt('log_'+(g.src||'staff'));if(g.k==='status')return tt('log_status',{s:tt('s_'+g.s)});if(g.k==='assign')return g.u?tt('log_assign',{n:whoN(g.u)}):tt('log_unassign');
  if(g.k==='time')return tt('log_time',{n:g.mins});if(g.k==='part')return tt('log_part',{q:g.q,p:tx(part(g.p).name)});if(g.k==='merge')return tt('log_merge',{c:g.c});return tx(g.txt)}
-function setStatus(w,s){if(w.status===s)return;if(s==='done'){signDlg(w.id);return}w.status=s;if(s!=='done'){w.done=null;w.sign=null}w.log.push(LG(now(),'me','status',{s}));rr();woDlg(w.id);snack(tt('statusTo',{s:tt('s_'+s)}))}
+async function setStatus(w,s,el){if(w.status===s)return;if(s==='done'){signDlg(w.id);return}
+ await seq(el,()=>dbm('FcSetWoStatus',{id:w.id,status:s,note:s}),tt('statusTo',{s:tt('s_'+s)}))}
 /* completion sign-off (MaintainX "signature" / FMX "complete" step) */
-function signDlg(id,e={}){const w=wo(id),left=w.steps.filter(x=>!x.d).length;st.redraw=x=>signDlg(id,x);if(!st.f||st.f.wo!==id)st.f={wo:id,by:w.who||st.as,note:'',ok:''};
+function signDlg(id,e={}){const w=wo(id),left=w.steps.filter(x=>!x.d).length;st.dlgRefresh=null;st.redraw=x=>signDlg(id,x);if(!st.f||st.f.wo!==id)st.f={wo:id,by:w.who||st.as||meName(),note:'',ok:''};
  dlgForm(tt('signOff')+' \u00b7 '+code(w),`${left?`<div class="fc_errbox" role="alert">${ms('checklist')}<span>${et('finishFirst',{n:left})}</span></div>`:''}${!w.photos.after?`<div class="fc_warnbox">${ms('add_a_photo')}<span>${et('noAfter')}</span></div>`:''}
-  ${fld(tt('completedBy')+' *',sel('by',whoOpts(false)))}${fld(tt('closeNote'),ta('note',tt('phClose')))}${ckF('ok',tt('safeOk'),e.ok)}
+  ${fld(tt('completedBy')+' *',whoInp('by'),e.by)}${fld(tt('closeNote'),ta('note',tt('phClose')))}${ckF('ok',tt('safeOk'),e.ok)}
   ${w.recur!=='none'?`<p class="t-body-m muted">${ms('repeat','sm')} ${et('recurNext',{d:fDay(nextRecur(w))})}</p>`:''}`,'fc_signSave',tt('complete'),e)}
 const nextRecur=w=>w.recur==='week'?add(w.due,7):addM(w.due,1);
-function completeWO(w,by,note){w.status='done';w.done=TODAY;w.sign={by,at:now(),note};w.log.push(LG(now(),by,'status',{s:'done'}));if(st.timers[w.id])stopTimer(w);
- const a=asset(w.asset);if(a){a.hist.unshift({d:TODAY,k:w.type==='pm'?'pm':w.type==='safety'?'insp':'repair',t:w.title,cost:woCost(w)});if(['repair','out'].includes(a.cond)&&w.type==='repair')a.cond='good'}
- if(w.recur!=='none'){const n=newWO({title:w.title,desc:w.desc,pri:w.pri,type:w.type,room:w.room,asset:w.asset,who:w.who,team:w.team,ven:w.ven,due:nextRecur(w),src:'recur',by:'sys',recur:w.recur,steps:w.steps.map(s=>({t:s.t,d:false}))});return n}
- if(w.pm){const p=PMS.find(x=>x.id===w.pm);if(p&&p.trig==='meter'){const a2=asset(p.meterAsset);if(a2&&a2.meter)p.lastAt=a2.meter.val}pmTick()}return null}
-function startTimer(w,u){st.timers[w.id]={u:u||w.who||st.as,start:Date.now()};if(w.status==='open'){w.status='prog';w.log.push(LG(now(),u||'me','status',{s:'prog'}))}}
-function stopTimer(w){const tm=st.timers[w.id];if(!tm)return 0;const mins=Math.max(1,Math.round((Date.now()-tm.start)/60000));w.labor.push({u:tm.u,mins,at:now()});w.log.push(LG(now(),tm.u,'time',{mins}));delete st.timers[w.id];return mins}
+/* create a work order and its checklist steps; returns the new id */
+async function createWO(o){const number=nextWoNumber();st.lastN=number;const r=await dbm('FcCreateWorkOrder',{number,title:o.title,description:o.desc||null,priority:o.pri||'med',kind:o.type||'repair',roomId:o.room||null,assetId:o.asset||null,assignee:o.who||null,team:o.team||'maint',vendorId:o.ven||null,dueOn:iso(o.due||TODAY),recur:o.recur||'none',source:o.src||'staff',pmId:o.pm||null,bookingId:o.bk||null,photoBefore:!!o.photoBefore});
+ const id=r.fcWorkOrder_insert.id;
+ const steps=(o.steps||[]).map(x=>typeof x==='string'?x:tx(x.t||x)).filter(Boolean);for(let i=0;i<steps.length;i++)await dbm('FcAddWoStep',{woId:id,position:i+1,text:steps[i]});return id}
+async function completeWO(w,by,note){await dbm('FcCompleteWorkOrder',{id:w.id,signedBy:by,signNote:note||null,doneOn:iso(TODAY)});if(st.timers[w.id])await stopTimer(w);
+ let next=null;if(w.recur!=='none')next=await createWO({title:w.title,desc:w.desc,pri:w.pri,type:w.type,room:w.room,asset:w.asset,who:w.who,team:w.team,ven:w.ven,due:nextRecur(w),src:'recur',recur:w.recur,steps:w.steps.map(x=>x.t)});
+ if(w.pm){const p=PMS.find(x=>x.id===w.pm);if(p&&p.trig==='meter'){const a2=asset(p.meterAsset);if(a2&&a2.meter)await dbm('FcAdvancePm',{id:p.id,nextDue:iso(p.next),lastAt:a2.meter.val})}}return next||false}
+function startTimer(w,u){st.timers[w.id]={u:u||w.who||st.as||meName(),start:Date.now()};if(w.status==='open')return dbm('FcSetWoStatus',{id:w.id,status:'prog',note:'prog'})}
+async function stopTimer(w){const tm=st.timers[w.id];if(!tm)return 0;const mins=Math.max(1,Math.round((Date.now()-tm.start)/60000));delete st.timers[w.id];await dbm('FcAddWoLabor',{woId:w.id,person:tm.u,minutes:mins,rateCents:0});return mins}
 function woForm(e={}){st.redraw=woForm;const f=st.f;
  dlgForm(f.id?tt('editWO'):tt('newWO'),
   fld(tt('fTitle')+' *',inp('title','text','maxlength="90" data-autofocus'),e.title,tt('hTitle'))+fld(tt('fDesc'),ta('desc'))+
   r2(fld(tt('fType'),sel('type',['repair','pm','setup','safety','project'].map(k=>[k,tt('type_'+k)]))),fld(tt('fRecur'),sel('recur',['none','week','month'].map(k=>[k,tt('rec_'+k)]))))+priSeg()+
   r2(fld(tt('fLoc')+' *',sel('room',roomOpts()),e.room),fld(tt('fAsset'),sel('asset',assetOpts())))+
-  r2(fld(tt('fWho'),sel('who',whoOpts())),fld(tt('team'),sel('team',teamOpts())))+
+  r2(fld(tt('fWho'),whoInp('who')),fld(tt('team'),sel('team',teamOpts())))+
   r2(fld(tt('vendor'),sel('ven',venOpts())),fld(tt('fDue')+' *',inp('due','date'),e.due))+
   fld(tt('fSteps'),ta('steps',tt('phSteps')),null,tt('hSteps')),'fc_woSave',f.id?tt('save'):tt('create'),e)}
 function openWOForm(o={}){st.f={title:'',desc:'',type:'repair',recur:'none',pri:'med',room:'',asset:'',who:'',team:'maint',ven:'',due:iso(add(TODAY,3)),steps:'',...o};woForm()}
@@ -182,14 +217,15 @@ function vProcs(){if(st.procs.status==='idle')loadProcs(()=>{if(st.sec==='pm'&&s
  return`<p class="t-body-m muted">${et('procIntro')}</p>${procState()}${ok?`<div class="fc_cgrid">${st.procs.list.map(p=>`<div class="card outlined"><div class="t-title-m">${esc(L(p.title))}</div><div class="t-body-s muted">${esc(tt('procMeta',{n:p.steps.length,m:p.mins}))} \u00b7 ${esc(tt('pcat_'+p.cat))}</div><ol class="fc_ol">${p.steps.map(s=>`<li>${esc(L(s))}</li>`).join('')}</ol></div>`).join('')}</div>`:''}`}
 
 /* ---------- requests portal and triage (UpKeep requests, FMX request forms) ---------- */
-const reqTitle=r=>{const a=asset(r.asset);return(a?tx(a.name):roomN(r.room))+': '+tt('i_'+r.issue)};
+const reqTitle=r=>{const a=asset(r.asset);return(a?tx(a.name):r.loc)+': '+tt('i_'+r.issue)};
+const reqCode=r=>'R-'+String(r.id).replace(/-/g,'').slice(0,5).toUpperCase();
 function vReq(){const n=REQS.filter(r=>r.status==='new'),done=REQS.filter(r=>r.status==='approved'),cl=REQS.filter(r=>['declined','merged'].includes(r.status));
  const list={new:n,approved:done,closed:cl}[st.reqTab];
- return`<div class="fc_portal card"><div class="fc_qrs">${MH.qr('https://alhuda.example/report',96)}</div><div class="grow"><div class="t-title-m">${et('portalT')}</div><div class="t-body-m muted">${et('portalS')}</div><div class="btn-row fc_mt8">${btn('filled','fc_scan',tt('openForm'),'edit_note',{id:''})}${btn('outlined','fc_scanPick',tt('simScan'),'qr_code_scanner')}</div></div></div>
+ return`<div class="fc_portal card"><div class="grow"><div class="t-title-m">${et('portalT')}</div><div class="t-body-m muted">${et('portalS2')}</div><div class="btn-row fc_mt8">${btn('filled','fc_scan',tt('openForm'),'edit_note',{id:''})}${ASSETS.length?btn('outlined','fc_scanPick',tt('forAsset'),'qr_code_scanner'):''}</div></div></div>
  ${subtabs('fc_reqTab',st.reqTab,[['new',tt('rq_new'),n.length],['approved',tt('rq_approved')],['closed',tt('rq_closed')]])}
- <div class="list">${list.map(r=>{const a=asset(r.asset),dup=r.status==='new'&&WOS.find(w=>isOpen(w)&&((r.asset&&w.asset===r.asset)||(!r.asset&&w.room===r.room)));
+ ${!list.length?MH.emptyView('inbox',tt('emReqT'),tt(st.reqTab==='new'?'emReqS':'emReqS2')):''}<div class="list">${list.map(r=>{const a=asset(r.asset),dup=r.status==='new'&&WOS.find(w=>isOpen(w)&&((r.asset&&w.asset===r.asset)||(!r.asset&&r.room&&w.room===r.room)));
   return`<div class="li fc_req"><span class="lead ${r.urgent?'hi':'ter'}">${ms((ISSUES.find(i=>i[0]===r.issue)||[0,'help'])[1])}</span><div class="grow"><div class="t-body-l">${esc(reqTitle(r))} ${r.urgent?tag('bad',tt('urgent')):''}</div>
-  <div class="t-body-m muted">R-${String(r.id.slice(2)).padStart(4,'0')} \u00b7 ${esc(fDT(r.at))} \u00b7 ${et(r.src==='qr'?'viaQR':'viaForm')}${r.name?' \u00b7 '+esc(r.name):''}${r.photo?' \u00b7 '+et('photoOk'):''}</div>
+  <div class="t-body-m muted">${reqCode(r)} \u00b7 ${esc(fDT(r.at))} \u00b7 ${et(r.src==='qr'?'viaQR':'viaForm')}${r.name?' \u00b7 '+esc(r.name):''}${r.photo?' \u00b7 '+et('photoOk'):''}</div>
   ${tx(r.note)?`<div class="t-body-m">\u201c${esc(tx(r.note))}\u201d</div>`:''}
   ${dup?`<div class="t-body-s fc_dupl">${ms('call_merge','sm')}<span>${esc(tt('maybeDup',{c:code(dup),t:tx(dup.title)}))}</span></div>`:''}
   ${r.status==='approved'&&r.wo&&wo(r.wo)?`<button class="fc_link st" data-act="fc_wo" data-id="${r.wo}">${code(wo(r.wo))} \u00b7 ${esc(tt('s_'+wo(r.wo).status))}</button>`:''}
@@ -201,22 +237,21 @@ function mergeDlg(id,err){const r=REQS.find(x=>x.id===id);const cands=openWOs().
   <div class="dlg-foot">${btn('text','closeDlg',tt('cancel'))}${btn('filled','fc_rqMergeGo',tt('merge'),'call_merge',{id})}</div>`)}
 function declineDlg(id,e={}){st.redraw=x=>declineDlg(id,x);if(st.f.rq!==id)st.f={rq:id,reason:'dup',note:''};
  dlgForm(tt('declineT'),`<p class="t-body-m muted">${esc(reqTitle(REQS.find(x=>x.id===id)))}</p>${segF('reason',tt('reason'),['dup','resolved','notfac','other'].map(k=>[k,tt('dr_'+k)]))}${fld(tt('noteToReq')+(st.f.reason==='other'?' *':''),ta('note'),e.note,tt('hDecline'))}`,'fc_rqNoGo',tt('decline'),e)}
-function approveReq(r){const a=asset(r.asset);const t2={en:(a?a.name.en:room(r.room).n.en)+': '+FC_I18N.en['fc_i_'+r.issue].toLowerCase(),ar:(a?a.name.ar:room(r.room).n.ar)+': '+FC_I18N.ar['fc_i_'+r.issue]};
- const team=r.issue==='dirty'?'jan':a&&a.cat==='av'?'av':'maint';
- const w=newWO({title:t2,desc:r.note||'',pri:r.urgent||r.issue==='unsafe'?'high':'med',room:r.room,asset:r.asset,team,who:team==='jan'?'u2':'',due:r.urgent?TODAY:add(TODAY,2),src:'request',req:r.id,by:'pub',photos:{before:!!r.photo,after:false}});
- r.status='approved';r.wo=w.id;return w}
+async function approveReq(r){const a=asset(r.asset);const team=r.issue==='dirty'?'jan':a&&a.cat==='av'?'av':'maint';
+ const id=await createWO({title:reqTitle(r),desc:[r.note,r.name&&(tt('reportedBy')+': '+r.name+(r.contact?' \u00b7 '+r.contact:''))].filter(Boolean).join('\n'),pri:r.urgent||r.issue==='unsafe'?'high':'med',room:r.room,asset:r.asset,team,due:r.urgent?TODAY:add(TODAY,2),src:'request',photoBefore:false});
+ await dbm('FcApproveRequest',{id:r.id,woId:id});return id}
 
 /* ---------- public scan-to-report / request form ---------- */
 function scanStart(aid){const a=asset(aid);st.s={asset:aid||'',room:a?a.room:'',item:'',issue:'',urgent:false,note:'',name:'',contact:'',photo:false,done:null,err:{}};drawScan()}
-function grabS(){const g=i=>$(i)?$(i).value:null;['note','name','contact','item'].forEach(k=>{const v=g('#fc_s_'+k);if(v!==null)st.s[k]=v})}
+function grabS(){const g=i=>$(i)?$(i).value:null;['note','name','contact','item','loc'].forEach(k=>{const v=g('#fc_s_'+k);if(v!==null)st.s[k]=v})}
 function drawScan(){const s=st.s,a=asset(s.asset);
- if(s.done){const r=s.done;openDlg(head(et('scanTitle'))+`<div class="dlg-body fc_dlgb fc_pub"><div class="success-ic">${ms('task_alt')}</div><div class="t-headline" style="text-align:center">${et('thanks')}</div><p class="t-body-l" style="text-align:center">${esc(tt('sentS',{c:'R-'+String(r.id.slice(2)).padStart(4,'0')}))}</p>${r.urgent?`<div class="fc_okbox">${ms('notifications_active')}<span>${et('sentU')}</span></div>`:''}<p class="t-body-m muted" style="text-align:center">${et('sentNext')}</p></div><div class="dlg-foot">${btn('text','closeDlg',tt('close'))}${btn('tonal','fc_scan',tt('another'),'',{id:''})}</div>`);return}
+ if(s.done){const r=s.done;openDlg(head(et('scanTitle'))+`<div class="dlg-body fc_dlgb fc_pub"><div class="success-ic">${ms('task_alt')}</div><div class="t-headline" style="text-align:center">${et('thanks')}</div><p class="t-body-l" style="text-align:center">${esc(tt('sentS',{c:reqCode(r)}))}</p>${r.urgent?`<div class="fc_okbox">${ms('notifications_active')}<span>${et('sentU')}</span></div>`:''}<p class="t-body-m muted" style="text-align:center">${et('sentNext')}</p></div><div class="dlg-foot">${btn('text','closeDlg',tt('close'))}${btn('tonal','fc_scan',tt('another'),'',{id:''})}</div>`);return}
  const dup=a&&WOS.find(w=>w.asset===a.id&&isOpen(w));const items=ASSETS.filter(x=>x.room===s.room);
  openDlg(head(et('scanTitle'))+`<div class="dlg-body fc_dlgb fc_pub">
   <div class="phone-note">${ms('smartphone','muted')}<div class="t-body-m muted">${et('scanDemo')}</div></div>
-  <div class="fc_brand">${ms('mosque','fill')}<div><div class="t-title-m">${esc(t('masjid'))}</div><div class="t-body-s muted">${et('scanSub')}</div></div></div>
+  <div class="fc_brand">${ms('mosque','fill')}<div><div class="t-title-m">${esc(MH.org?MH.org.name:'')}</div><div class="t-body-s muted">${et('scanSub')}</div></div></div>
   ${a?`<div class="scanned"><span class="lead sq">${ms('qr_code_2')}</span><div><div class="t-label-m">${et('youScanned')}</div><div class="t-title-m">${esc(tx(a.name))}</div><div class="t-body-m">${esc(roomN(a.room))} \u00b7 <span class="num">${a.tag}</span></div></div></div>`
-  :`<div class="t-title-m fc_q">${et('whereQ')}</div>${BLDG.map(b=>`<div class="t-label-m muted fc_bl">${esc(L(b.n))}</div><div class="chips fc_wrap">${ROOMS.filter(r=>bldgOf(r).id===b.id&&!['mech','store','ust','roof'].includes(r.id)).map(r=>chip('fc_sLoc',r.id,s.room===r.id,L(r.n))).join('')}</div>`).join('')}${s.err.room?`<div class="fc_ferr" role="alert">${et('eWhere')}</div>`:''}
+  :`<div class="t-title-m fc_q">${et('whereQ')}</div>${BLDG.map(b=>`<div class="t-label-m muted fc_bl">${esc(L(b.n))}</div><div class="chips fc_wrap">${ROOMS.filter(r=>r.b===b.id&&!['mech','store','roof'].includes(r.type)).map(r=>chip('fc_sLoc',r.id,s.room===r.id,L(r.n))).join('')}</div>`).join('')}<label class="tf fc_mt ${s.err.room?'err':''}"><input id="fc_s_loc" value="${esc(s.loc||'')}" maxlength="120"><span class="lbl">${et('locText')}</span>${s.err.room?`<span class="help">${et('eWhere')}</span>`:''}</label>
    ${items.length?`<label class="tf fc_mt"><select id="fc_s_item"><option value="">${et('notSure')}</option>${items.map(x=>`<option value="${x.id}"${s.item===x.id?' selected':''}>${esc(tx(x.name))}</option>`).join('')}</select><span class="lbl">${et('itemQ')}</span><span class="trail">${ms('arrow_drop_down')}</span></label>`:''}`}
   ${dup?`<div class="fc_warnbox">${ms('info')}<div><div class="t-title-s">${et('dupT')}</div><div class="t-body-m">${esc(tt('dupS',{t:tx(dup.title),s:tt('s_'+dup.status)}))}</div></div></div>`:''}
   <div class="t-title-m fc_q">${et('whatQ')}</div>
@@ -224,7 +259,6 @@ function drawScan(){const s=st.s,a=asset(s.asset);
   ${s.err.issue?`<div class="fc_ferr" role="alert">${et('ePick')}</div>`:''}
   <div class="switch-row fc_mt"><div><div class="t-body-l">${et('urgentQ')}</div><div class="t-body-s muted">${et('urgentH')}</div></div><button type="button" class="switch ${s.urgent?'on':''}" data-act="fc_sUrg" role="switch" aria-checked="${s.urgent}" aria-label="${et('urgentQ')}"></button></div>
   <label class="tf fc_mt"><textarea id="fc_s_note" rows="2" placeholder=" ">${esc(s.note)}</textarea><span class="lbl">${et('noteL')}</span></label>
-  <label class="photo-btn st fc_mt">${ms(s.photo?'check_circle':'add_a_photo')}<span>${s.photo?et('photoOk'):et('photo')}</span><input type="file" accept="image/*" id="fc_s_photo"></label>
   ${r2(`<label class="tf fc_mt"><input id="fc_s_name" value="${esc(s.name)}" autocomplete="name"><span class="lbl">${et('nameL')}</span></label>`,`<label class="tf fc_mt ${s.err.contact?'err':''}"><input id="fc_s_contact" value="${esc(s.contact)}" autocomplete="email" dir="ltr"><span class="lbl">${et('contactL')}</span><span class="help">${s.err.contact?et('eContact'):et('contactH')}</span></label>`)}
  </div><div class="dlg-foot"><button class="btn filled lg has-icon st" data-act="fc_sSend">${ms('send','flip')}${et('send')}</button></div>`)}
 
@@ -236,7 +270,7 @@ function vMy(){const me=st.as,mine=openWOs().filter(w=>w.who===me);const running
   ${tm?`<div class="t-body-s fc_tmr">${ms('timer','sm')} ${esc(tt('timerSince',{t:fTime(new Date(tm.start)),n:whoN(tm.u)}))}</div>`:''}
   <div class="btn-row fc_jobb">${tm?btn('filled','fc_tStop',tt('stopTimer'),'stop_circle',{id:w.id}):btn('tonal','fc_tStart',tt('startTimer'),'play_arrow',{id:w.id})}${btn('outlined','fc_done',tt('markDone'),'task_alt',{id:w.id})}</div></div>`};
  const grp=(title,a)=>a.length?`<section class="section">${sh(title+' \u00b7 '+a.length)}<div class="fc_jobs">${a.map(card).join('')}</div></section>`:'';
- return`<div class="fc_bar"><label class="tf fc_as"><select id="fc_as">${whoOpts(false).map(([v,l])=>`<option value="${v}"${v===me?' selected':''}>${esc(l)}</option>`).join('')}</select><span class="lbl">${et('viewAs')}</span><span class="trail">${ms('arrow_drop_down')}</span></label></div>
+ return`<div class="fc_bar"><label class="tf fc_as"><select id="fc_as">${[...new Set([meName(),...people()].filter(Boolean))].map(x=>[x,x]).map(([v,l])=>`<option value="${v}"${v===me?' selected':''}>${esc(l)}</option>`).join('')}</select><span class="lbl">${et('viewAs')}</span><span class="trail">${ms('arrow_drop_down')}</span></label></div>
  <div class="grid g2 fc_kpis3">${kpi('assignment_ind',mine.length,tt('myOpen'))}${kpi('task_alt',doneToday,tt('doneToday'))}${kpi('timer',tt('mins',{n:mins}),tt('loggedToday'))}</div>
  ${grp(tt('running'),running)}${grp(tt('dueToday'),today)}${grp(tt('thisWeek'),week)}${grp(tt('later'),later)}${mine.length?'':`<div class="fc_mt">${empty(tt('myEmpty'))}</div>`}`}
 
@@ -248,15 +282,16 @@ const meterRate=aid=>{const L2=METERLOG.filter(x=>x.a===aid).sort((a,b)=>a.at-b.
 const meterNext=p=>p.lastAt+p.every;
 const meterProj=p=>{const m=meterOf(p),r=meterRate(p.meterAsset);if(!m||!r)return null;return add(TODAY,Math.max(0,Math.ceil((meterNext(p)-m.val)/r)))};
 const pmDue=p=>{const o=pmOpen(p);if(o)return o.due;return p.trig==='meter'?meterProj(p)||add(TODAY,90):p.next};
-function pmGen(p,due){const w=newWO({title:p.title,pri:p.pri,type:'pm',room:p.room,asset:p.asset,who:p.who,team:p.team,ven:p.ven,due:due||p.next,src:'pm',pm:p.id,by:'sys',steps:(p.steps||[]).map(s=>({t:s,d:false}))});
- if(p.proc&&st.procs.status==='ok'){const pr=st.procs.list.find(x=>x.id===p.proc);if(pr&&!w.steps.length)w.steps=pr.steps.map(s=>({t:s,d:false}))}
- if(p.trig==='time')p.next=nextOf(p,p.next);else p.lastAt=meterNext(p);return w}
-function pmTick(){const made=[];PMS.forEach(p=>{if(!p.on||pmOpen(p))return;if(p.trig==='time'&&dd(p.next)-p.lead<=0)made.push(pmGen(p));
- if(p.trig==='meter'){const m=meterOf(p);if(m&&m.val>=meterNext(p))made.push(pmGen(p,add(TODAY,3)))}});return made}
+/* generate the work order for a schedule's next occurrence, then advance the schedule (both saved) */
+async function pmGen(p,due){const id=await createWO({title:p.title,pri:p.pri,type:'pm',room:p.room,asset:p.asset,who:p.who,team:p.team,ven:p.ven,due:due||p.next,src:'pm',pm:p.id,steps:p.steps});
+ if(p.trig==='time')await dbm('FcAdvancePm',{id:p.id,nextDue:iso(nextOf(p,p.next)),lastAt:p.lastAt||null});else await dbm('FcAdvancePm',{id:p.id,nextDue:null,lastAt:meterNext(p)});return id}
+/* schedules whose work order should exist now (calendar lead time reached, or meter passed the service point) */
+const pmDueNow=()=>PMS.filter(p=>p.on&&!pmOpen(p)&&(p.trig==='time'?dd(p.next)-p.lead<=0:(meterOf(p)&&meterOf(p).val>=meterNext(p))));
 /* PM compliance: PM work orders due in the last 90 days that were finished by the due date + 3 days grace */
 function pmCompliance(days=90){const from=add(TODAY,-days);const L2=WOS.filter(w=>w.type==='pm'&&w.pm&&w.due>=from&&w.due<TODAY);const ok=L2.filter(w=>w.status==='done'&&w.done&&diffD(w.due,w.done)<=3).length;return{ok,total:L2.length,pct:pct(ok,L2.length)}}
-function vPM(){const c=pmCompliance();
- return`<div class="grid g2 g4">${kpi('verified',c.pct+'%',tt('pmComp'),tt('pmCompS',{a:c.ok,b:c.total}),c.pct<90?'alert':'')}${kpi('event_repeat',PMS.filter(p=>p.on).length,tt('pmActive'))}${kpi('speed',PMS.filter(p=>p.trig==='meter').length,tt('pmMeter'))}${kpi('pending_actions',WOS.filter(w=>w.type==='pm'&&isOpen(w)).length,tt('pmOpenWO'))}</div>
+function vPM(){const c=pmCompliance(),due=pmDueNow();
+ if(!PMS.length&&st.pmView!=='procs')return MH.emptyView('event_repeat',tt('emPmT'),tt('emPmS'),canE()?btn('filled','fc_pmNew',tt('newPM'),'add'):'')+`<div class="fc_mt">${subtabs('fc_pmView',st.pmView,[['list',tt('pmList')],['procs',tt('procLib')]])}</div>`;
+ return`${due.length&&canE()?`<div class="fc_alert">${ms('event_repeat')}<div class="grow"><div class="t-title-m">${et('pmDueN',{n:due.length})}</div><div class="t-body-m">${esc(due.map(p=>tx(p.title)).join(' \u00b7 '))}</div></div>${btn('filled','fc_pmGenAll',tt('genDue'),'add_task')}</div>`:''}<div class="grid g2 g4">${kpi('verified',c.pct+'%',tt('pmComp'),tt('pmCompS',{a:c.ok,b:c.total}),c.pct<90?'alert':'')}${kpi('event_repeat',PMS.filter(p=>p.on).length,tt('pmActive'))}${kpi('speed',PMS.filter(p=>p.trig==='meter').length,tt('pmMeter'))}${kpi('pending_actions',WOS.filter(w=>w.type==='pm'&&isOpen(w)).length,tt('pmOpenWO'))}</div>
  ${subtabs('fc_pmView',st.pmView,[['list',tt('pmList')],['cal',tt('pmCal')],['meters',tt('meters')],['procs',tt('procLib')]])}
  ${st.pmView==='cal'?vPMCal():st.pmView==='meters'?vMeters():st.pmView==='procs'?vProcs():vPMList()}`}
 function vPMList(){const list=PMS.slice().sort((a,b)=>(b.on-a.on)||pmDue(a)-pmDue(b));
@@ -279,7 +314,7 @@ function vPMCal(){const m0=st.pmMonth,first=new Date(m0.getFullYear(),m0.getMont
  <div class="fc_legend"><span><i class="open"></i>${et('lgOpen')}</span><span><i class="done"></i>${et('s_done')}</span><span><i class="late"></i>${et('f_late')}</span><span><i class="proj"></i>${et('lgProj')}</span><span><i></i>${et('lgSched')}</span></div>`}
 function pmDayDlg(s){const dt=pd(s),E=pmEvents(dt)[dt.getDate()]||[];
  openDlg(head(esc(fFull(dt)))+`<div class="dlg-body fc_dlgb"><div class="list">${E.map(e=>row({icon:e.w?TYPE_IC.pm:'event_repeat',tone:{done:'pri',late:'hi',open:'lo',proj:'ter','':'ter'}[evCls(e)],title:tx(e.p.title),sub:e.w?`${code(e.w)} \u00b7 ${tt('s_'+e.w.status)}`:e.proj?tt('lgProj'):tt('lgSched'),act:e.w?'fc_wo':'fc_pm',data:{id:e.w?e.w.id:e.p.id}})).join('')}</div></div>`)}
-function vMeters(){const ms2=ASSETS.filter(a=>a.meter);
+function vMeters(){const ms2=ASSETS.filter(a=>a.meter);if(!ms2.length)return MH.emptyView('speed',tt('emMeterT'),tt('emMeterS'));
  return`<p class="t-body-m muted">${et('metersIntro')}</p><div class="list">${ms2.map(a=>{const L2=METERLOG.filter(x=>x.a===a.id).sort((x,y)=>y.at-x.at),r=meterRate(a.id),pms=PMS.filter(p=>p.meterAsset===a.id);
   return`<div class="li"><span class="lead sq ter">${ms('speed')}</span><span class="grow"><div class="t-body-l">${esc(tx(a.name))}</div><div class="t-body-m muted num">${esc(tt('meterRead',{v:nf(a.meter.val),u:tt('u_'+a.meter.unit),d:L2[0]?fDay(L2[0].at):'\u2014'}))}${r?' \u00b7 '+esc(tt('perDay',{n:r.toFixed(1),u:tt('u_'+a.meter.unit)})):''}</div>${pms.map(p=>`<div class="t-body-s muted">${ms('event_repeat','sm')} ${esc(tx(p.title))}: ${esc(tt('atReading',{n:nf(meterNext(p)),u:tt('u_'+a.meter.unit)}))}</div>`).join('')}</span>${btn('tonal','fc_mRead',tt('addReading'),'add',{id:a.id})}</div>`}).join('')}</div>`}
 function readingForm(e={}){st.redraw=readingForm;const a=asset(st.f.a);
@@ -299,28 +334,30 @@ function pmForm(e={}){st.redraw=pmForm;const f=st.f,meterAssets=ASSETS.filter(a=
   (f.trig==='meter'?r2(fld(tt('meterAsset')+' *',sel('meterAsset',[['',tt('choose')],...meterAssets.map(a=>[a.id,tx(a.name)])]),e.meterAsset),fld(tt('everyN')+' *',inp('every','number','min="1" inputmode="numeric"'),e.every,tt('hEvery'))):
    r2(fld(tt('fFreq'),sel('freq',['week','month','quarter','half','year','ramadan'].map(k=>[k,tt('fr_'+k)]))),fld(tt('fFirst')+' *',inp('next','date'),e.next))+fld(tt('fLead'),inp('lead','number','min="0" max="60" inputmode="numeric"'),e.lead,tt('hLead')))+
   r2(fld(tt('fLoc')+' *',sel('room',roomOpts()),e.room),fld(tt('fAsset'),sel('asset',assetOpts())))+
-  r2(fld(tt('fWho'),sel('who',whoOpts())),fld(tt('vendor'),sel('ven',venOpts())))+priSeg()+fld(tt('fSteps'),ta('steps',tt('phPM')),null,tt('hSteps')),'fc_pmSave',f.id?tt('save'):tt('create'),e)}
+  r2(fld(tt('fWho'),whoInp('who')),fld(tt('vendor'),sel('ven',venOpts())))+priSeg()+fld(tt('fSteps'),ta('steps',tt('phPM')),null,tt('hSteps')),'fc_pmSave',f.id?tt('save'):tt('create'),e)}
 
 /* ---------- assets: hierarchy, lifecycle, capital forecast (Snipe-IT + Brightly asset essentials) ---------- */
 const COND_T={good:'ok',fair:'warn',repair:'bad',out:'bad'};
 const condTag=c=>tag(COND_T[c],tt('k_'+c));
 const endYear=a=>a.buy.getFullYear()+a.life;
-const lifeLeft=a=>endYear(a)-2026;
+const lifeLeft=a=>endYear(a)-TODAY.getFullYear();
+const emptyAssets=()=>MH.emptyView('inventory',tt('emAstT'),tt('emAstS'),canE()?btn('filled','fc_astNew',tt('addAsset'),'add'):'');
 const warrSoon=a=>a.warr&&dd(a.warr)>=0&&dd(a.warr)<=90;
 const CAT_IC={hvac:'ac_unit',av:'speaker',plumb:'water_drop',safety:'fire_extinguisher',floor:'texture',veh:'airport_shuttle',kitchen:'kitchen',furn:'chair',bldg:'roofing',elec:'lightbulb',sec:'videocam',elev:'accessible'};
 const lifeTag=a=>{const n=lifeLeft(a);return n<=0?tag('bad',tt('lifeOver')):n<=2?tag('warn',tt('lifeYears',{n})):tag('neutral',tt('lifeYears',{n}))};
-function vAssets(){return subtabs('fc_astView',st.astView,[['tree',tt('astTree')],['list',tt('astList')],['life',tt('astLife')]])+(st.astView==='life'?vLife():st.astView==='list'?vAstList():vTree())}
+function vAssets(){if(!ASSETS.length)return emptyAssets();return subtabs('fc_astView',st.astView,[['tree',tt('astTree')],['list',tt('astList')],['life',tt('astLife')]])+(st.astView==='life'?vLife():st.astView==='list'?vAstList():vTree())}
 function vTree(){const q=(st.q.assets||'').toLowerCase();const am=a=>match(q,a.name,a.tag);
  const node=(id,lvl,ic,label,cnt,inner)=>`<div class="fc_node l${lvl}"><button class="fc_nh st" data-act="fc_tree" data-id="${id}" aria-expanded="${(st.open[id]!==0)||!!q}">${ms(st.open[id]!==0||q?'expand_more':'chevron_right','flip')}${ms(ic)}<span class="grow">${esc(label)}</span><span class="t-label-m muted num">${cnt}</span></button>${st.open[id]!==0||q?`<div class="fc_kids">${inner}</div>`:''}</div>`;
  const aRow=a=>`<button class="fc_leaf st" data-act="fc_asset" data-id="${a.id}">${ms(CAT_IC[a.cat]||'inventory')}<span class="grow"><span class="t-body-m">${esc(tx(a.name))}</span> <span class="t-body-s muted num">${a.tag}</span></span>${condTag(a.cond)}</button>`;
- return`<div class="fc_bar">${searchBox(tt('searchAssets'))}${btn('outlined','fc_print',tt('printTags'),'qr_code_2')}</div><div class="card outlined fc_tree">${node('campus',0,'domain',L(CAMPUS),ASSETS.filter(am).length,BLDG.map(b=>{const fl=FLOORS.filter(f=>f.b===b.id);const bn=ASSETS.filter(a=>am(a)&&bldgOf(room(a.room)).id===b.id).length;
-  return node(b.id,1,'apartment',L(b.n),bn,fl.map(f=>{const rs=ROOMS.filter(r=>r.f===f.id&&ASSETS.some(a=>a.room===r.id&&am(a)));const fn=ASSETS.filter(a=>am(a)&&room(a.room).f===f.id).length;
-   return fn?node(f.id,2,'layers',L(f.n),fn,rs.map(r=>{const as=ASSETS.filter(a=>a.room===r.id&&am(a));return node('r_'+r.id,3,'meeting_room',L(r.n),as.length,as.map(aRow).join(''))}).join('')):''}).join(''))}).join(''))}</div>`}
-function vAstList(){const q=(st.q.assets||'').toLowerCase(),f=st.astF||'all';const list=ASSETS.filter(a=>(f==='all'||(f==='repair'?['repair','out'].includes(a.cond):f==='warr'?warrSoon(a):f==='life'?lifeLeft(a)<=2:a.cat===f))&&match(q,a.name,a.tag,room(a.room).n));
+ if(!ASSETS.length)return emptyAssets();
+ return`<div class="fc_bar">${searchBox(tt('searchAssets'))}${btn('outlined','fc_print',tt('printTags'),'qr_code_2')}</div><div class="card outlined fc_tree">${node('campus',0,'domain',(MH.org?MH.org.name:''),ASSETS.filter(am).length,BLDG.map(b=>{const fl=FLOORS.filter(f=>f.b===b.id);const bn=ASSETS.filter(a=>am(a)&&room(a.room)&&room(a.room).b===b.id).length;
+  return node(b.id,1,'apartment',b.n,bn,fl.map(f=>{const rs=ROOMS.filter(r=>r.f===f.id&&ASSETS.some(a=>a.room===r.id&&am(a)));const fn=ASSETS.filter(a=>am(a)&&room(a.room)&&room(a.room).f===f.id).length;
+   return fn?node(f.id,2,'layers',f.n,fn,rs.map(r=>{const as=ASSETS.filter(a=>a.room===r.id&&am(a));return node('r_'+r.id,3,'meeting_room',r.n,as.length,as.map(aRow).join(''))}).join('')):''}).join(''))}).join('')+(()=>{const un=ASSETS.filter(a=>am(a)&&!room(a.room));return un.length?node('none',1,'help',tt('noLocation'),un.length,un.map(aRow).join('')):''})())}</div>`}
+function vAstList(){const q=(st.q.assets||'').toLowerCase(),f=st.astF||'all';const list=ASSETS.filter(a=>(f==='all'||(f==='repair'?['repair','out'].includes(a.cond):f==='warr'?warrSoon(a):f==='life'?lifeLeft(a)<=2:a.cat===f))&&match(q,a.name,a.tag,room(a.room)?room(a.room).n:''));
  return`<div class="fc_bar">${searchBox(tt('searchAssets'))}${btn('outlined','fc_print',tt('printTags'),'qr_code_2')}</div>
  <div class="chips">${chip('fc_astF','all',f==='all',tt('all'))}${chip('fc_astF','repair',f==='repair',tt('k_repair'),'build')}${chip('fc_astF','warr',f==='warr',tt('warrEnd'),'verified')}${chip('fc_astF','life',f==='life',tt('lifeEnd'),'hourglass_bottom')}${[...new Set(ASSETS.map(a=>a.cat))].map(c=>chip('fc_astF',c,f===c,tt('c_'+c))).join('')}</div>
  <div class="list fc_top">${list.map(a=>row({icon:CAT_IC[a.cat],sq:1,tone:'ter',title:tx(a.name),sub:`${a.tag} \u00b7 ${roomN(a.room)}`,act:'fc_asset',data:{id:a.id},trail:condTag(a.cond)})).join('')||empty(tt('noMatch'))}</div>`}
-function forecast(){const Y=[2027,2028,2029,2030,2031];const by={};Y.forEach(y=>by[y]=[]);ASSETS.forEach(a=>{const y=Math.max(endYear(a),2027);if(y<=2031)by[y].push(a)});return{Y,by}}
+function forecast(){const y0=TODAY.getFullYear()+1,Y=[0,1,2,3,4].map(i=>y0+i);const by={};Y.forEach(y=>by[y]=[]);ASSETS.forEach(a=>{const y=Math.max(endYear(a),y0);if(y<=y0+4)by[y].push(a)});return{Y,by}}
 function vLife(){const {Y,by}=forecast(),tot=Y.map(y=>sum(by[y].map(a=>a.repl))),mx=Math.max(...tot,1),all=sum(tot);
  return`<p class="t-body-m muted">${et('lifeIntro')}</p><div class="grid g2">${kpi('payments',money(all),tt('fiveYear'))}${kpi('warning',ASSETS.filter(a=>lifeLeft(a)<=0).length,tt('pastLife'),'','alert')}</div>
  <div class="card outlined fc_mt">${sh(tt('capForecast'))}<div class="fc_vbars">${Y.map((y,i)=>`<div class="fc_vb"><span class="num t-body-s">${tot[i]?money(Math.round(tot[i]/1000))+'k':'\u2014'}</span><div class="fc_vbt"><i style="height:${tot[i]/mx*100}%"></i></div><b class="num">${y}</b></div>`).join('')}</div></div>
@@ -333,7 +370,7 @@ function assetDlg(id){const a=asset(id),v=vend(a.ven),open=WOS.filter(w=>w.asset
  ${kv('shopping_bag',et('purchased'),esc(fFull(a.buy))+' \u00b7 '+money(a.cost))}
  ${kv('hourglass_bottom',et('lifecycle'),esc(tt('lifeLine',{n:a.life,y:endYear(a),c:money(a.repl)}))+' '+lifeTag(a))}
  ${a.meter?kv('speed',et('meter'),`<span class="num">${esc(nf(a.meter.val))} ${esc(tt('u_'+a.meter.unit))}</span> `+btn('text','fc_mRead',tt('addReading'),'add',{id:a.id})):''}
- <div class="divider"></div>${sh(tt('docs'))}${a.docs.length?`<div class="fc_docs">${a.docs.map(d=>{const[n,k]=d.split('|');return`<button class="fc_doc st" data-act="fc_doc" data-n="${esc(n)}">${ms(k==='manual'?'menu_book':k==='drawing'?'architecture':k==='report'?'description':'article')}<span>${esc(n)}</span></button>`}).join('')}</div>`:`<p class="muted t-body-m">${et('noDocs')}</p>`}
+ <div class="divider"></div>${sh(tt('docs'))}<p class="muted t-body-m">${et('docsSoon')}</p>
  ${open.length?`<div class="divider"></div><div class="t-title-m">${et('openWOs')}</div><div class="list fc_mini">${open.map(w=>woRow(w)).join('')}</div>`:''}
  <div class="divider"></div>${sh(tt('maint'),`<span class="t-label-m muted num">${esc(tt('spentLife',{c:money(Math.round(spent))}))}</span>`)}${a.hist.length?a.hist.slice(0,8).map(h=>`<div class="kv">${ms(h.k==='pm'?'event_repeat':h.k==='insp'?'fact_check':'build_circle')}<div><div class="v">${esc(tx(h.t))}</div><div class="k">${esc(fFull(h.d))} \u00b7 ${et('h_'+h.k)}${h.cost?' \u00b7 '+m2(h.cost):''}</div></div></div>`).join(''):`<p class="muted">${et('noHist')}</p>`}
  </div><div class="dlg-foot">${btn('text','fc_astEdit',tt('edit'),'edit',{id:a.id})}${btn('tonal','fc_scan',tt('simScan'),'qr_code_scanner',{id:a.id})}${btn('filled','fc_woNew',tt('wo1'),'add',{asset:a.id})}</div>`)}
@@ -347,69 +384,81 @@ function astForm(e={}){st.redraw=astForm;const f=st.f;
 
 /* ---------- locations and floor plan ---------- */
 function vLoc(){const fl=st.floor,rs=ROOMS.filter(r=>r.f===fl),sel2=room(st.room);
+ const addBtns=canE()?`<div class="btn-row">${btn('outlined','fc_bldNew',tt('addBuilding'),'apartment')}${BLDG.length?btn('tonal','fc_roomNew',tt('addRoom'),'add'):''}</div>`:'';
+ if(!ROOMS.length)return MH.emptyView('map',tt('emLocT'),tt(BLDG.length?'emLocS2':'emLocS'),addBtns);
  const cnt=r=>openWOs().filter(w=>w.room===r.id).length;
- const svg=`<svg class="fc_plan" viewBox="0 0 600 360" role="group" aria-label="${et('floorPlan')}">${rs.map(r=>{const n=cnt(r),on=st.room===r.id;return`<g class="fc_rm ${n?'has':''} ${on?'on':''}" data-act="fc_room" data-id="${r.id}" aria-label="${esc(L(r.n)+(n?' \u00b7 '+tt('nOpen',{n}):''))}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="10"/><foreignObject x="${r.x+6}" y="${r.y+6}" width="${r.w-12}" height="${r.h-12}"><div xmlns="http://www.w3.org/1999/xhtml" class="fc_rl"><b>${esc(L(r.n))}</b>${r.cap?`<span>${esc(tt('cap',{n:r.cap}))}</span>`:''}${n?`<em>${ms('build','sm')}${n}</em>`:''}</div></foreignObject></g>`}).join('')}</svg>`;
+ /* simple auto-laid-out plan: one tile per room on the selected floor, sized by area */
+ const cols=Math.min(4,Math.max(1,Math.ceil(Math.sqrt(rs.length)))),rows=Math.ceil(rs.length/cols),G=12,W2=600,cw=(W2-G*(cols+1))/cols,ch=110,H2=rows*ch+G*(rows+1);
+ const svg=`<svg class="fc_plan" viewBox="0 0 ${W2} ${H2}" role="group" aria-label="${et('floorPlan')}">${rs.map((r,i)=>{const x=G+(i%cols)*(cw+G),y=G+Math.floor(i/cols)*(ch+G),n=cnt(r),on=st.room===r.id;return`<g class="fc_rm ${n?'has':''} ${on?'on':''}" data-act="fc_room" data-id="${r.id}" aria-label="${esc(r.n+(n?' \u00b7 '+tt('nOpen',{n}):''))}"><rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="10"/><foreignObject x="${x+6}" y="${y+6}" width="${cw-12}" height="${ch-12}"><div xmlns="http://www.w3.org/1999/xhtml" class="fc_rl"><b>${esc(r.n)}</b>${r.cap?`<span>${esc(tt('cap',{n:r.cap}))}</span>`:''}${n?`<em>${ms('build','sm')}${n}</em>`:''}</div></foreignObject></g>`}).join('')}</svg>`;
  const panel=sel2?roomPanel(sel2):`<div class="card fc_hint2">${ms('touch_app')}<span class="t-body-m">${et('tapRoom')}</span></div>`;
- return`<div class="chips">${FLOORS.map(f=>chip('fc_floor',f.id,fl===f.id,L(BLDG.find(b=>b.id===f.b).n)+' \u00b7 '+L(f.n))).join('')}</div>
+ return`${addBtns}<div class="chips fc_mt8">${FLOORS.map(f=>chip('fc_floor',f.id,fl===f.id,bldgOf({b:f.b}).n+' \u00b7 '+f.n)).join('')}</div>
  <div class="fc_locg"><div class="card outlined fc_planw">${svg}<div class="fc_legend"><span><i></i>${et('lgRoom')}</span><span><i class="late"></i>${et('lgOpenWO')}</span><span><i class="open"></i>${et('lgSel')}</span></div></div><div>${panel}</div></div>
- <section class="section">${sh(tt('roomList'),'',tt('roomListS'))}<div class="fc_tablew"><table class="fc_table"><thead><tr><th>${et('room')}</th><th>${et('building')}</th><th class="num">${et('capacity')}</th><th class="num">${et('sqft')}</th><th class="num">${et('assetsN')}</th><th class="num">${et('openN')}</th></tr></thead><tbody>${ROOMS.map(r=>`<tr data-act="fc_room" data-id="${r.id}" class="st" tabindex="0" role="button"><td>${esc(L(r.n))}</td><td>${esc(L(bldgOf(r).n))}</td><td class="num">${r.cap||'\u2014'}</td><td class="num">${nf(r.sqft)}</td><td class="num">${ASSETS.filter(a=>a.room===r.id).length}</td><td class="num">${cnt(r)||''}</td></tr>`).join('')}</tbody></table></div></section>`}
+ <section class="section">${sh(tt('roomList'),'',tt('roomListS'))}<div class="fc_tablew"><table class="fc_table"><thead><tr><th>${et('room')}</th><th>${et('building')}</th><th class="num">${et('capacity')}</th><th class="num">${et('sqft')}</th><th class="num">${et('assetsN')}</th><th class="num">${et('openN')}</th></tr></thead><tbody>${ROOMS.map(r=>`<tr data-act="fc_room" data-id="${r.id}" class="st" tabindex="0" role="button"><td>${esc(r.n)}</td><td>${esc(bldgOf(r).n)} \u00b7 ${esc(r.fl)}</td><td class="num">${r.cap||'\u2014'}</td><td class="num">${nf(r.sqft)}</td><td class="num">${ASSETS.filter(a=>a.room===r.id).length}</td><td class="num">${cnt(r)||''}</td></tr>`).join('')}</tbody></table></div></section>`}
+function roomForm(e={}){st.redraw=roomForm;const f=st.f;
+ dlgForm(f.id?tt('editRoom'):tt('addRoom'),fld(tt('fName')+' *',inp('name','text','maxlength="80" data-autofocus'),e.name)+
+  r2(fld(tt('building'),sel('b',BLDG.map(b=>[b.id,b.n]),f.id?'disabled':'')),fld(tt('floor')+' *',inp('floor','text','maxlength="40" list="fc_floors"')+`<datalist id="fc_floors">${[...new Set(ROOMS.map(r=>r.fl))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`,e.floor,tt('hFloor')))+
+  r2(fld(tt('roomKind'),sel('kind',['prayer','wudu','rest','hall','class','meet','office','kitchen','store','mech','park','roof','out','circ'].map(k=>[k,tt('rk_'+k)]))),fld(tt('capacity'),inp('cap','number','min="0" inputmode="numeric"'),e.cap))+
+  r2(fld(tt('sqft'),inp('sqft','number','min="0" inputmode="numeric"'),e.sqft),fld(tt('rateHr'),inp('rate','number','min="0" step="1" inputmode="decimal"'),e.rate))+ckF('bookable',tt('bookableL')),'fc_roomSave',f.id?tt('save'):tt('create'),e)}
+function bldForm(e={}){st.redraw=bldForm;dlgForm(tt('addBuilding'),fld(tt('fName')+' *',inp('name','text','maxlength="80" data-autofocus'),e.name,tt('hBuilding')),'fc_bldSave',tt('create'),e)}
 function roomPanel(r){const as=ASSETS.filter(a=>a.room===r.id),ws=openWOs().filter(w=>w.room===r.id),bs=BK.filter(b=>b.room===r.id&&b.status!=='declined'&&dd(b.day)>=0).sort((a,b)=>a.day-b.day||a.s-b.s).slice(0,4);
- return`<div class="card outlined fc_rp"><div class="t-title-l">${esc(L(r.n))}</div><div class="t-body-s muted">${esc(roomPath(r.id))}</div>
+ return`<div class="card outlined fc_rp"><div class="t-title-l">${esc(r.n)}</div><div class="t-body-s muted">${esc(roomPath(r.id))}</div>
  <div class="mini-stats"><div><b class="num">${r.cap||'\u2014'}</b><span>${et('capacity')}</span></div><div><b class="num">${nf(r.sqft)}</b><span>${et('sqft')}</span></div><div><b class="num">${ws.length}</b><span>${et('openN')}</span></div></div>
  ${r.cap>=50&&['prayer','hall'].includes(r.type)?`<div class="t-body-s muted fc_mt8">${ms('groups','sm')} ${et('occPosted')}</div>`:''}
  ${sh(tt('openWOs'))}${ws.length?`<div class="list fc_mini">${ws.map(w=>woRow(w,1)).join('')}</div>`:`<p class="t-body-m muted">${et('noneOpen')}</p>`}
  ${sh(tt('assetsN'))}${as.length?as.map(a=>`<button class="fc_leaf st" data-act="fc_asset" data-id="${a.id}">${ms(CAT_IC[a.cat])}<span class="grow t-body-m">${esc(tx(a.name))}</span>${condTag(a.cond)}</button>`).join(''):`<p class="t-body-m muted">${et('noAssets')}</p>`}
  ${bs.length?sh(tt('nextBookings'))+bs.map(b=>`<button class="fc_leaf st" data-act="fc_bkO" data-id="${b.id}">${ms('event')}<span class="grow t-body-m">${esc(tx(b.title))}</span><span class="t-body-s muted">${esc(fMD(b.day))}</span></button>`).join(''):''}
- <div class="btn-row fc_mt">${btn('tonal','fc_woNew',tt('woHere'),'add',{room:r.id})}${BOOKABLE.includes(r.id)?btn('outlined','fc_bkNew',tt('bookRoom'),'event',{room:r.id}):''}</div></div>`}
+ <div class="btn-row fc_mt">${btn('tonal','fc_woNew',tt('woHere'),'add',{room:r.id})}${r.bookable?btn('outlined','fc_bkNew',tt('bookRoom'),'event',{room:r.id}):''}${btn('text','fc_roomEdit',tt('edit'),'edit',{id:r.id})}</div></div>`}
 
 /* ---------- inventory and parts (Sortly min/max + CMMS purchase orders) ---------- */
 const PO_FLOW=['draft','approved','ordered','received'];
 const poCode=p=>'PO-'+String(p.n).padStart(4,'0');
 const poTotal=p=>sum(p.lines.map(l=>l.q*l.cost));
 const PO_T={draft:'neutral',approved:'info',ordered:'warn',received:'ok'};
-function vInv(){const low=PARTS.filter(isLow);
+function vInv(){const low=PARTS.filter(isLow);if(!PARTS.length&&!POS.length)return MH.emptyView('inventory_2',tt('emPartT'),tt('emPartS'),canE()?btn('filled','fc_partNew',tt('addPart'),'add'):'');
  return`${low.length?`<div class="fc_alert">${ms('inventory_2')}<div class="grow"><div class="t-title-m">${et('lowBanner',{n:low.length})}</div><div class="t-body-m">${et('lowBannerS')}</div></div>${btn('filled','fc_lowPO',tt('makeDrafts'),'receipt_long')}</div>`:''}
  ${subtabs('fc_invTab',st.invTab,[['parts',tt('partsTab')],['po',tt('poTab'),POS.filter(p=>p.status!=='received').length],['locs',tt('stockLocs')]])}
  ${st.invTab==='po'?vPO():st.invTab==='locs'?vStockLocs():vParts()}`}
-function vParts(){const q=(st.q.inv||'').toLowerCase(),f=st.invF||'all';const list=PARTS.filter(p=>(f==='all'||(f==='low'?isLow(p):p.cat===f))&&match(q,p.name));
+function vParts(){if(!PARTS.length)return MH.emptyView('inventory_2',tt('emPartT'),tt('emPartS'),canE()?btn('filled','fc_partNew',tt('addPart'),'add'):'');const q=(st.q.inv||'').toLowerCase(),f=st.invF||'all';const list=PARTS.filter(p=>(f==='all'||(f==='low'?isLow(p):p.cat===f))&&match(q,p.name));
  return`<div class="fc_bar">${searchBox(tt('searchInv'))}</div><div class="chips">${chip('fc_invF','all',f==='all',tt('all'))}${chip('fc_invF','low',f==='low',tt('lowTag'),'warning')}${['clean','rest','kitchen','prayer','maint'].map(c=>chip('fc_invF',c,f===c,tt('ic_'+c))).join('')}</div>
- <div class="list fc_top">${list.map(p=>{const q2=qtyOf(p),lw=isLow(p);return`<button class="li st" data-act="fc_part" data-id="${p.id}"><span class="lead sq ${lw?'hi':'lo'}">${ms('inventory_2')}</span><span class="grow"><div class="t-body-l">${esc(tx(p.name))} ${lw?tag('bad',tt('lowTag')):''}</div><div class="t-body-m muted num">${esc(tt('stockLine',{q:q2,u:tx(p.u),a:p.min,b:p.max}))}</div><div class="fc_locq">${Object.entries(p.qty).map(([k,v])=>`<span>${esc(L(STOCK.find(s=>s.id===k).n))}: <b class="num">${v}</b></span>`).join('')}</div><div class="bar ${lw?'bad':''} fc_sbar"><i style="width:${Math.min(100,q2/p.max*100)}%"></i></div></span><span class="t-body-s muted num">${m2(p.cost)}</span></button>`}).join('')||empty(tt('noMatch'))}</div>`}
-function vPO(){return`<div class="list">${POS.slice().sort((a,b)=>b.n-a.n).map(p=>row({icon:p.status==='received'?'inventory':'receipt_long',tone:p.status==='received'?'pri':p.status==='draft'?'lo':'ter',titleHtml:`<span class="num">${poCode(p)}</span> \u00b7 ${esc(vend(p.ven)?vend(p.ven).name:tt('anyStore'))}`,sub:`${fDay(p.at)} \u00b7 ${tt('poItems',{n:p.lines.length,t:m2(poTotal(p))})}${p.eta&&p.status==='ordered'?' \u00b7 '+tt('eta',{d:fDay(p.eta)}):''}`,act:'fc_po',data:{id:p.id},trail:tag(PO_T[p.status],tt('po_'+p.status))})).join('')}</div>`}
-function vStockLocs(){return`<div class="fc_cgrid">${STOCK.map(s=>{const ps=PARTS.filter(p=>p.qty[s.id]!=null);return`<div class="card outlined"><div class="t-title-m">${esc(L(s.n))}</div><div class="t-body-s muted">${esc(tt('nItems',{n:ps.length}))} \u00b7 ${m2(sum(ps.map(p=>p.qty[s.id]*p.cost)))}</div>${ps.map(p=>`<div class="fc_line"><span class="grow t-body-m">${esc(tx(p.name))}</span><b class="num">${p.qty[s.id]}</b></div>`).join('')}</div>`}).join('')}</div>`}
-function partDlg(id){const p=PARTS.find(x=>x.id===id),uses=WOS.filter(w=>w.parts.some(x=>x.p===id)).slice(0,5),usage=USAGE.filter(u=>u.p===id).slice(0,5);
+ <div class="list fc_top">${list.map(p=>{const q2=qtyOf(p),lw=isLow(p);return`<button class="li st" data-act="fc_part" data-id="${p.id}"><span class="lead sq ${lw?'hi':'lo'}">${ms('inventory_2')}</span><span class="grow"><div class="t-body-l">${esc(tx(p.name))} ${lw?tag('bad',tt('lowTag')):''}</div><div class="t-body-m muted num">${esc(tt('stockLine',{q:q2,u:tx(p.u),a:p.min,b:p.max}))}</div>${p.loc?`<div class="fc_locq"><span>${ms('location_on','sm')} ${esc(p.loc)}</span></div>`:''}<div class="bar ${lw?'bad':''} fc_sbar"><i style="width:${Math.min(100,q2/p.max*100)}%"></i></div></span><span class="t-body-s muted num">${m2(p.cost)}</span></button>`}).join('')||empty(tt('noMatch'))}</div>`}
+function vPO(){if(!POS.length)return MH.emptyView('receipt_long',tt('emPoT'),tt('emPoS'),canE()&&PARTS.length?btn('filled','fc_poNew',tt('newPO'),'add'):'');return`${canE()&&PARTS.length?`<div class="fc_bar">${btn('tonal','fc_poNew',tt('newPO'),'add')}</div>`:''}<div class="list">${POS.slice().sort((a,b)=>b.n-a.n).map(p=>row({icon:p.status==='received'?'inventory':'receipt_long',tone:p.status==='received'?'pri':p.status==='draft'?'lo':'ter',titleHtml:`<span class="num">${poCode(p)}</span> \u00b7 ${esc(vend(p.ven)?vend(p.ven).name:tt('anyStore'))}`,sub:`${fDay(p.at)} \u00b7 ${tt('poItems',{n:p.lines.length,t:m2(poTotal(p))})}${p.eta&&p.status==='ordered'?' \u00b7 '+tt('eta',{d:fDay(p.eta)}):''}`,act:'fc_po',data:{id:p.id},trail:tag(PO_T[p.status],tt('po_'+p.status))})).join('')}</div>`}
+function vStockLocs(){const locs=[...new Set(PARTS.map(p=>p.loc||tt('noLocation')))];return`<div class="fc_cgrid">${locs.map(l=>{const ps=PARTS.filter(p=>(p.loc||tt('noLocation'))===l);return`<div class="card outlined"><div class="t-title-m">${esc(l)}</div><div class="t-body-s muted">${esc(tt('nItems',{n:ps.length}))} \u00b7 ${m2(sum(ps.map(p=>p.qty*p.cost)))}</div>${ps.map(p=>`<div class="fc_line"><span class="grow t-body-m">${esc(p.name)}</span><b class="num">${p.qty}</b></div>`).join('')}</div>`}).join('')}</div>`}
+function partDlg(id){const p=PARTS.find(x=>x.id===id),uses=WOS.filter(w=>w.parts.some(x=>x.p===id)).slice(0,5),usage=[];st.dlgRefresh=()=>partDlg(id);
  openDlg(head(esc(tx(p.name)))+`<div class="dlg-body fc_dlgb"><div class="btn-row">${isLow(p)?tag('bad',tt('lowTag')):tag('ok',tt('inStockT'))}${tag('neutral',tt('ic_'+p.cat))}</div>
  ${kv('inventory_2',et('onHand'),`<span class="num">${qtyOf(p)} ${esc(tx(p.u))}</span>`)}${kv('tune',et('minMax'),`<span class="num">${p.min} / ${p.max}</span>`)}${kv('sell',et('unitCost'),m2(p.cost))}${kv('storefront',et('vendor'),p.ven?esc(vend(p.ven).name):et('anyStore'))}
- <div class="divider"></div>${sh(tt('byLoc'))}${STOCK.map(s=>`<div class="fc_line"><span class="grow">${esc(L(s.n))}</span><b class="num">${p.qty[s.id]??0}</b></div>`).join('')}
+ ${kv('location_on',et('stockLoc'),esc(p.loc||'\u2014'))}
  ${uses.length?`<div class="divider"></div>${sh(tt('usedOn'))}<div class="list fc_mini">${uses.map(w=>woRow(w,1)).join('')}</div>`:''}
  ${usage.length?`<div class="divider"></div>${sh(tt('janUse'))}${usage.map(u=>`<div class="fc_line"><span class="grow">${esc(roomN(u.area))} \u00b7 <span class="muted">${esc(fDay(u.at))}</span></span><span class="num">\u2212 ${u.q}</span></div>`).join('')}`:''}
  </div><div class="dlg-foot">${btn('text','fc_partEdit',tt('edit'),'edit',{id})}${btn('tonal','fc_adj',tt('adjust'),'exposure',{id})}</div>`)}
 function adjForm(e={}){st.redraw=adjForm;const p=part(st.f.p);
- dlgForm(tt('adjust')+' \u00b7 '+tx(p.name),`${r2(fld(tt('stockLoc'),sel('loc',STOCK.map(s=>[s.id,`${L(s.n)} (${p.qty[s.id]??0})`]))),fld(tt('change')+' *',inp('d','number','step="1" inputmode="numeric" data-autofocus'),e.d,tt('hChange')))}${segF('why',tt('reason'),[['count',tt('aj_count')],['use',tt('aj_use')],['damage',tt('aj_damage')],['restock',tt('aj_restock')]])}`,'fc_adjSave',tt('save'),e)}
+ dlgForm(tt('adjust')+' \u00b7 '+tx(p.name),`<p class="t-body-m muted">${esc(tt('stockLine',{q:p.qty,u:p.u,a:p.min,b:p.max}))}</p>${fld(tt('change')+' *',inp('d','number','step="1" inputmode="numeric" data-autofocus'),e.d,tt('hChange'))}${segF('why',tt('reason'),[['count',tt('aj_count')],['use',tt('aj_use')],['damage',tt('aj_damage')],['restock',tt('aj_restock')]])}`,'fc_adjSave',tt('save'),e)}
 function partForm(e={}){st.redraw=partForm;const f=st.f;
  dlgForm(f.id?tt('editPart'):tt('addPart'),fld(tt('fName')+' *',inp('name','text','maxlength="60" data-autofocus'),e.name)+r2(fld(tt('cat'),sel('cat',['clean','rest','kitchen','prayer','maint'].map(c=>[c,tt('ic_'+c)]))),fld(tt('fUnit')+' *',inp('unit','text','maxlength="20"'),e.unit,tt('hUnit')))+
   r2(fld(tt('fMin')+' *',inp('min','number','min="0" inputmode="numeric"'),e.min,tt('hMin')),fld(tt('fMax')+' *',inp('max','number','min="1" inputmode="numeric"'),e.max,tt('hMax')))+
-  r2(fld(tt('unitCost'),inp('cost','number','min="0" step="0.01" inputmode="decimal"'),e.cost),fld(tt('vendor'),sel('ven',venOpts())))+(f.id?'':fld(tt('startQty'),inp('qty','number','min="0" inputmode="numeric"'),e.qty,tt('hStartQty'))),'fc_partSave',f.id?tt('save'):tt('create'),e)}
-function poDlg(id,err){const p=POS.find(x=>x.id===id),i=PO_FLOW.indexOf(p.status),edit=p.status==='draft';
+  r2(fld(tt('unitCost'),inp('cost','number','min="0" step="0.01" inputmode="decimal"'),e.cost),fld(tt('vendor'),sel('ven',venOpts())))+fld(tt('stockLoc'),inp('loc','text','maxlength="60"'),null,tt('hLoc'))+(f.id?'':fld(tt('startQty'),inp('qty','number','min="0" inputmode="numeric"'),e.qty)),'fc_partSave',f.id?tt('save'):tt('create'),e)}
+function poDlg(id,err){st.dlgRefresh=()=>poDlg(id);const p=POS.find(x=>x.id===id);if(!p)return closeDlg();const i=PO_FLOW.indexOf(p.status),edit=p.status==='draft';
  openDlg(head(poCode(p))+`<div class="dlg-body fc_dlgb"><div class="fc_steps">${PO_FLOW.map((s,k)=>`<div class="fc_step ${k<=i?'on':''}"><span>${k<i||p.status==='received'?ms('check','sm'):k+1}</span>${et('po_'+s)}</div>`).join('')}</div>
  ${kv('storefront',et('vendor'),esc(vend(p.ven)?vend(p.ven).name:tt('anyStore')))}${kv('event',et('createdL'),esc(fFull(p.at)))}${p.eta?kv('local_shipping',et('etaL'),esc(fFull(p.eta))):''}
  ${err?`<div class="fc_errbox" role="alert">${ms('error')}<span>${esc(err)}</span></div>`:''}
  <div class="divider"></div>${p.lines.map((l,k)=>{const pt=part(l.p);return`<div class="fc_cartrow"><div class="grow"><div class="t-body-l">${esc(tx(pt.name))}</div><div class="t-body-s muted num">${esc(tt('stockLine',{q:qtyOf(pt),u:tx(pt.u),a:pt.min,b:pt.max}))} \u00b7 ${m2(l.cost)}</div></div>${edit?`<label class="tf fc_qtyf"><input id="fc_pol_${k}" data-id="${p.id}" data-k="${k}" type="number" min="1" inputmode="numeric" value="${l.q}"><span class="lbl">${esc(tx(pt.u))}</span></label>${ibtn('fc_poDel','close',tt('remove'),{id:p.id,k})}`:`<b class="num">\u00d7 ${l.q}</b>`}</div>`}).join('')}
  ${edit?`<div class="fc_inl fc_mt8"><label class="tf fc_grow"><select id="fc_poAddP">${PARTS.map(x=>`<option value="${x.id}">${esc(tx(x.name))}</option>`).join('')}</select><span class="lbl">${et('part')}</span><span class="trail">${ms('arrow_drop_down')}</span></label>${btn('text','fc_poAdd',tt('addLine'),'add',{id:p.id})}</div>`:''}
  <div class="total-row fc_mt"><span class="t-title-s">${et('total')}</span><b class="num" id="fc_potot">${m2(poTotal(p))}</b></div>
- ${p.status==='ordered'?`<div class="fc_mt">${fld(tt('receiveTo'),`<select id="fc_rcvLoc">${STOCK.map(s=>`<option value="${s.id}">${esc(L(s.n))}</option>`).join('')}</select><span class="trail">${ms('arrow_drop_down')}</span>`)}</div>`:''}
+
  </div>${p.status!=='received'?`<div class="dlg-foot">${p.status==='draft'?btn('text','fc_poCancel',tt('discard'),'delete',{id})+btn('filled','fc_poGo',tt('poApprove'),'',{id}):p.status==='approved'?btn('filled','fc_poGo',tt('poOrder'),'local_shipping',{id}):btn('filled','fc_poGo',tt('poReceive'),'inventory',{id})}</div>`:''}`)}
-function lowToDrafts(){const low=PARTS.filter(isLow);let made=0,lines=0;low.forEach(p=>{if(POS.some(o=>o.status!=='received'&&o.lines.some(l=>l.p===p.id)))return;let o=POS.find(x=>x.status==='draft'&&x.ven===p.ven);if(!o){st.pon++;o={id:'po'+st.pon,n:st.pon,ven:p.ven,status:'draft',at:TODAY,eta:null,lines:[]};POS.push(o);made++}o.lines.push({p:p.id,q:Math.max(1,p.max-qtyOf(p)),cost:p.cost});lines++});return{made,lines}}
+async function lowToDrafts(){const low=PARTS.filter(isLow).filter(p=>!POS.some(o=>o.status!=='received'&&o.lines.some(l=>l.p===p.id)));const made={};let n=0,num=Math.max(0,...POS.map(o=>o.n));
+ for(const p of low){let poId=(POS.find(x=>x.status==='draft'&&x.ven===p.ven)||{}).id||made[p.ven||'-'];if(!poId){num++;const r=await dbm('FcCreatePo',{number:num,vendorId:p.ven||null});poId=made[p.ven||'-']=r.fcPurchaseOrder_insert.id}
+  await dbm('FcAddPoLine',{poId,partId:p.id,qty:Math.max(1,p.max-p.qty),unitCostCents:cents(p.cost)});n++}return n}
 
 /* ---------- vendors and contracts (COI, renewals, SLA) ---------- */
 const coiState=v=>!v.coi?'none':dd(v.coi)<0?'exp':dd(v.coi)<=30?'soon':'ok';
 const ctrState=v=>!v.end?'none':dd(v.end)<0?'exp':dd(v.end)<=60?'soon':'ok';
 const slaMet=v=>{const ws=WOS.filter(w=>w.ven===v.id&&w.status==='done'&&w.done);if(!ws.length)return null;return pct(ws.filter(w=>diffD(w.created,w.done)*24<=Math.max(v.sla,24)*1.5).length,ws.length)};
-function vVend(){const f=st.vendF;const list=VEND.filter(v=>f==='all'||(f==='coi'?['exp','soon'].includes(coiState(v)):f==='renew'?['exp','soon'].includes(ctrState(v)):true));
+function vVend(){if(!VEND.length)return MH.emptyView('storefront',tt('emVenT'),tt('emVenS'),canE()?btn('filled','fc_venNew',tt('addVendor'),'add'):'');const f=st.vendF;const list=VEND.filter(v=>f==='all'||(f==='coi'?['exp','soon'].includes(coiState(v)):f==='renew'?['exp','soon'].includes(ctrState(v)):true));
  return`<div class="chips">${chip('fc_vendF','all',f==='all',tt('all'))}${chip('fc_vendF','coi',f==='coi',tt('coiAttn')+' '+VEND.filter(v=>['exp','soon'].includes(coiState(v))).length,'shield')}${chip('fc_vendF','renew',f==='renew',tt('renewAttn')+' '+VEND.filter(v=>['exp','soon'].includes(ctrState(v))).length,'autorenew')}</div>
  <div class="list fc_top">${list.map(v=>{const c=coiState(v),r=ctrState(v),n=openWOs().filter(w=>w.ven===v.id).length;
   return row({avatar:v.name,title:v.name,sub:`${tx(v.trade)} \u00b7 ${tt('slaH',{n:v.sla})}${n?' \u00b7 '+tt('nOpen',{n}):''}`,act:'fc_ven',data:{id:v.id},trail:`<span class="fc_tags">${c==='exp'?tag('bad',tt('coiExp')):c==='soon'?tag('warn',tt('coiSoon')):''}${r==='soon'?tag('warn',tt('renewSoon')):r==='exp'?tag('bad',tt('ctrExp')):''}${c==='ok'&&!['soon','exp'].includes(r)?tag('ok',tt('inGood')):''}</span>`})}).join('')}</div>`}
-function venDlg(id){const v=vend(id),ws=WOS.filter(w=>w.ven===v.id),as=ASSETS.filter(a=>a.ven===v.id),sm=slaMet(v),c=coiState(v);
- openDlg(head(esc(v.name))+`<div class="dlg-body fc_dlgb"><div class="btn-row">${tag('neutral',tx(v.trade))}${'\u2605'.repeat(Math.round(v.rating))?tag('info',v.rating.toFixed(1)+' / 5','star'):''}</div>
+function venDlg(id){st.dlgRefresh=()=>venDlg(id);const v=vend(id),ws=WOS.filter(w=>w.ven===v.id),as=ASSETS.filter(a=>a.ven===v.id),sm=slaMet(v),c=coiState(v);
+ openDlg(head(esc(v.name))+`<div class="dlg-body fc_dlgb"><div class="btn-row">${tag('neutral',tx(v.trade))}</div>
  ${kv('call',et('phone'),`<a class="fc_a num" dir="ltr" href="tel:${esc(v.phone.replace(/\D/g,''))}">${esc(v.phone)}</a>`)}${kv('mail',et('email'),v.email?`<a class="fc_a" dir="ltr" href="mailto:${esc(v.email)}">${esc(v.email)}</a>`:'\u2014')}
  ${kv('shield',et('coi'),v.coi?esc(tt(c==='exp'?'coiExpOn':'coiUntil',{d:fFull(v.coi)}))+' '+(c==='exp'?tag('bad',tt('coiExp')):c==='soon'?tag('warn',tt('coiSoon')):tag('ok',tt('inGood'))):et('coiNone'))}
  ${kv('description',et('contract'),v.end?esc(tt('ctrLine',{a:fDay(v.start),b:fFull(v.end),c:money(v.val)}))+' \u00b7 '+esc(tt('renew_'+v.renew)):et('noContract'))}
@@ -424,36 +473,36 @@ function venForm(e={}){st.redraw=venForm;const f=st.f;
   r2(fld(tt('ctrEnd'),inp('end','date'),e.end),fld(tt('ctrValue'),inp('val','number','min="0" inputmode="decimal"'),e.val)),'fc_venSave',f.id?tt('save'):tt('create'),e)}
 
 /* ---------- space booking (Skedda day view, EMS setup requirements, FMX/Brightly rentals and event setup) ---------- */
-const BOOKABLE=['main','mph','cla','clb','conf','fam'];
-const PRAYER_ROOMS=['main','sis'];
+const bookable=()=>ROOMS.filter(r=>r.bookable).map(r=>r.id);
+const isPrayerRoom=id=>room(id)&&room(id).type==='prayer';
 const KITCHEN_FEE=150,DEPOSIT=250;
 const hasSetup=b=>b.setup.chairs>0||b.setup.tables>0||b.setup.av||b.setup.partition||b.setup.kitchen;
-const fee=b=>{if(b.type!=='rental')return{rent:0,kitchen:0,dep:0,total:0};const r=room(b.room),h=(b.e-b.s)/60;const rent=Math.round(h*(r.rate||40)),k=b.setup.kitchen?KITCHEN_FEE:0,dep=DEPOSIT;return{rent,kitchen:k,dep,total:rent+k+dep,h}};
+const fee=b=>{if(b.type!=='rental')return{rent:0,kitchen:0,dep:0,total:0};const r=room(b.room)||{},h=(b.e-b.s)/60;const rent=Math.round(h*(r.rate||0)),k=b.setup.kitchen?KITCHEN_FEE:0,dep=DEPOSIT;return{rent,kitchen:k,dep,total:rent+k+dep,h}};
 const bkSpan=b=>[b.s-(b.setupMins||0),b.e+(b.tearMins||0)];
 /* conflicts: room double-booking including setup/teardown time, iqamah times and Jumuah */
 function bkIssues(b,ex){const hard=[],warn=[];const[a1,a2]=bkSpan(b);
  BK.forEach(x=>{if(x.id===ex||x.room!==b.room||x.status==='declined'||!sameDay(x.day,b.day))return;const[c1,c2]=bkSpan(x);if(c1<a2&&a1<c2)hard.push({k:'room',x})});
  const fri=b.day.getDay()===5;const pr=Object.entries(PRAY).filter(([k])=>!(fri&&k==='dhuhr'));
- pr.forEach(([k,m])=>{if(b.s<m+20&&b.e>m){if(PRAYER_ROOMS.includes(b.room))hard.push({k:'prayer',p:k,m});else warn.push({k:'prayer',p:k,m})}});
- if(fri&&b.s<14.5*60&&b.e>12*60){if(b.room==='main')hard.push({k:'jumuah'});else warn.push({k:'jumuahPark'})}
+ pr.forEach(([k,m])=>{if(b.s<m+20&&b.e>m){if(isPrayerRoom(b.room))hard.push({k:'prayer',p:k,m});else warn.push({k:'prayer',p:k,m})}});
+ if(fri&&b.s<14.5*60&&b.e>12*60){if(isPrayerRoom(b.room))hard.push({k:'jumuah'});else warn.push({k:'jumuahPark'})}
  return{hard,warn}}
 const issueTxt=i=>i.k==='room'?tt('cfRoom',{t:tx(i.x.title),a:fM(i.x.s),b:fM(i.x.e)}):i.k==='prayer'?tt('cfPrayer',{p:t(i.p),m:fM(i.m)}):i.k==='jumuah'?tt('cfJumuah'):tt('cfPark');
 function setupSteps(b){const s=b.setup,a=[];if(s.chairs)a.push(P(`Set out ${s.chairs} chairs`,`\u062a\u0631\u062a\u064a\u0628 ${s.chairs} \u0643\u0631\u0633\u064a\u064b\u0627`));if(s.tables)a.push(P(`Set out ${s.tables} tables`,`\u062a\u0631\u062a\u064a\u0628 ${s.tables} \u0637\u0627\u0648\u0644\u0629`));if(s.partition)a.push(P("Set the partition for the sisters' section",'\u062a\u0631\u0643\u064a\u0628 \u0627\u0644\u062d\u0627\u062c\u0632 \u0644\u0642\u0633\u0645 \u0627\u0644\u0623\u062e\u0648\u0627\u062a'));if(s.av)a.push(P('Mics, speakers and projector tested','\u0627\u062e\u062a\u0628\u0627\u0631 \u0627\u0644\u0645\u064a\u0643\u0631\u0648\u0641\u0648\u0646\u0627\u062a \u0648\u0627\u0644\u0633\u0645\u0627\u0639\u0627\u062a \u0648\u062c\u0647\u0627\u0632 \u0627\u0644\u0639\u0631\u0636'));if(s.kitchen)a.push(P('Kitchen open, handwash and organics bin ready','\u0641\u062a\u062d \u0627\u0644\u0645\u0637\u0628\u062e \u0648\u062a\u062c\u0647\u064a\u0632 \u063a\u0633\u0644 \u0627\u0644\u064a\u062f\u064a\u0646 \u0648\u0633\u0644\u0629 \u0627\u0644\u0646\u0641\u0627\u064a\u0627\u062a \u0627\u0644\u0639\u0636\u0648\u064a\u0629'));a.push(P('Exits clear and lit','\u0627\u0644\u0645\u062e\u0627\u0631\u062c \u062e\u0627\u0644\u064a\u0629 \u0648\u0645\u0636\u0627\u0621\u0629'));return a.map(t2=>({t:t2,d:false}))}
-function genSetupWOs(b){if(!hasSetup(b)||(b.wos&&b.wos.length))return[];const nm=tx(b.title),r=roomN(b.room);
- const s=newWO({title:P(`Setup: ${b.title.en||nm}`,`\u062a\u062c\u0647\u064a\u0632: ${b.title.ar||nm}`),desc:P(`${r}, ready by ${fM(b.s)}`,`${r}\u060c \u062c\u0627\u0647\u0632 \u0642\u0628\u0644 ${fM(b.s)}`),type:'setup',room:b.room,team:'jan',who:'u2',due:b.day,src:'booking',bk:b.id,by:'sys',steps:setupSteps(b)});
- const td=newWO({title:P(`Teardown: ${b.title.en||nm}`,`\u062a\u0641\u0643\u064a\u0643: ${b.title.ar||nm}`),type:'setup',room:b.room,team:'jan',who:'u2',due:b.day,src:'booking',bk:b.id,by:'sys',steps:[P('Stack chairs and tables','\u0631\u0635\u0651 \u0627\u0644\u0643\u0631\u0627\u0633\u064a \u0648\u0627\u0644\u0637\u0627\u0648\u0644\u0627\u062a'),P('Fold the partition (two people)','\u0637\u064a\u0651 \u0627\u0644\u062d\u0627\u062c\u0632 (\u0634\u062e\u0635\u0627\u0646)'),P('Sweep and mop','\u0627\u0644\u0643\u0646\u0633 \u0648\u0627\u0644\u0645\u0633\u062d'),P('Trash, recycling and organics to the enclosure','\u0646\u0642\u0644 \u0627\u0644\u0642\u0645\u0627\u0645\u0629 \u0648\u0625\u0639\u0627\u062f\u0629 \u0627\u0644\u062a\u062f\u0648\u064a\u0631 \u0648\u0627\u0644\u0646\u0641\u0627\u064a\u0627\u062a \u0627\u0644\u0639\u0636\u0648\u064a\u0629'),P('Report damage for the deposit check','\u0627\u0644\u0625\u0628\u0644\u0627\u063a \u0639\u0646 \u0623\u064a \u062a\u0644\u0641 \u0644\u0645\u0631\u0627\u062c\u0639\u0629 \u0627\u0644\u062a\u0623\u0645\u064a\u0646')].map(t2=>({t:t2,d:false}))});
- b.wos=[s.id,td.id];return[s,td]}
+/* setup and teardown work orders for an approved booking (FMX event setup pattern), saved to the database */
+async function genSetupWOs(b){if(!hasSetup(b)||(b.wos&&b.wos.length))return 0;const nm=tx(b.title),r=roomN(b.room),steps=setupSteps(b).map(x=>tx(x.t));
+ await createWO({title:tt('setupT',{t:nm}),desc:tt('setupD',{r,t:fM(b.s)}),type:'setup',room:b.room,team:'jan',due:b.day,src:'booking',bk:b.id,steps});
+ await createWO({title:tt('teardownT',{t:nm}),type:'setup',room:b.room,team:'jan',due:b.day,src:'booking',bk:b.id,steps:[tt('td1'),tt('td2'),tt('td3'),tt('td4'),tt('td5')]});return 2}
 const H0=7,H1=23,HP=48;
-function vBook(){const P2=BK.filter(b=>b.status==='pending'&&dd(b.day)>=0).sort((a,b)=>a.day-b.day);const rent=BK.filter(b=>b.type==='rental'&&b.status!=='declined');
- return`<div class="fc_bar">${btn('outlined','fc_bkPub',tt('pubReq'),'public')}</div>${subtabs('fc_bkTab',st.bkTab,[['day',tt('dayView')],['req',tt('bkReqs'),P2.length],['rent',tt('rentals'),rent.filter(b=>b.deposit==='due').length],['series',tt('recurring')]])}
+function vBook(){if(!bookable().length)return MH.emptyView('meeting_room',tt('emBkT'),tt('emBkS'),canE()?btn('filled','fc_sec',tt('sec_loc'),'map',{v:'loc'}):'');const P2=BK.filter(b=>b.status==='pending'&&dd(b.day)>=0).sort((a,b)=>a.day-b.day);const rent=BK.filter(b=>b.type==='rental'&&b.status!=='declined');
+ return`${subtabs('fc_bkTab',st.bkTab,[['day',tt('dayView')],['req',tt('bkReqs'),P2.length],['rent',tt('rentals'),rent.filter(b=>b.deposit==='due').length],['series',tt('recurring')]])}
  ${st.bkTab==='req'?vBkReq(P2):st.bkTab==='rent'?vRent(rent):st.bkTab==='series'?vSeries():vDay()}`}
-function vDay(){const d=st.day,fri=d.getDay()===5,bs=BK.filter(b=>sameDay(b.day,d)&&b.status!=='declined');const rooms=BOOKABLE.map(room);
+function vDay(){const d=st.day,fri=d.getDay()===5,bs=BK.filter(b=>sameDay(b.day,d)&&b.status!=='declined');const rooms=bookable().map(room);
  const iq=Object.entries(PRAY).filter(([k])=>!(fri&&k==='dhuhr'));
- const cols=rooms.map(r=>`<div class="fc_col">${Array.from({length:H1-H0},(_,i)=>`<button class="fc_slot st" data-act="fc_bkNew" data-room="${r.id}" data-h="${H0+i}" aria-label="${esc(L(r.n)+' '+fM((H0+i)*60))}"></button>`).join('')}
+ const cols=rooms.map(r=>`<div class="fc_col">${Array.from({length:H1-H0},(_,i)=>`<button class="fc_slot st" data-act="fc_bkNew" data-room="${r.id}" data-h="${H0+i}" aria-label="${esc(r.n+' '+fM((H0+i)*60))}"></button>`).join('')}
   ${bs.filter(b=>b.room===r.id).map(b=>{const[a1,a2]=bkSpan(b),top=(a1-H0*60)/60*HP,cl=b.status==='pending'&&bkIssues(b,b.id).hard.length;return`<div class="fc_buf" style="top:${top}px;height:${(a2-a1)/60*HP}px"></div><button class="fc_bk st ${b.status==='pending'?'pend':''} ${cl?'half':''} ${b.type==='rental'?'rent':''}" style="top:${(b.s-H0*60)/60*HP}px;height:${Math.max(20,(b.e-b.s)/60*HP-2)}px" data-act="fc_bkO" data-id="${b.id}"><b>${b.status==='pending'?ms('hourglass_top','sm'):b.series?ms('repeat','sm'):''}${esc(tx(b.title))}</b><span class="num">${esc(fM(b.s))}\u2013${esc(fM(b.e))}</span></button>`}).join('')}</div>`).join('');
  return`<div class="fc_daybar">${ibtn('fc_day','chevron_left',tt('prevDay'),{d:-1})}${ibtn('fc_day','chevron_right',tt('nextDay'),{d:1})}<div class="t-title-m grow">${esc(fFull(d))}</div>${dd(d)?btn('outlined','fc_day',tt('today'),'',{d:0}):''}</div>
  ${fri?`<div class="fc_okbox">${ms('mosque')}<span>${et('jumuahDay')}</span></div>`:''}<p class="t-body-s muted fc_hint">${et('tapSlot')}</p>
- <div class="fc_calw"><div class="fc_calin" style="--fc-n:${rooms.length}"><div class="fc_ch"><span></span>${rooms.map(r=>`<div><div class="t-title-s">${esc(L(r.n))}</div><div class="t-body-s muted">${esc(tt('cap',{n:r.cap}))}</div></div>`).join('')}</div>
+ <div class="fc_calw"><div class="fc_calin" style="--fc-n:${rooms.length}"><div class="fc_ch"><span></span>${rooms.map(r=>`<div><div class="t-title-s">${esc(r.n)}</div><div class="t-body-s muted">${esc(tt('cap',{n:r.cap}))}</div></div>`).join('')}</div>
  <div class="fc_cb" style="height:${(H1-H0)*HP}px"><div class="fc_times">${Array.from({length:H1-H0},(_,i)=>`<span class="num" style="top:${i*HP}px">${esc(fM((H0+i)*60))}</span>`).join('')}</div>${cols}
  ${fri?`<div class="fc_jband" style="top:${(12*60-H0*60)/60*HP}px;height:${2.5*HP}px"><span>${et('jumuah')}</span></div>`:''}${iq.map(([k,m])=>`<div class="fc_iq" style="top:${(m-H0*60)/60*HP}px"><span>${esc(t(k))} ${esc(fM(m))}</span></div>`).join('')}</div></div></div>
  <div class="fc_legend"><span><i class="open"></i>${et('confirmed')}</span><span><i class="pend"></i>${et('pending')}</span><span><i class="rent"></i>${et('rental')}</span><span><i class="buf"></i>${et('setupBuf')}</span></div>`}
@@ -464,15 +513,15 @@ const setupTxt=b=>{const s=b.setup,a=[];if(s.chairs)a.push(tt('nChairs',{n:s.cha
 function vRent(list){return`<p class="t-body-m muted">${esc(tt('rentIntro',{k:money(KITCHEN_FEE),d:money(DEPOSIT)}))}</p><div class="list">${list.sort((a,b)=>a.day-b.day).map(b=>{const f=fee(b);return`<div class="li fc_req"><span class="datebox"><b class="num">${b.day.getDate()}</b><small>${esc(fMs(b.day))}</small></span><button class="grow fc_plain st" data-act="fc_bkO" data-id="${b.id}"><div class="t-body-l">${esc(tx(b.title))}</div><div class="t-body-m muted">${esc(roomN(b.room))} \u00b7 ${esc(tt(b.status==='ok'?'confirmed':'pending'))}</div><div class="t-body-s num">${esc(tt('feeBreak',{r:money(f.rent),h:f.h,k:money(f.kitchen),d:money(f.dep)}))}</div></button>
  <div class="fc_reqbtn">${tag(b.deposit==='held'?'info':b.deposit==='due'?'warn':b.deposit==='refunded'?'ok':'neutral',tt('dep_'+b.deposit))} ${b.deposit==='due'?btn('text','fc_dep',tt('depReceived'),'',{id:b.id,v:'held'}):b.deposit==='held'&&dd(b.day)<0?btn('text','fc_dep',tt('depRefund'),'',{id:b.id,v:'refunded'}):''}</div></div>`}).join('')}</div>`}
 function vSeries(){return`<p class="t-body-m muted">${et('seriesIntro')}</p><div class="list">${SERIES.map(s=>{const bs=BK.filter(b=>b.series===s.id&&b.status!=='declined').sort((a,b)=>a.day-b.day),f=bs[0];return row({icon:'repeat',tone:'pri',title:tx(s.title),sub:f?`${tt('rec_'+s.freq)} \u00b7 ${roomN(f.room)} \u00b7 ${fM(f.s)}\u2013${fM(f.e)} \u00b7 ${tt('nDates',{n:bs.length,d:fDay(bs[bs.length-1].day)})}`:'',act:'fc_bkO',data:{id:f?f.id:''}})}).join('')}</div>`}
-function bkDlg(id){const b=BK.find(x=>x.id===id);if(!b)return;const r=room(b.room),is=bkIssues(b,b.id),f=fee(b),ws=(b.wos||[]).map(wo).filter(Boolean);
+function bkDlg(id){const b=BK.find(x=>x.id===id);if(!b)return closeDlg();st.dlgRefresh=()=>bkDlg(id);const r=room(b.room),is=bkIssues(b,b.id),f=fee(b),ws=(b.wos||[]).map(wo).filter(Boolean);
  openDlg(head(et('booking'))+`<div class="dlg-body fc_dlgb"><div class="t-title-l fc_wot">${esc(tx(b.title))}</div><div class="btn-row">${tag(b.status==='ok'?'ok':b.status==='pending'?'warn':'neutral',tt(b.status==='ok'?'confirmed':b.status==='pending'?'pending':'declined'))}${b.type==='rental'?tag('info',tt('rental')):''}${b.series?tag('neutral',tt('recurring'),'repeat'):''}</div>
- ${kv('meeting_room',et('fRoom'),esc(L(r.n))+' \u00b7 '+esc(tt('cap',{n:r.cap})))}${kv('event',et('fDate'),esc(fFull(b.day)))}${kv('schedule',et('time'),`<span class="num">${esc(fM(b.s))}\u2013${esc(fM(b.e))}</span>${b.setupMins||b.tearMins?` <span class="muted">${esc(tt('bufLine',{a:b.setupMins,b:b.tearMins}))}</span>`:''}`)}
+ ${kv('meeting_room',et('fRoom'),esc(r.n)+' \u00b7 '+esc(tt('cap',{n:r.cap})))}${kv('event',et('fDate'),esc(fFull(b.day)))}${kv('schedule',et('time'),`<span class="num">${esc(fM(b.s))}\u2013${esc(fM(b.e))}</span>${b.setupMins||b.tearMins?` <span class="muted">${esc(tt('bufLine',{a:b.setupMins,b:b.tearMins}))}</span>`:''}`)}
  ${kv('person',et('fOrg'),esc(tx(b.org))+(b.contact?` \u00b7 <span dir="ltr">${esc(b.contact)}</span>`:''))}${kv('groups',et('people'),String(b.ppl))}${hasSetup(b)?kv('chair',et('setupReq'),esc(setupTxt(b))):''}${b.notes?kv('notes',et('fSetup'),esc(b.notes)):''}
  ${f.total?kv('payments',et('fees'),esc(tt('feeBreak',{r:money(f.rent),h:f.h,k:money(f.kitchen),d:money(f.dep)}))+' \u00b7 '+tag('neutral',tt('dep_'+b.deposit))):''}
  ${is.hard.map(i=>`<div class="fc_errbox" role="alert">${ms('warning')}<span>${esc(issueTxt(i))}</span></div>`).join('')}${is.warn.map(i=>`<div class="fc_warnbox">${ms('info')}<span>${esc(issueTxt(i))}</span></div>`).join('')}
  ${ws.length?`<div class="divider"></div>${sh(tt('setupWOs'))}<div class="list fc_mini">${ws.map(w=>woRow(w)).join('')}</div>`:hasSetup(b)&&b.status==='pending'?`<p class="t-body-s muted">${ms('auto_awesome','sm')} ${et('autoSetup')}</p>`:''}
  </div><div class="dlg-foot">${b.status==='pending'?btn('text','fc_bkNo',tt('decline'),'',{id})+btn('filled','fc_bkOk',tt('approve'),'',{id},is.hard.length?'disabled':''):btn('text','fc_bkDel',tt(b.series?'cancelOne':'bkCancel'),'',{id})+btn('filled','closeDlg',tt('done'))}</div>`)}
-function bkForm(e={}){st.redraw=bkForm;const f=st.f,pub=!!f.pub;const rooms=pub?BOOKABLE.filter(id=>id!=='main'):BOOKABLE;
+function bkForm(e={}){st.redraw=bkForm;const f=st.f,pub=false;const rooms=bookable();
  const tog=k=>`<button type="button" class="chip st ${f['su_'+k]?'on':''}" data-act="fc_fset" data-k="su_${k}" data-v="${f['su_'+k]?'':'1'}" aria-pressed="${!!f['su_'+k]}">${f['su_'+k]?ms('check'):''}${et('su_'+k)}</button>`;
  dlgForm(pub?tt('pubReq'):tt('book'),`${pub?`<div class="phone-note">${ms('public','muted')}<div class="t-body-m muted">${et('pubNote')}</div></div>`:''}`+
   fld(tt('fEvent')+' *',inp('title','text','maxlength="80" data-autofocus'),e.title,tt('hEvent'))+
@@ -492,145 +541,61 @@ function bkForm(e={}){st.redraw=bkForm;const f=st.f,pub=!!f.pub;const rooms=pub?
   pub?'fc_bkPubSave':'fc_bkSave',pub?tt('sendReq'):tt('bookBtn'),e)}
 function formBk(){const f=st.f,day=pd(f.day),s=toM(f.s),e=toM(f.e);if(!day||s==null||e==null)return null;return{room:f.room,day,s,e,ppl:+f.ppl||0,type:f.pub?'rental':f.type,setup:{chairs:+f.chairs||0,tables:+f.tables||0,av:!!f.su_av,partition:!!f.su_partition,kitchen:!!f.su_kitchen},setupMins:f.pub?(f.su_kitchen||+f.chairs?60:30):+f.setupMins||0,tearMins:f.pub?(f.su_kitchen||+f.chairs?60:30):+f.tearMins||0}}
 
-/* ---------- janitorial: schedules, inspections with quality scores, supply usage ---------- */
-const SHIFTS=['open','jumuah','isha','ramadan'];
-const inspScore=i=>Math.round(sum(i.sc)/(i.sc.length*5)*100);
-function vJan(){return subtabs('fc_janTab',st.janTab,[['sched',tt('schedules')],['insp',tt('inspections')],['use',tt('supplyUse')]])+(st.janTab==='insp'?vInsp():st.janTab==='use'?vUse():vClean())}
-function vClean(){const sh2=st.shift,A=CLEAN[sh2],fin=A.filter(a=>a.items.every(x=>x.d)).length,all=sum(A.map(a=>a.items.length)),dn=sum(A.map(a=>a.items.filter(x=>x.d).length));
- return`<div class="chips">${SHIFTS.map(k=>chip('fc_shift',k,sh2===k,tt('sh_'+k),k==='ramadan'?'nightlight':'')).join('')}</div>
- ${sh2==='ramadan'?`<div class="fc_okbox">${ms('nightlight')}<span>${et('ramadanNote')}</span></div>`:''}
- <div class="fc_prog"><div class="grow"><div class="section-h"><span class="t-title-m">${et('areasDone',{a:fin,b:A.length})}</span><span class="t-label-m muted num">${pct(dn,all)}%</span></div><div class="bar thick"><i style="width:${pct(dn,all)}%"></i></div></div>${btn('outlined','fc_clReset',tt('newRound'),'restart_alt')}</div>
- <div class="fc_cgrid">${A.map((a,ai)=>{const ok=a.items.every(x=>x.d);return`<div class="card outlined fc_area">${sh(roomN(a.area),ok?tag('ok',tt('s_done'),'check'):`<span class="t-label-m muted num">${a.items.filter(x=>x.d).length}/${a.items.length}</span>`)}
-  ${a.items.map((x,i)=>`<button class="check-row st ${x.d?'done':''}" data-act="fc_cl" data-a="${ai}" data-i="${i}" role="checkbox" aria-checked="${x.d}"><span class="cb ${x.d?'on':''}">${x.d?ms('check'):''}</span><span class="lbl">${esc(tx(x.t))}</span></button>`).join('')}
-  ${ok&&a.by?`<div class="t-body-s muted fc_due">${ms('verified','sm')}<span>${esc(tt('signedArea',{n:byN(a.by),t:fTime(a.at)}))}</span></div>`:ok?'':btn('text fc_areaBtn','fc_clAll',tt('areaDone'),'done_all',{a:ai})}</div>`}).join('')}</div>`}
-function vInsp(){const areas=[...new Set(INSP.map(i=>i.area))];const recent=INSP.filter(i=>dd(i.at)>=-30);const avgA=a=>Math.round(avg(recent.filter(i=>i.area===a).map(inspScore)));const overall=Math.round(avg(recent.map(inspScore)));
- return`<div class="grid g2">${kpi('grade',overall+'%',tt('qualAvg'),tt('last30'),overall<85?'alert':'')}${kpi('fact_check',recent.length,tt('inspDone'),tt('last30'))}</div>
- <div class="card outlined fc_mt">${sh(tt('byArea'))}${areas.map(a=>{const s=avgA(a);return isNaN(s)?'':hbar(roomN(a),s,100,s+'%',s<80?'bad':'')}).join('')}</div>
- <section class="section">${sh(tt('recentInsp'))}<div class="list">${INSP.slice().sort((a,b)=>b.at-a.at).map(i=>{const s=inspScore(i);return row({icon:'fact_check',tone:s<80?'hi':s<90?'md':'pri',title:roomN(i.area),sub:`${fDT(i.at)} \u00b7 ${byN(i.by)}${tx(i.note)?' \u00b7 '+tx(i.note):''}`,act:'fc_inspO',data:{id:i.id},trail:tag(s<80?'bad':s<90?'warn':'ok',s+'%')})}).join('')}</div></section>`}
-function inspDlg(id){const i=INSP.find(x=>x.id===id),s=inspScore(i);
- openDlg(head(et('inspection'))+`<div class="dlg-body fc_dlgb"><div class="t-title-l fc_wot">${esc(roomN(i.area))} \u00b7 <span class="num">${s}%</span></div><div class="t-body-m muted">${esc(fDT(i.at))} \u00b7 ${esc(byN(i.by))}</div>
- <div class="fc_mt">${CRIT.map((c,k)=>hbar(tt('cr_'+c),i.sc[k],5,i.sc[k]+' / 5',i.sc[k]<=3?'bad':'')).join('')}</div>${tx(i.note)?`<p class="t-body-m">\u201c${esc(tx(i.note))}\u201d</p>`:''}</div>
- <div class="dlg-foot">${s<90?btn('tonal','fc_inspWO',tt('fixWO'),'add',{id}):''}${btn('filled','closeDlg',tt('done'))}</div>`)}
-function inspForm(e={}){st.redraw=inspForm;const f=st.f;
- dlgForm(tt('newInsp'),fld(tt('fArea'),sel('area',roomOpts(false,r=>!['roof','mech','store','ust'].includes(r.id))))+CRIT.map(c=>segF('c_'+c,tt('cr_'+c)+' \u00b7 '+tt('crh_'+c),[1,2,3,4,5].map(n=>[n,String(n)]),e['c_'+c])).join('')+
-  `<div class="total-row"><span>${et('score')}</span><b class="num">${CRIT.every(c=>f['c_'+c])?Math.round(sum(CRIT.map(c=>+f['c_'+c]))/25*100)+'%':'\u2014'}</b></div>`+fld(tt('inspNote'),ta('note')),'fc_inspSave',tt('save'),e)}
-function vUse(){const last=USAGE.filter(u=>dd(u.at)>=-30);const byP={};last.forEach(u=>byP[u.p]=(byP[u.p]||0)+u.q*part(u.p).cost);const top=Object.entries(byP).sort((a,b)=>b[1]-a[1]),mx=top.length?top[0][1]:1;
- return`<div class="fc_bar">${btn('filled','fc_useNew',tt('logUse'),'remove_shopping_cart')}</div><div class="card outlined">${sh(tt('useCost30'),`<span class="t-label-m num">${m2(sum(Object.values(byP)))}</span>`)}${top.map(([p,c])=>hbar(tx(part(p).name),c,mx,m2(c))).join('')||empty(tt('noneYet'))}</div>
- <section class="section">${sh(tt('useLog'))}<div class="list">${USAGE.slice().sort((a,b)=>b.at-a.at).map(u=>row({icon:'inventory_2',title:`${tx(part(u.p).name)} \u00b7 \u2212${u.q} ${tx(part(u.p).u)}`,sub:`${roomN(u.area)} \u00b7 ${fDay(u.at)} \u00b7 ${byN(u.by)}`})).join('')}</div></section>`}
-function useForm(e={}){st.redraw=useForm;
- dlgForm(tt('logUse'),fld(tt('part'),sel('p',PARTS.filter(p=>['clean','rest','prayer','kitchen'].includes(p.cat)).map(p=>[p.id,`${tx(p.name)} (${qtyOf(p)})`])))+r2(fld(tt('qty')+' *',inp('q','number','min="1" inputmode="numeric" data-autofocus'),e.q),fld(tt('fArea'),sel('area',roomOpts(false)))),'fc_useSave',tt('save'),e)}
-function vReady(){return`<div class="fc_cgrid">${READY.map(r=>{const d=r.items.filter(x=>x.d).length;return`<div class="card outlined fc_area">${sh(tx(r.title),`<span class="t-label-m muted num">${d}/${r.items.length}</span>`)}<div class="bar" style="margin-bottom:4px"><i style="width:${pct(d,r.items.length)}%"></i></div>
- ${r.items.map((x,i)=>`<button class="check-row st ${x.d?'done':''}" data-act="fc_rdy" data-r="${r.id}" data-i="${i}" role="checkbox" aria-checked="${x.d}"><span class="cb ${x.d?'on':''}">${x.d?ms('check'):''}</span><span class="lbl">${esc(tx(x.t))}</span></button>`).join('')}
- ${r.id==='jumuah'?`<div class="t-body-s muted fc_mt8">${esc(tt('jumuahCap',{a:room('main').cap,b:room('sis').cap,c:room('mph').cap,d:room('main').cap+room('sis').cap+room('mph').cap,p:room('park').cap}))}</div>`:''}</div>`}).join('')}</div>`}
 
 /* ---------- safety and compliance (California) ---------- */
 const compNext=c=>c.last?addM(c.last,c.months):TODAY;
 const compState=c=>{if(c.na)return'na';const n=dd(compNext(c));return n<0?'over':n<=30?'soon':'ok'};
 const COMP_T={over:'bad',soon:'warn',ok:'ok',na:'neutral'};
 const COMP_IC={fire:'local_fire_department',kitchen:'soup_kitchen',water:'water_drop',elev:'accessible',osha:'health_and_safety',occ:'groups',waste:'recycling'};
-function vSafe(){const over=COMP.filter(c=>compState(c)==='over').length,openI=INCID.filter(i=>i.status==='open').length;
- return subtabs('fc_safeTab',st.safeTab,[['comp',tt('compliance'),over],['inc',tt('incidents'),openI],['drill',tt('drillsPlans')]])+(st.safeTab==='inc'?vInc():st.safeTab==='drill'?vDrills():vComp())}
-function vComp(){const C=COMP.slice().sort((a,b)=>compNext(a)-compNext(b));const cnt=s=>COMP.filter(c=>compState(c)===s).length;
- return`${disclaimer()}<div class="grid g2 g4">${kpi('error',cnt('over'),tt('cOver'),'',cnt('over')?'alert':'')}${kpi('schedule',cnt('soon'),tt('cSoon'))}${kpi('check_circle',cnt('ok'),tt('cOk'))}${kpi('help',COMP.filter(c=>!c.verified).length,tt('cVerify'))}</div>
+function vSafe(){const over=COMP.filter(c=>compState(c)==='over').length;
+ return subtabs('fc_safeTab',st.safeTab,[['comp',tt('compliance'),over],['inc',tt('incidents')],['drill',tt('drillsPlans')]])+(st.safeTab==='comp'?vComp():soonView())}
+/* California compliance library: reference items with official sources (inserted on request, never as sample data) */
+const COMP_LIB=[
+ ['ext','fire','Portable fire extinguishers: annual maintenance',12,'19 CCR \u00a7575.1','https://regulations.justia.com/states/california/title-19/division-1/chapter-3/article-6/section-575-1',true],
+ ['extm','fire','Fire extinguishers: monthly visual check',1,'CFC \u00a7906.2 / NFPA 10','https://osfm.fire.ca.gov/what-we-do/fire-engineering-and-investigations/fire-extinguishers',false],
+ ['spr','fire','Sprinkler system inspection and testing (NFPA 25)',12,'19 CCR \u00a7904','https://regulations.justia.com/states/california/title-19/division-1/chapter-5/article-4/section-904',true],
+ ['spr5','fire','Sprinkler 5-year internal pipe inspection',60,'19 CCR \u00a7904 (NFPA 25)','https://regulations.justia.com/states/california/title-19/division-1/chapter-5/article-4/section-904',false],
+ ['alarm','fire','Fire alarm system annual test',12,'CFC \u00a7907.8 / NFPA 72','https://osfm.fire.ca.gov/what-we-do/code-development-and-analysis',false],
+ ['hood','kitchen','Kitchen hood and duct cleaning',6,'CFC \u00a7606.3.3 (NFPA 96)','https://osfm.fire.ca.gov/what-we-do/code-development-and-analysis',false],
+ ['hoodx','kitchen','Kitchen fire-suppression system service',6,'19 CCR Ch. 5 (automatic extinguishing systems)','https://regulations.justia.com/states/california/title-19/division-1/chapter-5',false],
+ ['bf','water','Backflow preventer annual test',12,'State Water Board Cross-Connection Control Policy Handbook (in effect July 1, 2024)','https://www.waterboards.ca.gov/drinking_water/certlic/drinkingwater/cccph.html',true],
+ ['lift','elev','Elevator or platform lift: permit and annual inspection',12,'Cal/OSHA Elevator Unit (Labor Code \u00a77300 et seq.)','https://dir.ca.gov/dosh/ElevatorOwners.html',false],
+ ['iipp','osha','Injury and Illness Prevention Program: written program and yearly review',12,'8 CCR \u00a73203','https://www.dir.ca.gov/title8/3203.html',true],
+ ['eap','osha','Emergency action plan: review and drill',12,'8 CCR \u00a73220','https://www.dir.ca.gov/title8/3220.html',true],
+ ['occ','occ','Occupant load signs posted in assembly rooms (50 or more)',12,'19 CCR \u00a73.30','https://regulations.justia.com/states/california/title-19/division-1/chapter-1/subchapter-1/article-3/section-3-30',true],
+ ['ab341','waste','Commercial recycling service (4+ cubic yards a week, nonprofits included)',12,'AB 341 (CalRecycle)','https://calrecycle.ca.gov/Recycle/Commercial/FAQ/',true],
+ ['ab1826','waste','Organics recycling service (2+ cubic yards a week)',12,'AB 1826 (CalRecycle)','https://calrecycle.ca.gov/recycle/commercial/organics/',true],
+ ['sb1383','waste','SB 1383: organics sorting, labeled bins and edible food recovery',12,'SB 1383 (CalRecycle SLCP)','https://calrecycle.ca.gov/organics/slcp/education',false]];
+const libMissing=()=>COMP_LIB.filter(x=>!COMP.some(c=>c.code===x[0]));
+function vComp(){if(!COMP.length)return disclaimer()+MH.emptyView('gavel',tt('emCompT'),tt('emCompS'),canE()?btn('filled','fc_compLib',tt('addCaList'),'library_add'):'');const C=COMP.slice().sort((a,b)=>compNext(a)-compNext(b));const cnt=s=>COMP.filter(c=>compState(c)===s).length;
+ return`${disclaimer()}${canE()&&libMissing().length?`<div class="fc_bar">${btn('tonal','fc_compLib',tt('addCaMissing',{n:libMissing().length}),'library_add')}</div>`:''}<div class="grid g2 g4">${kpi('error',cnt('over'),tt('cOver'),'',cnt('over')?'alert':'')}${kpi('schedule',cnt('soon'),tt('cSoon'))}${kpi('check_circle',cnt('ok'),tt('cOk'))}${kpi('help',COMP.filter(c=>!c.verified).length,tt('cVerify'))}</div>
  <div class="list fc_mt">${C.map(c=>{const s=compState(c);return`<div class="li fc_comp"><span class="lead sq ${s==='over'?'hi':s==='soon'?'md':'pri'}">${ms(COMP_IC[c.cat]||'policy')}</span><button class="grow fc_plain st" data-act="fc_comp" data-id="${c.id}"><div class="t-body-l">${esc(tx(c.title))}</div>
   <div class="t-body-m muted">${esc(tt('cNext',{d:fFull(compNext(c))}))} \u00b7 ${esc(c.months===1?tt('cMonthly'):tt('cEvery',{n:c.months}))}</div>${c.verified?'':`<div class="t-body-s fc_verify">${ms('help','sm')}<span>${et('verifyLbl')}</span></div>`}</button>
   <div class="fc_compr">${tag(COMP_T[s],tt('cs_'+s))}<a class="fc_src" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${ms('open_in_new','sm')}${esc(c.src)}</a></div></div>`}).join('')}</div>`}
-function compDlg(id,e={}){const c=COMP.find(x=>x.id===id),s=compState(c),v=vend(c.ven);st.redraw=x=>compDlg(id,x);if(st.f.comp!==id)st.f={comp:id,date:iso(TODAY),note:''};
+function compDlg(id,e={}){st.dlgRefresh=()=>compDlg(id);const c=COMP.find(x=>x.id===id);if(!c)return closeDlg();const s=compState(c),v=vend(c.ven);st.redraw=x=>compDlg(id,x);if(st.f.comp!==id)st.f={comp:id,date:iso(TODAY),note:''};
  openDlg(head(et('compliance'))+`<div class="dlg-body fc_dlgb"><div class="t-title-l fc_wot">${esc(tx(c.title))}</div><div class="btn-row">${tag(COMP_T[s],tt('cs_'+s))}${c.verified?tag('ok',tt('srcChecked'),'verified'):tag('warn',tt('verifyShort'),'help')}</div>
  ${kv('menu_book',et('source'),`<a class="fc_a" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.src)}</a>`)}${kv('history',et('lastDone'),c.last?esc(fFull(c.last)):'\u2014')}${kv('event',et('nextDue'),esc(fFull(compNext(c)))+' '+`<span class="muted">(${esc(rel(compNext(c)))})</span>`)}${kv('autorenew',et('interval'),esc(c.months===1?tt('cMonthly'):tt('cEvery',{n:c.months})))}${v?kv('storefront',et('vendor'),`<button class="fc_link st" data-act="fc_ven" data-id="${v.id}">${esc(v.name)}</button>`+(coiState(v)!=='ok'?' '+tag('bad',tt('coiExp')):'')):''}
  ${c.verified?'':`<div class="fc_warnbox">${ms('help')}<span>${et('verifyLong')}</span></div>`}<p class="t-body-s muted">${et('cIntervalNote')}</p>
  <div class="divider"></div><div class="t-title-m">${et('recordDone')}</div><form class="form fc_f fc_mt8" novalidate>${r2(fld(tt('fDate')+' *',inp('date','date'),e.date),fld(tt('fNote'),inp('note','text','maxlength="80"')))}</form>
  ${disclaimer()}</div><div class="dlg-foot">${btn('text','fc_compWO',tt('makeWO'),'add_task',{id})}${btn('filled','fc_compSave',tt('recordBtn'),'task_alt',{id})}</div>`)}
-function vInc(){return`<div class="fc_bar">${btn('filled','fc_incNew',tt('reportInc'),'report')}</div><div class="fc_note">${ms('info')}<span class="t-body-m">${et('incNote')}</span></div>
- <div class="list fc_mt">${INCID.slice().sort((a,b)=>b.at-a.at).map(i=>row({icon:i.type==='injury'?'personal_injury':i.type==='near'?'warning':'domain_disabled',tone:i.status==='open'?'hi':'lo',title:tx(i.desc),sub:`${tt('it_'+i.type)} \u00b7 ${roomN(i.room)} \u00b7 ${fDT(i.at)}`,act:'fc_incO',data:{id:i.id},trail:tag(i.status==='open'?'warn':'ok',tt(i.status==='open'?'incOpen':'incClosed'))})).join('')}</div>`}
-function incDlg(id,e={}){const i=INCID.find(x=>x.id===id);st.redraw=x=>incDlg(id,x);if(st.f.inc!==id)st.f={inc:id,action:''};
- openDlg(head(et('incident'))+`<div class="dlg-body fc_dlgb"><div class="btn-row">${tag(i.type==='injury'?'bad':'warn',tt('it_'+i.type))}${tag(i.status==='open'?'warn':'ok',tt(i.status==='open'?'incOpen':'incClosed'))}</div>
- <p class="t-body-l">${esc(tx(i.desc))}</p>${kv('location_on',et('where'),esc(roomN(i.room)))}${kv('event',et('when'),esc(fDT(i.at)))}${i.person?kv('person',et('involved'),esc(tx(i.person))+(i.staff?' \u00b7 '+et('staffVol'):'')):''}${kv('medical_services',et('treatment'),et('tr_'+i.treat))}${kv('badge',et('reportedBy'),esc(byN(i.by)))}
- ${i.action?kv('task_alt',et('corrective'),esc(tx(i.action))):''}${i.staff&&i.type==='injury'?`<div class="fc_warnbox">${ms('help')}<span>${et('oshaVerify')}</span></div>`:''}
- ${i.status==='open'?`<div class="divider"></div><form class="form fc_f" novalidate>${fld(tt('corrective')+' *',ta('action',tt('phCorrective')),e.action)}</form>`:''}</div>
- <div class="dlg-foot">${i.status==='open'?btn('tonal','fc_incWO',tt('makeWO'),'add_task',{id})+btn('filled','fc_incClose',tt('closeInc'),'',{id}):btn('filled','closeDlg',tt('done'))}</div>`)}
-function incForm(e={}){st.redraw=incForm;
- dlgForm(tt('reportInc'),r2(fld(tt('fDate')+' *',inp('date','date'),e.date),fld(tt('time')+' *',inp('time','time'),e.time))+segF('type',tt('incType'),[['injury',tt('it_injury')],['near',tt('it_near')],['property',tt('it_property')]])+
-  fld(tt('fLoc')+' *',sel('room',roomOpts()),e.room)+fld(tt('whatHappened')+' *',ta('desc',tt('phIncident')),e.desc,tt('hIncident'))+r2(fld(tt('involved'),inp('person','text','maxlength="60"'),null,tt('hInvolved')),fld(tt('reportedBy'),sel('by',whoOpts(false))))+
-  segF('treat',tt('treatment'),[['none',tt('tr_none')],['first',tt('tr_first')],['medical',tt('tr_medical')]])+ckF('staff',tt('wasStaff'))+`<div class="fc_note">${ms('info')}<span class="t-body-s">${et('oshaVerify')}</span></div>`,'fc_incSave',tt('submit'),e)}
-function vDrills(){return`<div class="fc_cols"><section>${sh(tt('drills'),btn('tonal','fc_drillNew',tt('logDrill'),'add'))}<div class="list">${DRILLS.slice().sort((a,b)=>b.at-a.at).map(d=>row({icon:d.type==='fire'?'local_fire_department':d.type==='quake'?'earthquake':'lock',tone:'ter',title:`${tt('dt_'+d.type)} \u00b7 ${fDay(d.at)}`,sub:`${tt('drillLine',{m:d.mins,n:d.ppl})}${tx(d.note)?' \u00b7 '+tx(d.note):''}`})).join('')}</div></section>
- <section>${sh(tt('plans'))}<div class="list">${PLANS.map(p=>{const old=dd(p.rev)<-365;return row({icon:'description',tone:old?'hi':'pri',title:tx(p.name),sub:`${tt('reviewed',{d:fFull(p.rev)})} \u00b7 ${whoN(p.owner)}`,trail:btn('text','fc_planRev',tt('markReviewed'),'',{id:p.id})})}).join('')}</div></section></div>`}
-function drillForm(e={}){st.redraw=drillForm;dlgForm(tt('logDrill'),segF('type',tt('drillType'),[['fire',tt('dt_fire')],['quake',tt('dt_quake')],['lockdown',tt('dt_lockdown')]])+r2(fld(tt('fDate')+' *',inp('date','date'),e.date),fld(tt('evacMins')+' *',inp('mins','number','min="1" inputmode="numeric"'),e.mins))+r2(fld(tt('participants')+' *',inp('ppl','number','min="1" inputmode="numeric"'),e.ppl),'<span></span>')+fld(tt('lessons'),ta('note')),'fc_drillSave',tt('save'),e)}
-
-/* ---------- security and access (Snipe-IT style key checkout, Envoy visitor log) ---------- */
-const keyHolder=k=>!k.holder?'':k.holder.startsWith('ext:')?k.holder.slice(4):whoN(k.holder);
-const keyState=k=>k.lost?'lost':!k.holder?'avail':k.due&&dd(k.due)<0?'overdue':'out';
-const KEY_T={avail:'ok',out:'info',overdue:'bad',lost:'bad'};
-function vSec(){const on=VIS.filter(v=>!v.out).length;return subtabs('fc_secTab',st.secTab,[['keys',tt('keysFobs'),KEYS.filter(k=>keyState(k)==='overdue').length],['alarm',tt('alarmHolders')],['vis',tt('visitors'),on],['lock',tt('lockup')]])+(st.secTab==='alarm'?vAlarm():st.secTab==='vis'?vVis():st.secTab==='lock'?vLock():vKeys())}
-function vKeys(){return`<div class="grid g2 g4">${['avail','out','overdue','lost'].map(s=>kpi(s==='avail'?'key':s==='out'?'key_visualizer':s==='overdue'?'schedule':'key_off',KEYS.filter(k=>keyState(k)===s).length,tt('ks_'+s),'',s==='overdue'&&KEYS.some(k=>keyState(k)===s)?'alert':'')).join('')}</div>
- <div class="list fc_mt">${KEYS.map(k=>{const s=keyState(k);return`<div class="li"><span class="lead sq ${s==='avail'?'pri':s==='out'?'ter':'hi'}">${ms(k.type==='fob'?'contactless':'key')}</span><span class="grow"><div class="t-body-l"><span class="num">${esc(k.id)}</span> \u00b7 ${esc(tx(k.label))}</div><div class="t-body-m muted">${esc(tx(k.opens))}</div>${k.holder?`<div class="t-body-s">${ms('person','sm')} ${esc(keyHolder(k))}${k.issued?' \u00b7 '+esc(tt('since',{d:fDay(k.issued)})):''}${k.due?' \u00b7 '+esc(tt('dueBack',{d:fDay(k.due)})):''}</div>`:''}</span>${tag(KEY_T[s],tt('ks_'+s))}
-  <span class="fc_kb">${s==='avail'?btn('tonal','fc_keyOut',tt('issue'),'',{id:k.id}):s==='lost'?'':btn('text','fc_keyIn',tt('returnKey'),'',{id:k.id})+(k.type==='fob'?ibtn('fc_keyLost','key_off',tt('markLost'),{id:k.id}):'')}</span></div>`}).join('')}</div>`}
-function keyForm(e={}){st.redraw=keyForm;const k=KEYS.find(x=>x.id===st.f.k);
- dlgForm(tt('issue')+' \u00b7 '+k.id,`<p class="t-body-m muted">${esc(tx(k.opens))}</p>`+segF('kind',tt('holderType'),[['team',tt('teamMember')],['ext',tt('outside')]])+(st.f.kind==='ext'?fld(tt('holderName')+' *',inp('name','text','maxlength="60" data-autofocus'),e.name,tt('hHolder'))+fld(tt('dueBackL')+' *',inp('due','date'),e.due,tt('hDueBack')):fld(tt('holder'),sel('u',whoOpts(false)))+fld(tt('dueBackL'),inp('due','date'),e.due))+ckF('signed',tt('keyAgree'),e.signed),'fc_keySave',tt('issue'),e)}
-function vAlarm(){return`<div class="fc_note">${ms('lock')}<span class="t-body-m">${et('alarmNote')}</span></div><div class="fc_bar fc_mt">${btn('tonal','fc_alNew',tt('addHolder'),'person_add')}</div>
- <div class="list">${ALARM.map((a,i)=>row({avatar:a.u?whoN(a.u):a.name,title:a.u?whoN(a.u):a.name,sub:tx(a.role),trail:ibtn('fc_alDel','person_remove',tt('remove'),{i})})).join('')}</div>`}
-function vVis(){const on=VIS.filter(v=>!v.out),today=VIS.filter(v=>sameDay(v.in,TODAY));
- return`<div class="fc_bar">${btn('filled','fc_visNew',tt('signIn'),'how_to_reg')}</div>
- <section>${sh(tt('onSite')+' \u00b7 '+on.length)}<div class="list">${on.map(v=>row({avatar:v.name,title:`${v.name}${v.co?' \u00b7 '+v.co:''}`,sub:`${tt('vp_'+v.purpose)} \u00b7 ${tt('hostLine',{n:whoN(v.host)})} \u00b7 ${tt('inAt',{t:fTime(v.in)})} \u00b7 ${tt('badgeN',{b:v.badge})}`,trail:btn('tonal','fc_visOut',tt('signOut'),'logout',{id:v.id})})).join('')||empty(tt('nobodyOn'))}</div></section>
- <section class="section">${sh(tt('visLog'))}<div class="fc_tablew"><table class="fc_table"><thead><tr><th>${et('visitor')}</th><th>${et('purpose')}</th><th>${et('host')}</th><th>${et('inL')}</th><th>${et('outL')}</th></tr></thead><tbody>${VIS.slice().sort((a,b)=>b.in-a.in).map(v=>`<tr><td>${esc(v.name)}${v.co?`<div class="t-body-s muted">${esc(v.co)}</div>`:''}</td><td>${et('vp_'+v.purpose)}</td><td>${esc(whoN(v.host))}</td><td class="num">${esc(fDT(v.in))}</td><td class="num">${v.out?esc(fTime(v.out)):tag('info',tt('onSiteT'))}</td></tr>`).join('')}</tbody></table></div><p class="t-body-s muted">${esc(tt('todayCount',{n:today.length}))}</p></section>`}
-function visForm(e={}){st.redraw=visForm;const f=st.f;const v=VEND.find(x=>f.co&&x.name.toLowerCase()===String(f.co).trim().toLowerCase());
- dlgForm(tt('signIn'),r2(fld(tt('visitorName')+' *',inp('name','text','maxlength="60" autocomplete="name" data-autofocus'),e.name),fld(tt('company'),inp('co','text','maxlength="60" list="fc_vendl"')+`<datalist id="fc_vendl">${VEND.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>`))+
-  segF('purpose',tt('purpose'),['meeting','contractor','delivery','guest'].map(k=>[k,tt('vp_'+k)]))+fld(tt('host')+' *',sel('host',[['',tt('choose')],...whoOpts(false)]),e.host,tt('hHost'))+
-  (f.purpose==='contractor'?ckF('brief',tt('safetyBrief'),e.brief)+(v&&coiState(v)==='exp'?`<div class="fc_errbox" role="alert">${ms('shield')}<span>${esc(tt('visCOI',{n:v.name}))}</span></div>`:''):''),'fc_visSave',tt('signIn'),e)}
-function vLock(){const L2=st.lock;const n=LOCKITEMS.filter(k=>L2[k]).length;
- return`<div class="fc_cols"><section class="card outlined fc_area">${sh(tt('tonight'),`<span class="t-label-m muted num">${n}/${LOCKITEMS.length}</span>`,fFull(TODAY))}${LOCKITEMS.map(k=>`<button class="check-row st ${L2[k]?'done':''}" data-act="fc_lockT" data-k="${k}" role="checkbox" aria-checked="${!!L2[k]}"><span class="cb ${L2[k]?'on':''}">${L2[k]?ms('check'):''}</span><span class="lbl">${et('lk_'+k)}</span></button>`).join('')}
- <label class="tf fc_mt ${st.lockErr?'err':''}"><input id="fc_lockNote" value="${esc(st.lockNote||'')}"><span class="lbl">${et('lockNoteL')}</span><span class="help">${st.lockErr?et('eLockNote'):et('hLockNote')}</span></label><div class="btn-row fc_mt8">${btn('filled','fc_lockSave',tt('submitLock'),'lock')}</div></section>
- <section>${sh(tt('lockHist'))}<div class="list">${LOCKUP.slice().sort((a,b)=>b.at-a.at).map(l=>row({icon:l.ok===LOCKITEMS.length?'lock':'lock_open',tone:l.ok===LOCKITEMS.length?'pri':'md',title:fDT(l.at),sub:`${byN(l.by)} \u00b7 ${tt('lockOk',{a:l.ok,b:LOCKITEMS.length})}${[].concat(l.miss||[]).length?' \u00b7 '+[].concat(l.miss).map(k=>tt('lk_'+k)).join(', '):''}${l.note?' \u00b7 '+l.note:''}`})).join('')}</div></section></div>`}
-
-/* ---------- utilities and energy ---------- */
-const UK={e:['kwh','ec','bolt'],g:['therms','gc','local_fire_department'],w:['gal','wc','water_drop']};
-const RAMADAN_M=['2025-2','2026-1','2026-2'];
-const isRam=d=>RAMADAN_M.includes(d.getFullYear()+'-'+d.getMonth());
-function vUtil(){const u=st.util,[unit,ck,ic]=UK[u];const D2=UTIL.slice(-24),vals=D2.map(x=>x[u]),mx=Math.max(...vals),last=D2[D2.length-1],ly=D2[D2.length-13];
- const ch=v=>ly?Math.round((v-ly[u])/ly[u]*100):0;const W2=600,H2=200,bw=W2/D2.length;
- const svg=`<svg class="fc_chart" viewBox="0 0 ${W2} ${H2+28}" role="img" aria-label="${esc(tt('trend24',{u:tt('ut_'+u)}))}">${[0.25,0.5,0.75,1].map(f=>`<line x1="0" x2="${W2}" y1="${H2-H2*f}" y2="${H2-H2*f}" class="fc_gl"/>`).join('')}${D2.map((x,i)=>{const h=x[u]/mx*(H2-8);return`<g><title>${esc(fMY(x.m)+': '+nf(x[u])+' '+tt('u_'+unit)+(isRam(x.m)?' \u00b7 '+tt('ramadan'):''))}</title><rect x="${i*bw+3}" y="${H2-h}" width="${bw-6}" height="${h}" rx="3" class="${isRam(x.m)?'ram':''} ${i===D2.length-1?'cur':''}"/></g>`}).join('')}${D2.map((x,i)=>i%3===0?`<text x="${i*bw+bw/2}" y="${H2+18}" text-anchor="middle">${esc(fMs(x.m))} ${String(x.m.getFullYear()).slice(2)}</text>`:'').join('')}</svg>`;
- return`<div class="seg fc_useg" role="group">${Object.keys(UK).map(k=>`<button class="st ${u===k?'on':''}" data-act="fc_util" data-v="${k}" aria-pressed="${u===k}">${ms(UK[k][2])}<span>${et('ut_'+k)}</span></button>`).join('')}</div>
- <div class="grid g2 g4 fc_mt">${kpi(ic,nf(last[u]),tt('lastMonth',{u:tt('u_'+unit)}),fMY(last.m))}${kpi('payments',money(last[ck]),tt('lastBill'))}${kpi(ch(last[u])>0?'trending_up':'trending_down',(ch(last[u])>0?'+':'')+ch(last[u])+'%',tt('vsLastYear'))}${kpi('calendar_month',money(sum(D2.slice(-12).map(x=>x[ck]))),tt('twelveMo'))}</div>
- <div class="card outlined fc_mt">${sh(tt('trend24',{u:tt('ut_'+u)}),'',tt('ramadanSpike'))}<div class="fc_chartw">${svg}</div><div class="fc_legend"><span><i class="open"></i>${et('monthly')}</span><span><i class="ram"></i>${et('ramadan')}</span></div></div>
- <div class="fc_cols fc_mt"><section>${sh(tt('meterReads'),btn('tonal','fc_urNew',tt('addReading'),'add'))}<div class="list">${UREAD.slice().sort((a,b)=>b.at-a.at).slice(0,8).map(r=>row({icon:UK[r.u][2],tone:'ter',title:`${nf(r.v)} ${tt('u_'+UK[r.u][0])}`,sub:`${tt('ut_'+r.u)} \u00b7 ${fDay(r.at)}`})).join('')}</div></section>
- <section>${sh(tt('bills'),btn('tonal','fc_billNew',tt('addBill'),'add'))}<div class="fc_tablew"><table class="fc_table"><thead><tr><th>${et('month')}</th><th class="num">${et('usage')}</th><th class="num">${et('cost')}</th></tr></thead><tbody>${D2.slice(-8).reverse().map(x=>`<tr><td>${esc(fMY(x.m))}${isRam(x.m)?' '+tag('info',tt('ramadan')):''}</td><td class="num">${nf(x[u])}</td><td class="num">${money(x[ck])}</td></tr>`).join('')}</tbody></table></div></section></div>`}
-function urForm(e={}){st.redraw=urForm;const u=st.f.u||'e',lastR=UREAD.filter(r=>r.u===u).sort((a,b)=>b.at-a.at)[0];
- dlgForm(tt('addReading'),segF('u',tt('utility'),Object.keys(UK).map(k=>[k,tt('ut_'+k)]))+`<p class="t-body-s muted">${lastR?esc(tt('lastReading',{v:nf(lastR.v),u:tt('u_'+UK[u][0])})+' \u00b7 '+fDay(lastR.at)):''}</p>`+r2(fld(tt('reading')+' *',inp('v','number','min="0" inputmode="numeric" data-autofocus'),e.v),fld(tt('fDate')+' *',inp('at','date'),e.at)),'fc_urSave',tt('save'),e)}
-function billForm(e={}){st.redraw=billForm;
- dlgForm(tt('addBill'),segF('u',tt('utility'),Object.keys(UK).map(k=>[k,tt('ut_'+k)]))+fld(tt('month')+' *',inp('m','month'),e.m)+r2(fld(tt('usage')+' *',inp('use','number','min="0" inputmode="numeric"'),e.use),fld(tt('cost')+' *',inp('cost','number','min="0" step="0.01" inputmode="decimal"'),e.cost)),'fc_billSave',tt('save'),e)}
-
-/* ---------- budget and capital projects ---------- */
-const CAT2BUD={hvac:'hvac',plumb:'plumb',elec:'elec',safety:'safety',sec:'safety',av:'av',floor:'bldg',bldg:'bldg',kitchen:'bldg',furn:'bldg',elev:'bldg',veh:'veh'};
-const woBud=w=>{const a=asset(w.asset);if(a)return CAT2BUD[a.cat]||'bldg';if(w.team==='jan'||w.type==='setup')return'jan';const r=room(w.room);return r&&['park','plaza','trash'].includes(r.id)?'grounds':'bldg'};
-function spendNov(){const by={};WOS.filter(w=>w.status==='done'&&w.done&&w.done.getMonth()===10&&w.done.getFullYear()===2026).forEach(w=>{const k=woBud(w);by[k]=(by[k]||0)+woCost(w)});
- POS.filter(p=>p.status==='received'&&p.at.getMonth()===10).forEach(p=>p.lines.forEach(l=>{const k=['maint'].includes(part(l.p).cat)?'bldg':'jan';by[k]=(by[k]||0)+l.q*l.cost}));return by}
-const budRows=()=>{const nov=spendNov();return BUD.map(b=>({...b,spent:b.y+(nov[b.c]||0)}))};
-function vBud(){const R2=budRows(),tb=sum(R2.map(r=>r.b)),ts=sum(R2.map(r=>r.spent)),ytdPace=Math.round(11/12*100);
- return`<div class="grid g2 g4">${kpi('account_balance',money(tb),tt('budget2026'))}${kpi('payments',money(Math.round(ts)),tt('spentYTD'),tt('ofBudget',{n:pct(ts,tb)}),pct(ts,tb)>ytdPace?'alert':'')}${kpi('construction',PROJ.length,tt('capProjects'))}${kpi('savings',money(sum(PROJ.map(p=>p.budget-p.spent))),tt('capRemaining'))}</div>
- <div class="card outlined fc_mt">${sh(tt('byCategory'),'',tt('paceNote',{n:ytdPace}))}${R2.sort((a,b)=>b.spent/b.b-a.spent/a.b).map(r=>hbar(tt('bc_'+r.c),r.spent,r.b,`${money(Math.round(r.spent))} / ${money(r.b)}`,r.spent>r.b?'bad':'')).join('')}</div>
- <section class="section">${sh(tt('capProjects'),btn('tonal','fc_projNew',tt('addProject'),'add'))}<div class="fc_cgrid">${PROJ.map(p=>{const i=p.phases.findIndex(x=>x.s==='active');return`<div class="card outlined fc_area"><div class="t-title-m">${esc(tx(p.name))}</div><div class="t-body-s muted">${esc(tx(p.fund))}</div>
-  ${hbar(tt('spentOf',{a:money(p.spent),b:money(p.budget)}),p.spent,p.budget,pct(p.spent,p.budget)+'%',p.spent>p.budget?'bad':'')}
-  <ol class="fc_phase">${p.phases.map(x=>`<li class="${x.s}">${ms(x.s==='done'?'check_circle':x.s==='active'?'pending':'radio_button_unchecked','sm')}<span class="grow">${esc(tx(x.n))}</span><span class="t-body-s muted">${esc(fMD(x.d))}</span></li>`).join('')}</ol>
-  ${i>=0?btn('text fc_areaBtn','fc_projNext',tt('advance'),'arrow_forward',{id:p.id}):tag('ok',tt('complete'))}</div>`}).join('')}</div></section>`}
-function projForm(e={}){st.redraw=projForm;dlgForm(tt('addProject'),fld(tt('fName')+' *',inp('name','text','maxlength="70" data-autofocus'),e.name,tt('hProject'))+r2(fld(tt('budgetL')+' *',inp('budget','number','min="1" inputmode="decimal"'),e.budget),fld(tt('funding'),inp('fund','text','maxlength="60"')))+fld(tt('phasesL')+' *',ta('phases',tt('phPhases')),e.phases,tt('hSteps')),'fc_projSave',tt('create'),e)}
 
 /* ---------- dashboard and reports ---------- */
 function stats(){const open=openWOs(),done90=WOS.filter(w=>w.status==='done'&&w.done&&dd(w.done)>=-90);
  const age=w=>-dd(w.created);const buckets=[open.filter(w=>age(w)<7).length,open.filter(w=>age(w)>=7&&age(w)<=30).length,open.filter(w=>age(w)>30).length];
- const avgDays=avg(done90.map(w=>diffD(w.created,w.done)));const comp=pmCompliance();const R2=budRows(),ts=sum(R2.map(r=>r.spent)),tb=sum(R2.map(r=>r.b));
+ const avgDays=avg(done90.map(w=>diffD(w.created,w.done||w.created)));const comp=pmCompliance();const spend=sum(WOS.filter(w=>w.done&&w.done.getFullYear()===TODAY.getFullYear()).map(woCost));
  const byA={};WOS.filter(w=>w.asset&&w.type==='repair'&&dd(w.created)>=-365).forEach(w=>{byA[w.asset]=byA[w.asset]||{n:0,c:0};byA[w.asset].n++;byA[w.asset].c+=woCost(w)});
  const top=Object.entries(byA).sort((a,b)=>b[1].n-a[1].n||b[1].c-a[1].c).slice(0,5);
  const byT={};open.forEach(w=>byT[w.type]=(byT[w.type]||0)+1);
- const months=[...Array(6)].map((_,i)=>addM(D(10,1),i-5));const created=months.map(m=>WOS.filter(w=>w.created.getMonth()===m.getMonth()&&w.created.getFullYear()===m.getFullYear()).length),closed=months.map(m=>WOS.filter(w=>w.done&&w.done.getMonth()===m.getMonth()&&w.done.getFullYear()===m.getFullYear()).length);
- return{open,buckets,avgDays,comp,ts,tb,top,byT,months,created,closed}}
-function vDash(){const S2=stats(),mxB=Math.max(...S2.buckets,1),mxT=Math.max(...Object.values(S2.byT),1),mxM=Math.max(...S2.created,...S2.closed,1);
+ const months=[...Array(6)].map((_,i)=>addM(new Date(TODAY.getFullYear(),TODAY.getMonth(),1),i-5));const created=months.map(m=>WOS.filter(w=>w.created.getMonth()===m.getMonth()&&w.created.getFullYear()===m.getFullYear()).length),closed=months.map(m=>WOS.filter(w=>w.done&&w.done.getMonth()===m.getMonth()&&w.done.getFullYear()===m.getFullYear()).length);
+ return{open,buckets,avgDays,comp,spend,top,byT,months,created,closed}}
+function vDash(){if(!WOS.length&&!ASSETS.length&&!ROOMS.length&&!REQS.length)return MH.emptyView('home_repair_service',tt('emDashT'),tt('emDashS'),canE()?`<div class="btn-row">${btn('filled','fc_sec',tt('sec_loc'),'map',{v:'loc'})}${btn('tonal','fc_woNew',tt('newWO'),'add')}</div>`:'');const S2=stats(),mxB=Math.max(...S2.buckets,1),mxT=Math.max(...Object.values(S2.byT),1),mxM=Math.max(...S2.created,...S2.closed,1);
  const att=attention();
- return`<div class="grid g2 g4">${kpi('assignment',S2.open.length,tt('backlog'),tt('urgentN',{n:S2.open.filter(w=>w.pri==='high').length}),'','fc_go',{sec:'wo'})}${kpi('timelapse',S2.avgDays.toFixed(1),tt('avgDays'),tt('last90'))}${kpi('verified',S2.comp.pct+'%',tt('pmComp'),tt('pmCompS',{a:S2.comp.ok,b:S2.comp.total}),S2.comp.pct<90?'alert':'','fc_go',{sec:'pm'})}${kpi('payments',pct(S2.ts,S2.tb)+'%',tt('budgetUsed'),money(Math.round(S2.ts))+' / '+money(S2.tb),'','fc_go',{sec:'bud'})}</div>
+ return`<div class="grid g2 g4">${kpi('assignment',S2.open.length,tt('backlog'),tt('urgentN',{n:S2.open.filter(w=>w.pri==='high').length}),'','fc_go',{sec:'wo'})}${kpi('timelapse',S2.avgDays.toFixed(1),tt('avgDays'),tt('last90'))}${kpi('verified',S2.comp.pct+'%',tt('pmComp'),tt('pmCompS',{a:S2.comp.ok,b:S2.comp.total}),S2.comp.pct<90?'alert':'','fc_go',{sec:'pm'})}${kpi('payments',money(Math.round(S2.spend)),tt('spendYear'),tt('spendYearS'))}</div>
  <div class="fc_cols fc_mt"><section class="card outlined">${sh(tt('needsAttn'))}${att.length?`<div class="list fc_mini">${att.slice(0,7).map(row).join('')}</div>`:empty(tt('allClear'))}</section>
  <section class="card outlined">${sh(tt('backlogAge'))}${[tt('age1'),tt('age2'),tt('age3')].map((l,i)=>hbar(l,S2.buckets[i],mxB,String(S2.buckets[i]),i===2&&S2.buckets[2]?'bad':'')).join('')}<div class="divider"></div>${sh(tt('openByType'))}${Object.entries(S2.byT).sort((a,b)=>b[1]-a[1]).map(([k,n])=>hbar(tt('type_'+k),n,mxT,String(n))).join('')}</section></div>
  <div class="fc_cols fc_mt"><section class="card outlined">${sh(tt('createdClosed'))}<div class="fc_vbars fc_pair">${S2.months.map((m,i)=>`<div class="fc_vb"><div class="fc_vbt2"><i class="a" style="height:${S2.created[i]/mxM*100}%" title="${S2.created[i]}"></i><i class="b" style="height:${S2.closed[i]/mxM*100}%" title="${S2.closed[i]}"></i></div><b class="t-body-s">${esc(fMs(m))}</b><span class="t-body-s muted num">${S2.created[i]}/${S2.closed[i]}</span></div>`).join('')}</div><div class="fc_legend"><span><i class="open"></i>${et('createdL')}</span><span><i class="done"></i>${et('closed')}</span></div></section>
  <section class="card outlined">${sh(tt('topAssets'),'',tt('last12'))}<div class="list fc_mini">${S2.top.map(([id,o])=>{const a=asset(id);return row({icon:CAT_IC[a.cat],tone:o.n>=4?'hi':'md',sq:1,title:tx(a.name),sub:tt('repairsLine',{n:o.n,c:money(Math.round(o.c))}),act:'fc_asset',data:{id},trail:lifeTag(a)})}).join('')}</div></section></div>
- <section class="section">${sh(tt('readiness'),'',tt('readinessS'))}${vReady()}</section>`}
+ `}
 function attention(){const A2=[];
  openWOs().filter(w=>w.pri==='high').forEach(w=>A2.push({icon:'priority_high',tone:'hi',title:tx(w.title),sub:`${code(w)} \u00b7 ${roomN(w.room)}`,act:'fc_wo',data:{id:w.id},trail:tag('bad',tt('urgent'))}));
  COMP.filter(c=>compState(c)==='over').forEach(c=>A2.push({icon:'gavel',tone:'hi',title:tx(c.title),sub:tt('cNext',{d:fDay(compNext(c))}),act:'fc_comp',data:{id:c.id},trail:tag('bad',tt('cs_over'))}));
@@ -638,265 +603,237 @@ function attention(){const A2=[];
  VEND.filter(v=>coiState(v)==='exp').forEach(v=>A2.push({icon:'shield',tone:'md',title:tt('coiExpT',{n:v.name}),sub:tt('coiExpOn',{d:fDay(v.coi)}),act:'fc_ven',data:{id:v.id},trail:tag('warn',tt('coiExp'))}));
  const low=PARTS.filter(isLow);if(low.length)A2.push({icon:'inventory_2',tone:'md',title:tt('attLow',{n:low.length}),sub:low.slice(0,3).map(p=>tx(p.name)).join(MH.lang==='ar'?'\u060c ':', '),act:'fc_go',data:{sec:'inv'},trail:tag('warn',tt('lowTag'))});
  const pb=BK.filter(b=>b.status==='pending'&&dd(b.day)>=0).length;if(pb)A2.push({icon:'meeting_room',tone:'pri',title:tt('attBk',{n:pb}),sub:tt('attBkS'),act:'fc_goTab',data:{sec:'book',tab:'req'},trail:tag('info',tt('review'))});
- const od=KEYS.filter(k=>keyState(k)==='overdue').length;if(od)A2.push({icon:'key',tone:'md',title:tt('attKeys',{n:od}),sub:'',act:'fc_go',data:{sec:'sec'},trail:''});
- return A2}
+  return A2}
 
 /* ---------- page shell: section navigation ---------- */
 const SECS=[['ops',[['dash','dashboard'],['req','inbox'],['wo','assignment'],['my','engineering'],['pm','event_repeat']]],['places',[['assets','inventory'],['loc','map'],['inv','inventory_2'],['vend','storefront']]],['campus',[['book','meeting_room'],['jan','cleaning_services'],['sec','shield_lock']]],['over',[['safe','health_and_safety'],['util','bolt'],['bud','account_balance']]]];
+const SOON=['jan','sec','util','bud'];
 const ALLSECS=SECS.flatMap(g=>g[1]);
-const MAIN={dash:['fc_woNew','add','newWO'],req:['fc_scan','edit_note','openForm'],wo:['fc_woNew','add','newWO'],my:['fc_woNew','add','newWO'],pm:['fc_pmNew','add','newPM'],assets:['fc_astNew','add','addAsset'],loc:['fc_woNew','add','newWO'],inv:['fc_partNew','add','addPart'],vend:['fc_venNew','add','addVendor'],book:['fc_bkNew','add','book'],jan:['fc_inspNew','fact_check','newInsp'],safe:['fc_incNew','report','reportInc'],sec:['fc_visNew','how_to_reg','signIn'],util:['fc_urNew','add','addReading'],bud:['fc_projNew','add','addProject']};
-const secBadge=k=>k==='req'?REQS.filter(r=>r.status==='new').length:k==='wo'?openWOs().length:k==='my'?openWOs().filter(w=>w.who===st.as&&dd(w.due)<=0).length:k==='safe'?COMP.filter(c=>compState(c)==='over').length:k==='book'?BK.filter(b=>b.status==='pending'&&dd(b.day)>=0).length:k==='inv'?PARTS.filter(isLow).length:0;
-const VIEWS={dash:()=>vDash(),req:()=>vReq(),wo:()=>vWO(),my:()=>vMy(),pm:()=>vPM(),assets:()=>vAssets(),loc:()=>vLoc(),inv:()=>vInv(),vend:()=>vVend(),book:()=>vBook(),jan:()=>vJan(),safe:()=>vSafe(),sec:()=>vSec(),util:()=>vUtil(),bud:()=>vBud()};
-function view(){if(!DB)return MH.deptHead(tt('mod'))+(FC_LOAD==='err'?`<div class="fc_errbox" role="alert">${ms('cloud_off')}<div><div>${et('loadErr')}</div>${btn('text','fc_reload',tt('retry'),'refresh')}</div></div>`:`<div class="fc_loading" role="status"><span class="fc_spin"></span>${et('loading')}</div>`);
+const MAIN={dash:['fc_woNew','add','newWO'],req:['fc_scan','edit_note','openForm'],wo:['fc_woNew','add','newWO'],my:['fc_woNew','add','newWO'],pm:['fc_pmNew','add','newPM'],assets:['fc_astNew','add','addAsset'],loc:['fc_roomNew','add','addRoom'],inv:['fc_partNew','add','addPart'],vend:['fc_venNew','add','addVendor'],book:['fc_bkNew','add','book'],safe:['fc_compLib','library_add','addCaList']};
+const soonView=()=>MH.emptyView('construction',tt('soonT'),tt('soonS'));
+const secBadge=k=>k==='req'?REQS.filter(r=>r.status==='new').length:k==='wo'?openWOs().length:k==='my'?openWOs().filter(w=>w.who&&w.who===st.as&&dd(w.due)<=0).length:k==='safe'?COMP.filter(c=>compState(c)==='over').length:k==='book'?BK.filter(b=>b.status==='pending'&&dd(b.day)>=0).length:k==='inv'?PARTS.filter(isLow).length:0;
+const VIEWS={dash:()=>vDash(),req:()=>vReq(),wo:()=>vWO(),my:()=>vMy(),pm:()=>vPM(),assets:()=>vAssets(),loc:()=>vLoc(),inv:()=>vInv(),vend:()=>vVend(),book:()=>vBook(),safe:()=>vSafe()};
+/* one cached read of everything the module shows; re-shaped only when new data arrives */
+let hydratedFrom=null;
+const load=()=>MH.loader('facility.all',()=>MH.db.q('FcLoad',{}));
+function ready(){const l=load();if(l.data&&l.data!==hydratedFrom){hydratedFrom=l.data;try{hydrate(l.data)}catch(e){console.error('[facility] hydrate',e)}
+  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)st.dlgFn()},0)}
+ return l}
+function view(){const l=ready();
+ if(!l.data)return MH.deptHead(tt('mod'))+(l.status==='error'?MH.errorView(l.error,'fc_reload'):MH.loadingView());
  const m=MAIN[st.sec];
- const rail=`<nav class="fc_rail" aria-label="${et('sections')}">${SECS.map(([g,items])=>`<div class="fc_rg">${et('g_'+g)}</div>${items.map(([k,ic])=>{const n=secBadge(k);return`<button class="fc_ri st ${st.sec===k?'on':''}" data-act="fc_sec" data-v="${k}" aria-current="${st.sec===k?'page':'false'}">${ms(ic)}<span class="grow">${et('sec_'+k)}</span>${n?`<span class="fc_rb num">${n}</span>`:''}</button>`}).join('')}`).join('')}</nav>`;
- const chips=`<div class="chips fc_secs" role="tablist" aria-label="${et('sections')}">${ALLSECS.map(([k,ic])=>{const n=secBadge(k);return`<button class="chip st ${st.sec===k?'on':''}" role="tab" aria-selected="${st.sec===k}" data-act="fc_sec" data-v="${k}">${ms(ic)}${et('sec_'+k)}${n?` <span class="fc_rb num">${n}</span>`:''}</button>`}).join('')}</div>`;
- let body;try{body=VIEWS[st.sec]()}catch(e){console.error('[facility]',e);body=`<div class="fc_errbox" role="alert">${ms('error')}<span>${et('viewErr')}</span></div>`}
- return MH.deptHead(tt('mod'),'go','departments',`<div class="btn-row">${btn('outlined','fc_scan',tt('report'),'qr_code_scanner',{id:''})}${btn('filled desk-only','fc_main',tt(m[2]),m[1])}</div>`)+chips+`<div class="fc_shell">${rail}<div class="fc_body"><div class="fc_ttl"><h2 class="t-title-l">${et('sec_'+st.sec)}</h2><span class="t-body-m muted">${et('secd_'+st.sec)}</span></div>${body}</div></div>`}
-function rr(keepQ){if(MH.view!=='facility'){MH.render();return}MH.render();if(keepQ){const i=$('#fc_q');if(i){i.focus();const n=i.value.length;try{i.setSelectionRange(n,n)}catch(e){}}}const c=document.querySelector('.fc_secs .chip.on');if(c&&c.scrollIntoView&&!keepQ){const p=c.parentElement;p.scrollLeft=c.offsetLeft-p.clientWidth/2+c.clientWidth/2*(document.documentElement.dir==='rtl'?-1:1)}}
+ const rail=`<nav class="fc_rail" aria-label="${et('sections')}">${SECS.map(([g,items])=>`<div class="fc_rg">${et('g_'+g)}</div>${items.map(([k,ic])=>{const n=secBadge(k);return`<button class="fc_ri st ${st.sec===k?'on':''}" data-act="fc_sec" data-v="${k}" aria-current="${st.sec===k?'page':'false'}">${ms(ic)}<span class="grow">${et('sec_'+k)}</span>${SOON.includes(k)?`<span class="fc_soon">${et('soon')}</span>`:n?`<span class="fc_rb num">${n}</span>`:''}</button>`}).join('')}`).join('')}</nav>`;
+ const chips=`<div class="chips fc_secs" role="tablist" aria-label="${et('sections')}">${ALLSECS.map(([k,ic])=>{const n=secBadge(k);return`<button class="chip st ${st.sec===k?'on':''}" role="tab" aria-selected="${st.sec===k}" data-act="fc_sec" data-v="${k}">${ms(ic)}${et('sec_'+k)}${n&&!SOON.includes(k)?` <span class="fc_rb num">${n}</span>`:''}</button>`}).join('')}</div>`;
+ let body;try{body=SOON.includes(st.sec)?soonView():VIEWS[st.sec]()}catch(e){console.error('[facility]',e);body=`<div class="fc_errbox" role="alert">${ms('error')}<span>${et('viewErr')}</span></div>`}
+ const mainBtn=m&&canE()?btn('filled desk-only','fc_main',tt(m[2]),m[1]):'';
+ return MH.deptHead(tt('mod'),'go','departments',`<div class="btn-row">${btn('outlined','fc_scan',tt('report'),'qr_code_scanner',{id:''})}${mainBtn}</div>`)+(l.status==='error'?`<div class="fc_errbox" role="alert">${ms('cloud_off')}<span>${esc(l.error&&l.error.message||tt('loadErr'))}</span></div>`:'')+chips+`<div class="fc_shell">${rail}<div class="fc_body"><div class="fc_ttl"><h2 class="t-title-l">${et('sec_'+st.sec)}</h2><span class="t-body-m muted">${et('secd_'+st.sec)}</span></div>${body}</div></div>`}
+function rr(keepQ){MH.render();if(MH.view!=='facility')return;if(keepQ){const i=$('#fc_q');if(i){i.focus();const n=i.value.length;try{i.setSelectionRange(n,n)}catch(e){}}}const c=document.querySelector('.fc_secs .chip.on');if(c&&!keepQ){const p=c.parentElement;p.scrollLeft=c.offsetLeft-p.clientWidth/2+c.clientWidth/2*(document.documentElement.dir==='rtl'?-1:1)}}
 const goSec=(sec,patch={})=>{st.sec=sec;Object.assign(st,patch);if(MH.view!=='facility')MH.go('facility');else{rr();window.scrollTo(0,0)}};
 const v=id=>{const e=$(id);return e?e.value:''};
+const MH_isDesk=()=>matchMedia('(min-width:840px)').matches;
+/* ---------- writes ---------- */
+const dbm=(op,vars)=>MH.db.m(op,vars);
+/* run one or more saved steps; on success refresh the data and show a message; on failure show the server's message */
+async function seq(el,fn,ok,icon,opt={}){const b=el&&el.tagName==='BUTTON'?el:null;if(b){b.disabled=true;b.setAttribute('aria-busy','true')}
+ try{const r=await fn();if(opt.close)closeDlg();if(opt.after)st.afterLoad=()=>opt.after(r);if(ok)snack(ok,icon||'check_circle');return r===undefined?true:r}
+ catch(e){snack((e&&e.message)||t('genericErr'),'error');return null}
+ finally{MH.invalidate('facility.');MH.render();if(b&&b.isConnected){b.disabled=false;b.removeAttribute('aria-busy')}}}
+const WRITE=new Set(['fc_woNew','fc_woEdit','fc_woSave','fc_woSt','fc_done','fc_signSave','fc_ck','fc_photo','fc_cmt','fc_tStart','fc_tStop','fc_labAdd','fc_ptAdd','fc_procPick','fc_procAdd','fc_rqOk','fc_rqNo','fc_rqNoGo','fc_rqMerge','fc_rqMergeGo','fc_pmGen','fc_pmGenAll','fc_pmOn','fc_pmNew','fc_pmEdit','fc_pmSave','fc_mRead','fc_mSave','fc_astNew','fc_astEdit','fc_astSave','fc_bldNew','fc_bldSave','fc_roomNew','fc_roomEdit','fc_roomSave','fc_partNew','fc_partEdit','fc_partSave','fc_adj','fc_adjSave','fc_lowPO','fc_poNew','fc_poAdd','fc_poDel','fc_poGo','fc_venNew','fc_venEdit','fc_venSave','fc_bkNew','fc_bkSave','fc_bkOk','fc_bkNo','fc_bkDel','fc_dep','fc_compLib','fc_compSave','fc_compWO','fc_main','fc_inspWO']);
+const MANAGE=new Set(['fc_poCancel']);
 
 /* ---------- actions ---------- */
 const A={
- fc_reload:()=>loadParts(),
- fc_sec:d=>goSec(d.v),fc_go:d=>{closeDlg();goSec(d.sec||'dash')},fc_goTab:d=>{closeDlg();const k={book:'bkTab',safe:'safeTab',inv:'invTab',sec:'secTab'}[d.sec];goSec(d.sec,k?{[k]:d.tab}:{})},
- fc_main:()=>{const m=MAIN[st.sec];A[m[0]]({id:''})},
+ fc_reload:()=>{MH.invalidate('facility.');MH.render()},
+ fc_sec:d=>goSec(d.v),fc_go:d=>{closeDlg();goSec(d.sec||'dash')},fc_goTab:d=>{closeDlg();const k={book:'bkTab',safe:'safeTab',inv:'invTab'}[d.sec];goSec(d.sec,k?{[k]:d.tab}:{})},
+ fc_main:()=>{const m=MAIN[st.sec];if(m)A[m[0]]({id:''})},
  fc_fset:d=>{grab();st.f[d.k]=d.v;st.redraw({})},
  /* work orders */
  fc_woF:d=>{st.woF=d.v;rr()},fc_woX:d=>{st.woX[d.v]=!st.woX[d.v];rr()},fc_woT:d=>{st.woX.type=st.woX.type===d.v?'':d.v;rr()},
  fc_wo:d=>woDlg(d.id),
- fc_woNew:d=>{const a=d.asset&&asset(d.asset);openWOForm(a?{asset:a.id,room:a.room,ven:a.ven}:d.room?{room:d.room}:d.ven?{ven:d.ven,who:''}:{})},
- fc_woEdit:d=>{const w=wo(d.id);st.f={id:w.id,title:tx(w.title),desc:tx(w.desc),type:w.type,recur:w.recur,pri:w.pri,room:w.room,asset:w.asset,who:w.who,team:w.team,ven:w.ven,due:iso(w.due),steps:w.steps.map(s=>tx(s.t)).join('\n')};woForm()},
- fc_woSave:()=>{grab();const f=st.f,e={},due=pd(f.due);if((f.title||'').trim().length<3)e.title=tt('eTitle');if(!f.room)e.room=tt('eLoc');if(!due)e.due=tt('eDate');else if(!f.id&&dd(due)<0)e.due=tt('ePast');
-  if(hasErr(e))return woForm(e);const steps=stepsOf(f.steps);const o={desc:f.desc.trim(),type:f.type,recur:f.recur,pri:f.pri,room:f.room,asset:f.asset,team:f.team,ven:f.ven,due};
-  if(f.id){const w=wo(f.id),old=w.steps;if(f.title.trim()!==tx(w.title))w.title=f.title.trim();if(o.desc===tx(w.desc))delete o.desc;Object.assign(w,o);if(w.who!==f.who){w.who=f.who;w.log.push(LG(now(),'me','assign',{u:f.who}))}w.steps=steps.map(s=>old.find(x=>tx(x.t)===s)||{t:s,d:false});rr();woDlg(w.id);snack(tt('saved'));return}
-  const w=newWO({title:f.title.trim(),who:f.who,...o,steps:steps.map(s=>({t:s,d:false}))});closeDlg();if(st.sec!=='wo'&&st.sec!=='my'&&st.sec!=='loc')st.sec='wo';st.woF='active';st.woX={};goSec(st.sec);snack(tt('created',{c:code(w)}),'assignment')},
- fc_woSt:d=>setStatus(wo(d.id),d.s),
+ fc_woNew:d=>{const a=d.asset&&asset(d.asset);openWOForm(a?{asset:a.id,room:a.room,ven:a.ven}:d.room?{room:d.room}:d.ven?{ven:d.ven}:{})},
+ fc_woEdit:d=>{const w=wo(d.id);st.f={id:w.id,title:w.title,desc:w.desc,type:w.type,recur:w.recur,pri:w.pri,room:w.room,asset:w.asset,who:w.who,team:w.team,ven:w.ven,due:iso(w.due),steps:w.steps.map(s=>s.t).join('\n')};woForm()},
+ fc_woSave:async(d,el)=>{grab();const f=st.f,e={},due=pd(f.due);if((f.title||'').trim().length<3)e.title=tt('eTitle');if(!f.room&&ROOMS.length)e.room=tt('eLoc');if(!due)e.due=tt('eDate');else if(!f.id&&dd(due)<0)e.due=tt('ePast');
+  if(hasErr(e))return woForm(e);const steps=stepsOf(f.steps);const o={title:f.title.trim(),desc:f.desc.trim(),pri:f.pri,type:f.type,room:f.room,asset:f.asset,who:f.who.trim(),team:f.team,ven:f.ven,due,recur:f.recur};
+  if(f.id){const w=wo(f.id);await seq(el,async()=>{await dbm('FcUpdateWorkOrder',{id:w.id,title:o.title,description:o.desc||null,priority:o.pri,kind:o.type,roomId:o.room||null,assetId:o.asset||null,assignee:o.who||null,team:o.team,vendorId:o.ven||null,dueOn:iso(due),recur:o.recur});
+    for(const s of w.steps)if(!steps.includes(s.t))await dbm('FcDeleteWoStep',{id:s.id});
+    let pos=Math.max(0,...w.steps.map(s=>s.pos));for(const s of steps)if(!w.steps.some(x=>x.t===s))await dbm('FcAddWoStep',{woId:w.id,position:++pos,text:s})},tt('saved'),null,{after:()=>woDlg(w.id)});st.f={};return}
+  const id=await seq(el,()=>createWO({...o,steps,src:'staff'}),null);if(id){st.f={};closeDlg();snack(tt('created',{c:'WO-'+String(st.lastN).padStart(4,'0')}),'assignment');if(!['wo','my','loc','dash'].includes(st.sec))st.sec='wo';st.woF='active';st.woX={};goSec(st.sec)}},
+ fc_woSt:(d,el)=>setStatus(wo(d.id),d.s,el),
  fc_done:d=>signDlg(d.id),
- fc_signSave:()=>{grab();const w=wo(st.f.wo),e={};if(w.steps.some(x=>!x.d))e.steps=1;if(!st.f.ok)e.ok=tt('eSafe');if(hasErr(e))return signDlg(w.id,e);
-  const n=completeWO(w,st.f.by,st.f.note.trim());st.f={};rr();woDlg(w.id);snack(n?tt('doneNext',{c:code(n)}):tt('doneMsg',{c:code(w)}),'task_alt')},
- fc_ck:d=>{const w=wo(d.id),s=w.steps[+d.i];s.d=!s.d;rr();woDlg(w.id)},
- fc_photo:d=>{const w=wo(d.id);w.photos[d.k]=!w.photos[d.k];woDlg(w.id);if(w.photos[d.k])snack(tt('photoAdded'),'image')},
- fc_cmt:d=>{const w=wo(d.id),x=v('#fc_cm').trim();if(!x){st.cmErr=true;woDlg(w.id);return}w.log.push(LG(now(),'me','comment',{txt:x}));rr();woDlg(w.id);snack(tt('commented'),'chat')},
- fc_tStart:d=>{const w=wo(d.id);startTimer(w,MH.view==='facility'&&st.sec==='my'?st.as:(v('#fc_lab_u')||w.who||st.as));rr();if($('#dlg').classList.contains('on'))woDlg(w.id);snack(tt('timerStarted'),'timer')},
- fc_tStop:d=>{const w=wo(d.id),m=stopTimer(w);rr();if($('#dlg').classList.contains('on'))woDlg(w.id);snack(tt('timeLogged',{n:m}),'timer_off')},
- fc_labAdd:d=>{const w=wo(d.id),m=+v('#fc_lab_m');if(!Number.isInteger(m)||m<1||m>720){st.labErr=true;woDlg(w.id);return}const u=v('#fc_lab_u');w.labor.push({u,mins:m,at:now()});w.log.push(LG(now(),u,'time',{mins:m}));rr();woDlg(w.id);snack(tt('timeLogged',{n:m}),'timer')},
- fc_ptAdd:d=>{const w=wo(d.id),p=part(v('#fc_pt_p')),q=+v('#fc_pt_q');if(!Number.isInteger(q)||q<1){st.ptErr=tt('eQty');woDlg(w.id);return}if(q>qtyOf(p)){st.ptErr=tt('eStock',{n:qtyOf(p),u:tx(p.u)});woDlg(w.id);return}
-  let left=q;Object.keys(p.qty).sort((a,b)=>p.qty[b]-p.qty[a]).forEach(k=>{const t2=Math.min(left,p.qty[k]);p.qty[k]-=t2;left-=t2});w.parts.push({p:p.id,q,cost:p.cost});w.log.push(LG(now(),'me','part',{p:p.id,q}));rr();woDlg(w.id);snack(isLow(p)?tt('nowLow',{n:tx(p.name)}):tt('partUsed'),isLow(p)?'warning':'build')},
+ fc_signSave:async(d,el)=>{grab();const w=wo(st.f.wo),e={};if(w.steps.some(x=>!x.d))e.steps=1;if(!(st.f.by||'').trim())e.by=tt('eName');if(!st.f.ok)e.ok=tt('eSafe');if(hasErr(e))return signDlg(w.id,e);
+  const by=st.f.by.trim(),note=st.f.note.trim();const r=await seq(el,()=>completeWO(w,by,note),null,null,{after:()=>woDlg(w.id)});if(r!==null){st.f={};snack(r?tt('doneNext',{c:'WO-'+String(st.lastN).padStart(4,'0')}):tt('doneMsg',{c:code(w)}),'task_alt')}},
+ fc_ck:(d,el)=>{const w=wo(d.id),s=w.steps[+d.i];seq(el,()=>dbm('FcSetWoStep',{id:s.id,done:!s.d}))},
+ fc_photo:(d,el)=>{const w=wo(d.id),p={...w.photos,[d.k]:!w.photos[d.k]};seq(el,()=>dbm('FcSetWoExtras',{id:w.id,photoBefore:p.before,photoAfter:p.after,vendorCostCents:cents(w.vcost)}),p[d.k]?tt('photoMarked'):null,'image')},
+ fc_cmt:(d,el)=>{const w=wo(d.id),x=v('#fc_cm').trim();if(!x){st.cmErr=true;woDlg(w.id);return}seq(el,()=>dbm('FcAddWoComment',{woId:w.id,text:x}),tt('commented'),'chat')},
+ fc_tStart:(d,el)=>{const w=wo(d.id);const u=(st.sec==='my'&&MH.view==='facility'&&!$('#dlg').classList.contains('on'))?st.as:(v('#fc_lab_u')||w.who||st.as);const p=startTimer(w,u);if(p)seq(el,()=>p,tt('timerStarted'),'timer');else{rr();if($('#dlg').classList.contains('on'))woDlg(w.id);snack(tt('timerStarted'),'timer')}},
+ fc_tStop:(d,el)=>{const w=wo(d.id);seq(el,()=>stopTimer(w)).then(m=>{if(m)snack(tt('timeLogged',{n:m}),'timer_off')})},
+ fc_labAdd:(d,el)=>{const w=wo(d.id),m=+v('#fc_lab_m'),r=v('#fc_lab_r'),u=v('#fc_lab_u').trim();if(!Number.isInteger(m)||m<1||m>720||!u||(r!==''&&!(+r>=0))){st.labErr=true;woDlg(w.id);return}seq(el,()=>dbm('FcAddWoLabor',{woId:w.id,person:u,minutes:m,rateCents:cents(r)}),tt('timeLogged',{n:m}),'timer')},
+ fc_ptAdd:(d,el)=>{const w=wo(d.id),p=part(v('#fc_pt_p')),q=+v('#fc_pt_q');if(!Number.isInteger(q)||q<1){st.ptErr=tt('eQty');woDlg(w.id);return}if(q>p.qty){st.ptErr=tt('eStock',{n:p.qty,u:p.u});woDlg(w.id);return}
+  seq(el,()=>dbm('FcUseWoPart',{woId:w.id,partId:p.id,qty:q,unitCostCents:cents(p.cost)}),p.qty-q<=p.min?tt('nowLow',{n:p.name}):tt('partUsed'),p.qty-q<=p.min?'warning':'build')},
  fc_procPick:d=>procDlg(d.id),fc_procRetry:()=>{st.procs.status='idle';if(st.procFor&&$('#dlg').classList.contains('on'))procDlg(st.procFor);else loadProcs(rr)},
- fc_procAdd:d=>{const w=wo(d.id),p=st.procs.list.find(x=>x.id===d.p);w.steps.push(...p.steps.map(s=>({t:s,d:false})));w.log.push(LG(now(),'me','comment',{txt:P('Added procedure: '+p.title.en,'\u0623\u064f\u0636\u064a\u0641 \u0625\u062c\u0631\u0627\u0621: '+p.title.ar)}));rr();woDlg(w.id);snack(tt('procAdded'),'checklist')},
+ fc_procAdd:(d,el)=>{const w=wo(d.id),p=st.procs.list.find(x=>x.id===d.p);let pos=Math.max(0,...w.steps.map(s=>s.pos));
+  seq(el,async()=>{for(const s of p.steps)await dbm('FcAddWoStep',{woId:w.id,position:++pos,text:L(s)})},tt('procAdded'),'checklist',{after:()=>woDlg(w.id)})},
  /* requests */
  fc_reqTab:d=>{st.reqTab=d.v;rr()},
- fc_rqOk:d=>{const r=REQS.find(x=>x.id===d.id),w=approveReq(r);rr();woDlg(w.id);snack(tt('reqApproved',{c:code(w)}))},
+ fc_rqOk:async(d,el)=>{const r=REQS.find(x=>x.id===d.id);const id=await seq(el,()=>approveReq(r),null,null,{after:x=>woDlg(x)});if(id)snack(tt('reqApproved',{c:'WO-'+String(st.lastN).padStart(4,'0')}))},
  fc_rqNo:d=>declineDlg(d.id),
- fc_rqNoGo:()=>{grab();const f=st.f,e={};if(f.reason==='other'&&!(f.note||'').trim())e.note=tt('eReason');if(hasErr(e))return declineDlg(f.rq,e);const r=REQS.find(x=>x.id===f.rq);r.status='declined';r.reason=f.reason;r.reasonNote=f.note.trim();st.f={};closeDlg();rr();snack(tt('reqDeclined'),'block')},
+ fc_rqNoGo:(d,el)=>{grab();const f=st.f,e={};if(f.reason==='other'&&!(f.note||'').trim())e.note=tt('eReason');if(hasErr(e))return declineDlg(f.rq,e);seq(el,()=>dbm('FcDeclineRequest',{id:f.rq,reason:f.reason,reasonNote:f.note.trim()||null}),tt('reqDeclined'),'block',{close:true}).then(r=>{if(r)st.f={}})},
  fc_rqMerge:d=>mergeDlg(d.id),
- fc_rqMergeGo:d=>{const x=document.querySelector('#dlg input[name="fc_mg"]:checked');if(!x)return mergeDlg(d.id,true);const r=REQS.find(y=>y.id===d.id),w=wo(x.value);r.status='merged';r.wo=w.id;w.log.push(LG(now(),'me','merge',{c:'R-'+String(r.id.slice(2)).padStart(4,'0')}));if(r.urgent&&w.pri!=='high')w.pri='high';closeDlg();rr();snack(tt('merged',{c:code(w)}),'call_merge')},
+ fc_rqMergeGo:(d,el)=>{const x=document.querySelector('#dlg input[name="fc_mg"]:checked');if(!x)return mergeDlg(d.id,true);const r=REQS.find(y=>y.id===d.id),w=wo(x.value);
+  seq(el,()=>dbm('FcMergeRequest',{id:r.id,woId:w.id,note:reqCode(r)+': '+reqTitle(r)}),tt('merged',{c:code(w)}),'call_merge',{close:true})},
  fc_scan:d=>{closeDlg();scanStart(d.id||'')},
- fc_scanPick:()=>{openDlg(head(et('simScan'))+`<div class="dlg-body fc_dlgb"><p class="t-body-m muted">${et('pickSticker')}</p><div class="list">${ASSETS.map(a=>row({icon:'qr_code_2',tone:'ter',title:tx(a.name),sub:`${a.tag} \u00b7 ${roomN(a.room)}`,act:'fc_scan',data:{id:a.id}})).join('')}</div></div>`)},
- fc_sLoc:d=>{grabS();st.s.room=d.v;st.s.item='';st.s.err.room=false;drawScan()},
+ fc_scanPick:()=>{if(!ASSETS.length){snack(tt('emAstT'),'info');return}openDlg(head(et('simScan'))+`<div class="dlg-body fc_dlgb"><p class="t-body-m muted">${et('pickSticker')}</p><div class="list">${ASSETS.map(a=>row({icon:'qr_code_2',tone:'ter',title:tx(a.name),sub:`${a.tag} \u00b7 ${roomN(a.room)}`,act:'fc_scan',data:{id:a.id}})).join('')}</div></div>`)},
+ fc_sLoc:d=>{grabS();st.s.room=d.v;st.s.loc=roomN(d.v);st.s.item='';st.s.err.room=false;drawScan()},
  fc_sIss:d=>{grabS();st.s.issue=d.v;st.s.err.issue=false;drawScan()},
  fc_sUrg:()=>{grabS();st.s.urgent=!st.s.urgent;drawScan()},
- fc_sSend:()=>{grabS();const s=st.s;s.err={issue:!s.issue,room:!s.asset&&!s.room,contact:s.contact.trim()&&!okEmail(s.contact.trim())&&!okPhone(s.contact)};if(s.err.issue||s.err.room||s.err.contact)return drawScan();
-  st.rn++;const r={id:'rq'+st.rn,at:now(),room:s.room,asset:s.asset||s.item,issue:s.issue,urgent:s.urgent,note:s.note.trim(),name:s.name.trim(),contact:s.contact.trim(),photo:s.photo,src:s.asset?'qr':'form',status:'new',wo:'',reason:''};REQS.unshift(r);s.done=r;drawScan();rr()},
+ fc_sSend:async(d,el)=>{grabS();const s=st.s,a=asset(s.asset||s.item),loc=(a?roomN(a.room)!=='\u2014'?roomN(a.room):a.name:(s.loc||'').trim());
+  s.err={issue:!s.issue,room:loc.length<2,contact:s.contact.trim()&&!okEmail(s.contact.trim())&&!okPhone(s.contact)};if(s.err.issue||s.err.room||s.err.contact)return drawScan();
+  /* the public insert: same operation a QR sticker uses for people who are not signed in */
+  try{el.disabled=true;const res=await MH.db.m('FcSubmitRequest',{orgId:MH.org.id,issue:s.issue,location:loc.slice(0,120),assetTag:a?a.tag:null,urgent:!!s.urgent,note:s.note.trim()||null,reporterName:s.name.trim()||null,contact:s.contact.trim()||null,source:s.asset?'qr':'form'});s.done={id:(res&&res.fcRequest_insert&&res.fcRequest_insert.id)||'',urgent:s.urgent};MH.invalidate('facility.');drawScan();MH.render()}
+  catch(e){snack(e.message||t('genericErr'),'error');if(el.isConnected)el.disabled=false}},
  /* PM */
  fc_pmView:d=>{st.pmView=d.v;rr()},fc_pmMon:d=>{st.pmMonth=addM(st.pmMonth,+d.d);rr()},
  fc_pm:d=>pmDlg(d.id),fc_pmDay:d=>pmDayDlg(d.d),
- fc_pmGen:d=>{const p=PMS.find(x=>x.id===d.id);if(pmOpen(p))return;const w=pmGen(p,p.trig==='meter'?add(TODAY,3):undefined);rr();pmDlg(p.id);snack(tt('genDone',{c:code(w)}),'add_task')},
- fc_pmOn:d=>{const p=PMS.find(x=>x.id===d.id);p.on=!p.on;pmTick();rr();pmDlg(p.id);snack(tt(p.on?'pmOn':'pmPaused'),'event_repeat')},
- fc_pmNew:()=>{st.f={title:'',trig:'time',freq:'month',next:iso(add(TODAY,7)),lead:'7',meterAsset:'',every:'',room:'',asset:'',who:'u1',ven:'',pri:'med',steps:''};pmForm()},
- fc_pmEdit:d=>{const p=PMS.find(x=>x.id===d.id);st.f={id:p.id,title:tx(p.title),trig:p.trig,freq:p.freq,next:iso(p.next),lead:String(p.lead),meterAsset:p.meterAsset,every:p.every?String(p.every):'',room:p.room,asset:p.asset,who:p.who,ven:p.ven,pri:p.pri,steps:(p.steps||[]).map(tx).join('\n')};pmForm()},
- fc_pmSave:()=>{grab();const f=st.f,e={};if((f.title||'').trim().length<3)e.title=tt('eTitle');if(!f.room)e.room=tt('eLoc');
+ fc_pmGen:(d,el)=>{const p=PMS.find(x=>x.id===d.id);if(pmOpen(p))return;seq(el,()=>pmGen(p,p.trig==='meter'?add(TODAY,3):undefined),tt('genDone',{c:'WO'}),'add_task',{after:()=>pmDlg(p.id)})},
+ fc_pmGenAll:(d,el)=>{const due=pmDueNow();seq(el,async()=>{for(const p of due)await pmGen(p,p.trig==='meter'?add(TODAY,3):undefined)},tt('genMany',{n:due.length}),'add_task')},
+ fc_pmOn:(d,el)=>{const p=PMS.find(x=>x.id===d.id);seq(el,()=>dbm('FcSetPmActive',{id:p.id,active:!p.on}),tt(p.on?'pmPaused':'pmOn'),'event_repeat')},
+ fc_pmNew:()=>{st.f={title:'',trig:'time',freq:'month',next:iso(add(TODAY,7)),lead:'7',meterAsset:'',every:'',room:'',asset:'',who:'',ven:'',pri:'med',steps:''};pmForm()},
+ fc_pmEdit:d=>{const p=PMS.find(x=>x.id===d.id);st.f={id:p.id,title:p.title,trig:p.trig,freq:p.freq,next:iso(p.next),lead:String(p.lead),meterAsset:p.meterAsset,every:p.every?String(p.every):'',room:p.room,asset:p.asset,who:p.who,ven:p.ven,pri:p.pri,steps:p.steps.join('\n')};pmForm()},
+ fc_pmSave:async(d,el)=>{grab();const f=st.f,e={};if((f.title||'').trim().length<3)e.title=tt('eTitle');if(!f.room&&ROOMS.length)e.room=tt('eLoc');
   if(f.trig==='time'){const nx=pd(f.next),ld=+f.lead;if(!nx)e.next=tt('eDate');else if(dd(nx)<0)e.next=tt('ePast');if(f.lead===''||!Number.isInteger(ld)||ld<0||ld>60)e.lead=tt('eLead')}else{if(!f.meterAsset)e.meterAsset=tt('eMeter');const ev=+f.every;if(!Number.isInteger(ev)||ev<1)e.every=tt('eEvery')}
-  if(hasErr(e))return pmForm(e);const o={trig:f.trig,room:f.room,asset:f.asset||(f.trig==='meter'?f.meterAsset:''),who:f.who,ven:f.ven,pri:f.pri,steps:stepsOf(f.steps)};
-  if(f.trig==='time')Object.assign(o,{freq:f.freq,next:pd(f.next),lead:+f.lead});else{const m=asset(f.meterAsset).meter;Object.assign(o,{meterAsset:f.meterAsset,every:+f.every,lastAt:f.id&&PMS.find(x=>x.id===f.id).meterAsset===f.meterAsset?PMS.find(x=>x.id===f.id).lastAt:m.val})}
-  let p;if(f.id){p=PMS.find(x=>x.id===f.id);if(f.title.trim()!==tx(p.title))p.title=f.title.trim();Object.assign(p,o)}else{p=Object.assign({id:'pm'+Date.now(),title:f.title.trim(),on:true,team:'maint',cat:'gen',freq:'month',next:TODAY,lead:7,every:0,lastAt:0,meterAsset:''},o);PMS.push(p)}
-  const made=pmTick();st.f={};closeDlg();st.pmView='list';goSec('pm');snack(made.length?tt('pmMadeWO',{c:code(made[0])}):tt(f.id?'saved':'pmMade'),'event_repeat')},
+  if(hasErr(e))return pmForm(e);const meter=f.trig==='meter'&&asset(f.meterAsset);const old=f.id&&PMS.find(x=>x.id===f.id);
+  const vars={title:f.title.trim(),trigger:f.trig,frequency:f.trig==='time'?f.freq:null,nextDue:f.trig==='time'?f.next:null,leadDays:f.trig==='time'?+f.lead:0,meterAssetId:meter?meter.id:null,everyUnits:meter?+f.every:null,lastAt:meter?(old&&old.meterAsset===meter.id?old.lastAt:(meter.meter?meter.meter.val:0)):null,roomId:f.room||null,assetId:f.asset||(meter?meter.id:null),assignee:f.who.trim()||null,vendorId:f.ven||null,priority:f.pri,steps:stepsOf(f.steps).join('\n')||null};
+  const r=await seq(el,()=>f.id?dbm('FcUpdatePm',{id:f.id,...vars}):dbm('FcAddPm',vars),tt(f.id?'saved':'pmMade'),'event_repeat',{close:true});if(r){st.f={};st.pmView='list';goSec('pm')}},
  fc_mRead:d=>{const a=asset(d.id);st.f={a:a.id,v:'',at:iso(TODAY)};readingForm()},
- fc_mSave:()=>{grab();const f=st.f,a=asset(f.a),e={},val=+f.v,at=pd(f.at);if(f.v===''||isNaN(val))e.v=tt('eNumber');else if(val<a.meter.val)e.v=tt('eLower',{n:nf(a.meter.val)});if(!at)e.at=tt('eDate');else if(dd(at)>0)e.at=tt('eFuture');if(hasErr(e))return readingForm(e);
-  a.meter.val=val;METERLOG.push({a:a.id,at,v:val});const made=pmTick();closeDlg();rr();snack(made.length?tt('meterTriggered',{c:code(made[0])}):tt('readingSaved'),made.length?'notifications_active':'speed')},
+ fc_mSave:async(d,el)=>{grab();const f=st.f,a=asset(f.a),e={},val=+f.v,at=pd(f.at);if(f.v===''||isNaN(val))e.v=tt('eNumber');else if(val<a.meter.val)e.v=tt('eLower',{n:nf(a.meter.val)});if(!at)e.at=tt('eDate');else if(dd(at)>0)e.at=tt('eFuture');if(hasErr(e))return readingForm(e);
+  /* a reading that passes a meter schedule's next service point creates its work order */
+  const trig=PMS.filter(p=>p.on&&p.trig==='meter'&&p.meterAsset===a.id&&!pmOpen(p)&&val>=meterNext(p));
+  await seq(el,async()=>{await dbm('FcAddMeterReading',{assetId:a.id,value:val,readOn:f.at});for(const p of trig)await pmGen(p,add(TODAY,3))},trig.length?tt('meterTriggered',{c:'WO'}):tt('readingSaved'),trig.length?'notifications_active':'speed',{close:true});st.f={}},
  /* assets */
  fc_astView:d=>{st.astView=d.v;rr()},fc_astF:d=>{st.astF=d.v;rr()},fc_tree:d=>{st.open[d.id]=st.open[d.id]===0?1:0;rr()},
- fc_asset:d=>assetDlg(d.id),fc_doc:d=>snack(tt('docDemo',{n:d.n}),'description'),
- fc_print:()=>snack(tt('printed',{n:ASSETS.length}),'print'),
+ fc_asset:d=>assetDlg(d.id),
+ fc_print:()=>snack(tt('printSoon'),'print'),
  fc_astNew:()=>{st.f={name:'',cat:'hvac',room:'',cond:'good',ven:'',buy:iso(TODAY),warr:'',cost:'',life:'15',repl:'',mu:''};astForm()},
- fc_astEdit:d=>{const a=asset(d.id);st.f={id:a.id,name:tx(a.name),cat:a.cat,room:a.room,cond:a.cond,ven:a.ven,buy:iso(a.buy),warr:iso(a.warr),cost:String(a.cost||''),life:String(a.life),repl:String(a.repl||''),mu:a.meter?a.meter.unit:''};astForm()},
- fc_astSave:()=>{grab();const f=st.f,e={},b=pd(f.buy),w=pd(f.warr),life=+f.life;if(!(f.name||'').trim())e.name=tt('eName');if(!f.room)e.room=tt('eLoc');if(!b)e.buy=tt('eDate');else if(dd(b)>0)e.buy=tt('eFuture');if(f.cost!==''&&!(+f.cost>=0))e.cost=tt('eCost');if(!Number.isInteger(life)||life<1||life>60)e.life=tt('eLife');if(b&&w&&w<b)e.warr=tt('eWarr');
-  if(hasErr(e))return astForm(e);const o={cat:f.cat,room:f.room,cond:f.cond,ven:f.ven,buy:b,warr:w,cost:+f.cost||0,life,repl:+f.repl||+f.cost||0};
-  let a;if(f.id){a=asset(f.id);if(f.name.trim()!==tx(a.name))a.name=f.name.trim();Object.assign(a,o);if(f.mu&&!a.meter)a.meter={unit:f.mu,val:0};if(!f.mu)a.meter=null}
-  else{const mx=Math.max(...ASSETS.map(x=>+x.tag.slice(3)));a={id:'a'+Date.now(),tag:'MH-'+String(mx+1).padStart(4,'0'),name:f.name.trim(),docs:[],hist:[],meter:f.mu?{unit:f.mu,val:0}:null,...o};ASSETS.push(a)}
-  st.f={};rr();assetDlg(a.id);snack(f.id?tt('saved'):tt('assetAdded',{c:a.tag}),'qr_code_2')},
+ fc_astEdit:d=>{const a=asset(d.id);st.f={id:a.id,tag:a.tag,name:a.name,cat:a.cat,room:a.room,cond:a.cond,ven:a.ven,buy:iso(a.buy),warr:iso(a.warr),cost:a.cost?String(a.cost):'',life:String(a.life),repl:a.repl?String(a.repl):'',mu:a.meter?a.meter.unit:''};astForm()},
+ fc_astSave:async(d,el)=>{grab();const f=st.f,e={},b=pd(f.buy),w=pd(f.warr),life=+f.life;if(!(f.name||'').trim())e.name=tt('eName');if(!f.room&&ROOMS.length)e.room=tt('eLoc');if(!b)e.buy=tt('eDate');else if(dd(b)>0)e.buy=tt('eFuture');if(f.cost!==''&&!(+f.cost>=0))e.cost=tt('eCost');if(f.repl!==''&&!(+f.repl>=0))e.repl=tt('eCost');if(!Number.isInteger(life)||life<1||life>60)e.life=tt('eLife');if(b&&w&&w<b)e.warr=tt('eWarr');
+  if(hasErr(e))return astForm(e);const tag2=f.id?f.tag:nextTag();const vars={tag:tag2,name:f.name.trim(),category:f.cat,roomId:f.room||null,condition:f.cond,vendorId:f.ven||null,purchasedOn:f.buy,costCents:cents(f.cost),lifeYears:life,replacementCents:cents(f.repl||f.cost),warrantyEnds:f.warr||null,meterUnit:f.mu||null};
+  const r=await seq(el,()=>f.id?dbm('FcUpdateAsset',{id:f.id,...vars}):dbm('FcAddAsset',vars),f.id?tt('saved'):tt('assetAdded',{c:tag2}),'qr_code_2',{close:true,after:x=>{const id=f.id||(x&&x.fcAsset_insert&&x.fcAsset_insert.id);if(id)assetDlg(id)}});if(r)st.f={}},
  /* locations */
  fc_floor:d=>{st.floor=d.v;st.room='';rr()},
  fc_room:d=>{const r=room(d.id);if(!r)return;closeDlg();st.floor=r.f;st.room=r.id;goSec('loc');const p=document.querySelector('.fc_rp');if(p&&!MH_isDesk())p.scrollIntoView({block:'start'})},
+ fc_bldNew:()=>{st.f={name:''};bldForm()},
+ fc_bldSave:async(d,el)=>{grab();if(!(st.f.name||'').trim())return bldForm({name:tt('eName')});const r=await seq(el,()=>dbm('FcAddBuilding',{name:st.f.name.trim()}),tt('bldAdded'),'apartment',{close:true});if(r)st.f={}},
+ fc_roomNew:()=>{if(!BLDG.length)return A.fc_bldNew();const f=FLOORS.find(x=>x.id===st.floor);st.f={b:f?f.b:BLDG[0].id,floor:f?f.n:'',name:'',kind:'class',cap:'',sqft:'',rate:'',bookable:''};roomForm()},
+ fc_roomEdit:d=>{const r=room(d.id);st.f={id:r.id,b:r.b,floor:r.fl,name:r.n,kind:r.type,cap:String(r.cap||''),sqft:String(r.sqft||''),rate:r.rate?String(r.rate):'',bookable:r.bookable?'1':''};roomForm()},
+ fc_roomSave:async(d,el)=>{grab();const f=st.f,e={},int0=x=>x===''||(Number.isInteger(+x)&&+x>=0);if(!(f.name||'').trim())e.name=tt('eName');if(!(f.floor||'').trim())e.floor=tt('eFloor');if(!int0(f.cap))e.cap=tt('eNum');if(!int0(f.sqft))e.sqft=tt('eNum');if(f.rate!==''&&!(+f.rate>=0))e.rate=tt('eCost');if(hasErr(e))return roomForm(e);
+  const vars={floor:f.floor.trim(),name:f.name.trim(),kind:f.kind,capacity:+f.cap||0,sqft:+f.sqft||0,bookable:!!f.bookable,rentalRateCents:cents(f.rate)};
+  const r=await seq(el,()=>f.id?dbm('FcUpdateRoom',{id:f.id,...vars}):dbm('FcAddRoom',{buildingId:f.b,...vars}),tt(f.id?'saved':'roomAdded'),'meeting_room',{close:true});if(r){st.floor=f.b+'|'+vars.floor;st.f={}}},
  /* inventory */
  fc_invTab:d=>{st.invTab=d.v;rr()},fc_invF:d=>{st.invF=d.v;rr()},
  fc_part:d=>partDlg(d.id),
- fc_partNew:()=>{st.f={name:'',cat:'clean',unit:'',min:'5',max:'20',cost:'',ven:'',qty:'0'};partForm()},
- fc_partEdit:d=>{const p=part(d.id);st.f={id:p.id,name:tx(p.name),cat:p.cat,unit:tx(p.u),min:String(p.min),max:String(p.max),cost:String(p.cost),ven:p.ven};partForm()},
- fc_partSave:()=>{grab();const f=st.f,e={},int=x=>x!==''&&Number.isInteger(+x)&&+x>=0;if(!(f.name||'').trim())e.name=tt('eName');if(!(f.unit||'').trim())e.unit=tt('eUnit');if(!int(f.min))e.min=tt('eNum');if(!int(f.max)||+f.max<1)e.max=tt('eNum');else if(int(f.min)&&+f.max<+f.min)e.max=tt('eMax');if(f.cost!==''&&!(+f.cost>=0))e.cost=tt('eCost');if(!f.id&&f.qty!==''&&!int(f.qty))e.qty=tt('eNum');
-  if(hasErr(e))return partForm(e);const o={cat:f.cat,min:+f.min,max:+f.max,cost:+f.cost||0,ven:f.ven};let p;
-  if(f.id){p=part(f.id);if(f.name.trim()!==tx(p.name))p.name=f.name.trim();if(f.unit.trim()!==tx(p.u))p.u=f.unit.trim();Object.assign(p,o)}else{p={id:'p'+Date.now(),name:f.name.trim(),u:f.unit.trim(),qty:{store:+f.qty||0},...o};PARTS.push(p)}
-  st.f={};st.invTab='parts';rr();partDlg(p.id);snack(f.id?tt('saved'):tt('partAdded'))},
- fc_adj:d=>{st.f={p:d.id,loc:'store',d:'',why:'count'};adjForm()},
- fc_adjSave:()=>{grab();const f=st.f,p=part(f.p),e={},n=+f.d,cur=p.qty[f.loc]||0;if(f.d===''||!Number.isInteger(n)||n===0)e.d=tt('eChange');else if(cur+n<0)e.d=tt('eBelow',{n:cur});if(hasErr(e))return adjForm(e);p.qty[f.loc]=cur+n;st.f={};rr();partDlg(p.id);snack(tt('adjusted'),'exposure')},
- fc_lowPO:()=>{const r=lowToDrafts();st.invTab='po';goSec('inv');snack(r.lines?tt('draftsMade',{n:r.lines}):tt('draftsNone'),'receipt_long')},
+ fc_partNew:()=>{st.f={name:'',cat:'clean',unit:'',min:'5',max:'20',cost:'',ven:'',loc:'',qty:'0'};partForm()},
+ fc_partEdit:d=>{const p=part(d.id);st.f={id:p.id,name:p.name,cat:p.cat,unit:p.u,min:String(p.min),max:String(p.max),cost:String(p.cost),ven:p.ven,loc:p.loc};partForm()},
+ fc_partSave:async(d,el)=>{grab();const f=st.f,e={},int=x=>x!==''&&Number.isInteger(+x)&&+x>=0;if(!(f.name||'').trim())e.name=tt('eName');if(!(f.unit||'').trim())e.unit=tt('eUnit');if(!int(f.min))e.min=tt('eNum');if(!int(f.max)||+f.max<1)e.max=tt('eNum');else if(int(f.min)&&+f.max<+f.min)e.max=tt('eMax');if(f.cost!==''&&!(+f.cost>=0))e.cost=tt('eCost');if(!f.id&&f.qty!==''&&!int(f.qty))e.qty=tt('eNum');
+  if(hasErr(e))return partForm(e);const vars={name:f.name.trim(),category:f.cat,unit:f.unit.trim(),unitCostCents:cents(f.cost),minQty:+f.min,maxQty:+f.max,location:(f.loc||'').trim()||null,vendorId:f.ven||null};
+  const r=await seq(el,()=>f.id?dbm('FcUpdatePart',{id:f.id,...vars}):dbm('FcAddPart',{...vars,qty:+f.qty||0}),tt(f.id?'saved':'partAdded'),'inventory_2',{close:true});if(r){st.f={};st.invTab='parts'}},
+ fc_adj:d=>{st.f={p:d.id,d:'',why:'count'};adjForm()},
+ fc_adjSave:async(d,el)=>{grab();const f=st.f,p=part(f.p),e={},n=+f.d;if(f.d===''||!Number.isInteger(n)||n===0)e.d=tt('eChange');else if(p.qty+n<0)e.d=tt('eBelow',{n:p.qty});if(hasErr(e))return adjForm(e);
+  const r=await seq(el,()=>n>0?dbm('FcStockIn',{id:p.id,qty:n}):dbm('FcStockOut',{id:p.id,qty:-n}),tt('adjusted'),'exposure',{after:()=>partDlg(p.id)});if(r)st.f={}},
+ fc_lowPO:(d,el)=>{seq(el,()=>lowToDrafts(),null).then(n=>{if(n!==null){st.invTab='po';goSec('inv');snack(n?tt('draftsMade',{n}):tt('draftsNone'),'receipt_long')}})},
+ fc_poNew:()=>{st.f={ven:VEND[0]?VEND[0].id:''};poNewForm()},
+ fc_poNewSave:async(d,el)=>{grab();const num=Math.max(0,...POS.map(o=>o.n))+1;const r=await seq(el,()=>dbm('FcCreatePo',{number:num,vendorId:st.f.ven||null}),tt('poCreated'),'receipt_long',{close:true,after:x=>poDlg(x.fcPurchaseOrder_insert.id)});if(r)st.invTab='po'},
  fc_po:d=>poDlg(d.id),
- fc_poAdd:d=>{const p=POS.find(x=>x.id===d.id),pid=v('#fc_poAddP');const l=p.lines.find(x=>x.p===pid);if(l)l.q++;else p.lines.push({p:pid,q:1,cost:part(pid).cost});poDlg(p.id)},
- fc_poDel:d=>{const p=POS.find(x=>x.id===d.id);p.lines.splice(+d.k,1);poDlg(p.id)},
- fc_poCancel:d=>{const i=POS.findIndex(x=>x.id===d.id);POS.splice(i,1);closeDlg();rr();snack(tt('poDiscarded'),'delete')},
- fc_poGo:d=>{const p=POS.find(x=>x.id===d.id);
-  if(p.status==='draft'){if(!p.lines.length)return poDlg(p.id,tt('eNoLines'));if(p.lines.some(l=>!Number.isInteger(+l.q)||+l.q<1))return poDlg(p.id,tt('eQty'));p.lines.forEach(l=>l.q=+l.q);p.status='approved';snack(tt('poApproved',{c:poCode(p)}))}
-  else if(p.status==='approved'){p.status='ordered';p.eta=add(TODAY,5);snack(tt('poOrdered',{c:poCode(p)}),'local_shipping')}
-  else if(p.status==='ordered'){const loc=v('#fc_rcvLoc')||'store';p.lines.forEach(l=>{const pt=part(l.p);pt.qty[loc]=(pt.qty[loc]||0)+l.q});p.status='received';p.rcvAt=TODAY;snack(tt('poReceived',{c:poCode(p)}),'inventory')}
-  rr();poDlg(p.id)},
+ fc_poAdd:(d,el)=>{const p=POS.find(x=>x.id===d.id),pid=v('#fc_poAddP'),pt=part(pid);const l=p.lines.find(x=>x.p===pid);seq(el,()=>l?dbm('FcUpdatePoLine',{id:l.id,qty:l.q+1}):dbm('FcAddPoLine',{poId:p.id,partId:pid,qty:Math.max(1,pt.max-pt.qty),unitCostCents:cents(pt.cost)}))},
+ fc_poDel:(d,el)=>{const p=POS.find(x=>x.id===d.id);seq(el,()=>dbm('FcDeletePoLine',{id:p.lines[+d.k].id}))},
+ fc_poCancel:(d,el)=>seq(el,()=>dbm('FcDeletePo',{id:d.id}),tt('poDiscarded'),'delete',{close:true}),
+ fc_poGo:(d,el)=>{const p=POS.find(x=>x.id===d.id);
+  if(p.status==='draft'){if(!p.lines.length)return poDlg(p.id,tt('eNoLines'));return seq(el,()=>dbm('FcSetPoStatus',{id:p.id,status:'approved',eta:null}),tt('poApproved',{c:poCode(p)}))}
+  if(p.status==='approved')return seq(el,()=>dbm('FcSetPoStatus',{id:p.id,status:'ordered',eta:iso(add(TODAY,5))}),tt('poOrdered',{c:poCode(p)}),'local_shipping');
+  if(p.status==='ordered')return seq(el,async()=>{for(const l of p.lines)await dbm('FcReceivePoLine',{id:l.id,partId:l.p,qty:l.q});await dbm('FcSetPoStatus',{id:p.id,status:'received',eta:p.eta?iso(p.eta):null})},tt('poReceived',{c:poCode(p)}),'inventory')},
  /* vendors */
  fc_vendF:d=>{st.vendF=d.v;rr()},fc_ven:d=>venDlg(d.id),
- fc_coiReq:d=>{const x=vend(d.id);snack(tt('coiRequested',{n:x.name}),'mail')},
+ fc_coiReq:d=>{const x=vend(d.id);snack(tt('coiNotSent',{n:x.name}),'mail')},
  fc_venNew:()=>{st.f={name:'',trade:'',phone:'',email:'',coi:'',sla:'48',end:'',val:''};venForm()},
- fc_venEdit:d=>{const x=vend(d.id);st.f={id:x.id,name:x.name,trade:tx(x.trade),phone:x.phone,email:x.email,coi:iso(x.coi),sla:String(x.sla),end:iso(x.end),val:x.val?String(x.val):''};venForm()},
- fc_venSave:()=>{grab();const f=st.f,e={};if(!(f.name||'').trim())e.name=tt('eName');if(f.phone.trim()&&!okPhone(f.phone))e.phone=tt('ePhone');if(f.email.trim()&&!okEmail(f.email.trim()))e.email=tt('eEmail');if(!pd(f.coi))e.coi=tt('eCOI');if(f.sla!==''&&!(+f.sla>=1))e.sla=tt('eNum');if(f.val!==''&&!(+f.val>=0))e.val=tt('eCost');
-  if(hasErr(e))return venForm(e);const o={name:f.name.trim(),phone:f.phone.trim(),email:f.email.trim(),coi:pd(f.coi),sla:+f.sla||48,end:pd(f.end),val:+f.val||0};let x;
-  if(f.id){x=vend(f.id);if(f.trade.trim()!==tx(x.trade))x.trade=f.trade.trim();Object.assign(x,o)}else{x={id:'v'+Date.now(),trade:f.trade.trim(),start:o.end?TODAY:null,renew:'manual',rating:0,...o};VEND.push(x)}
-  st.f={};rr();venDlg(x.id);snack(f.id?tt('saved'):tt('vendAdded'))},
+ fc_venEdit:d=>{const x=vend(d.id);st.f={id:x.id,name:x.name,trade:x.trade,phone:x.phone,email:x.email,coi:iso(x.coi),sla:String(x.sla),end:iso(x.end),val:x.val?String(x.val):''};venForm()},
+ fc_venSave:async(d,el)=>{grab();const f=st.f,e={};if(!(f.name||'').trim())e.name=tt('eName');if(f.phone.trim()&&!okPhone(f.phone))e.phone=tt('ePhone');if(f.email.trim()&&!okEmail(f.email.trim()))e.email=tt('eEmail');if(!pd(f.coi))e.coi=tt('eCOI');if(f.sla!==''&&!(Number.isInteger(+f.sla)&&+f.sla>=1))e.sla=tt('eNum1');if(f.val!==''&&!(+f.val>=0))e.val=tt('eCost');
+  if(hasErr(e))return venForm(e);const old=f.id&&vend(f.id);const vars={name:f.name.trim(),trade:f.trade.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null,coiExpires:f.coi,contractStart:old&&old.start?iso(old.start):(f.end?iso(TODAY):null),contractEnd:f.end||null,contractCents:cents(f.val),renew:old?old.renew:(f.end?'manual':'none'),slaHours:+f.sla||48};
+  const r=await seq(el,()=>f.id?dbm('FcUpdateVendor',{id:f.id,...vars}):dbm('FcAddVendor',vars),tt(f.id?'saved':'vendAdded'),'storefront',{close:true});if(r)st.f={}},
  /* bookings */
  fc_bkTab:d=>{st.bkTab=d.v;rr()},
  fc_day:d=>{st.day=+d.d?add(st.day,+d.d):TODAY;rr()},
  fc_bkO:d=>bkDlg(d.id),
- fc_bkNew:d=>{const h=+d.h||18;st.f={title:'',room:d.room&&BOOKABLE.includes(d.room)?d.room:'mph',day:iso(d.h?st.day:dd(st.day)<0?TODAY:st.day),s:hm(h*60),e:hm(Math.min(23,h+1)*60),org:'',contact:'',ppl:'20',type:'internal',chairs:'',tables:'',setupMins:'0',tearMins:'0',rep:'none',until:'',notes:'',status:'ok'};bkForm()},
- fc_bkPub:()=>{st.f={pub:1,title:'',room:'mph',day:iso(add(TODAY,14)),s:'12:00',e:'15:00',org:'',contact:'',ppl:'60',etype:'aqiqah',chairs:'60',tables:'8',su_kitchen:'1',notes:'',agree:''};bkForm()},
- fc_bkSave:()=>{grab();const f=st.f,e={},b=formBk(),r=room(f.room),n=+f.ppl;bkValid(f,e,b,r,n);if(!(f.org||'').trim())e.org=tt('eOrg');
+ fc_bkNew:d=>{const ids=bookable();if(!ids.length){snack(tt('emBkT'),'info');return}const h=+d.h||18;st.f={title:'',room:d.room&&ids.includes(d.room)?d.room:ids[0],day:iso(d.h?st.day:dd(st.day)<0?TODAY:st.day),s:hm(h*60),e:hm(Math.min(23,h+1)*60),org:'',contact:'',ppl:'20',type:'internal',chairs:'',tables:'',setupMins:'0',tearMins:'0',rep:'none',until:'',notes:'',status:'ok'};bkForm()},
+ fc_bkSave:async(d,el)=>{grab();const f=st.f,e={},b=formBk(),r=room(f.room),n=+f.ppl;bkValid(f,e,b,r,n);if(!(f.org||'').trim())e.org=tt('eOrg');
   const until=pd(f.until);if(f.rep==='week'){if(!until)e.until=tt('eDate');else if(b&&until<=b.day)e.until=tt('eUntil')}
-  let dates=[];if(!hasErr(e)&&b){const is=bkIssues(b);if(is.hard.length&&f.rep!=='week'){e.clash=is.hard.map(issueTxt);e.free=BOOKABLE.filter(id=>id!==f.room&&room(id).cap>=n&&!bkIssues({...b,room:id}).hard.length)}if(is.warn.length&&!f.warnOk){e.warn=is.warn.map(issueTxt);f.warnOk=1;if(!e.clash){return bkForm(e)}}
-   if(f.rep==='week'){for(let d=b.day;d<=until&&dates.length<52;d=add(d,7))dates.push(d);const bad=dates.filter(d=>bkIssues({...b,day:d}).hard.length);if(bad.length)f.skipShown=1;if(bad.length&&!f.skip)e.series=tt('seriesClash',{n:bad.length,d:bad.slice(0,4).map(fMD).join(', ')});if(bad.length===dates.length)e.series=tt('seriesAll');dates=dates.filter(d=>!bad.includes(d))}}
-  if(hasErr(e)||e.series&&!(f.skip&&dates.length))return bkForm(e);
-  const base={room:f.room,s:b.s,e:b.e,title:f.title.trim(),org:f.org.trim(),contact:f.contact.trim(),ppl:n,type:f.type,setup:b.setup,setupMins:b.setupMins,tearMins:b.tearMins,notes:f.notes.trim(),status:f.status,deposit:f.type==='rental'?'due':'none'};
-  let sid='';if(f.rep==='week'){sid='s'+Date.now();SERIES.push({id:sid,freq:'week',title:f.title.trim()})}const made=(f.rep==='week'?dates:[b.day]).map(d=>{st.bn++;const x={id:'b'+st.bn,day:d,series:sid,...base};BK.push(x);return x});
-  let ws=[];if(f.status==='ok')made.slice(0,1).forEach(x=>ws=genSetupWOs(x));st.day=b.day;st.bkTab='day';st.f={};closeDlg();goSec('book');
-  snack(f.rep==='week'?tt('seriesMade',{n:made.length}):f.status==='ok'?(ws.length?tt('bkMadeWO',{n:ws.length}):tt('bkMade')):tt('bkReq'),'event_available')},
- fc_bkPubSave:()=>{grab();const f=st.f,e={},b=formBk(),r=room(f.room),n=+f.ppl;bkValid(f,e,b,r,n);if(!(f.org||'').trim())e.org=tt('eName');const c=(f.contact||'').trim();if(!c)e.contact=tt('eContactReq');else if(!okEmail(c)&&!okPhone(c))e.contact=tt('eContact');if(!f.agree)e.agree=tt('eAgree');
-  if(!hasErr(e)&&b){const is=bkIssues(b);if(is.hard.length){e.clash=[tt('notAvail')];e.free=BOOKABLE.filter(id=>id!=='main'&&id!==f.room&&room(id).cap>=n&&!bkIssues({...b,room:id}).hard.length)}}
-  if(hasErr(e)||e.clash)return bkForm(e);st.bn++;const x={id:'b'+st.bn,room:f.room,day:b.day,s:b.s,e:b.e,title:f.title.trim(),org:f.org.trim(),contact:c,ppl:n,type:'rental',setup:b.setup,setupMins:b.setupMins,tearMins:b.tearMins,notes:f.notes.trim(),status:'pending',deposit:'due',series:''};BK.push(x);
-  st.f={};openDlg(head(et('pubReq'))+`<div class="dlg-body fc_dlgb fc_pub"><div class="success-ic">${ms('event_available')}</div><div class="t-headline" style="text-align:center">${et('thanks')}</div><p class="t-body-l" style="text-align:center">${et('pubSent')}</p><div class="total-row">${et('estFee')}<b class="num">${money(fee(x).total)}</b></div></div><div class="dlg-foot">${btn('filled','closeDlg',tt('close'))}</div>`);rr()},
- fc_bkOk:d=>{const b=BK.find(x=>x.id===d.id),is=bkIssues(b,b.id);if(is.hard.length){bkDlg(b.id);snack(tt('cantAppr'),'event_busy');return}b.status='ok';const ws=genSetupWOs(b);closeDlg();rr();snack(ws.length?tt('bkApprWO',{n:ws.length}):tt('bkApproved'),'event_available')},
- fc_bkNo:d=>{BK.find(x=>x.id===d.id).status='declined';closeDlg();rr();snack(tt('bkDeclined'),'event_busy')},
- fc_bkDel:d=>{const b=BK.find(x=>x.id===d.id);(b.wos||[]).forEach(id=>{const w=wo(id);if(w&&w.status!=='done'){WOS.splice(WOS.indexOf(w),1)}});BK.splice(BK.indexOf(b),1);closeDlg();rr();snack(tt('bkCanceled'),'event_busy')},
- fc_dep:d=>{const b=BK.find(x=>x.id===d.id);b.deposit=d.v;rr();snack(tt('dep_'+d.v),'payments')},
- /* janitorial */
- fc_janTab:d=>{st.janTab=d.v;rr()},fc_shift:d=>{st.shift=d.v;rr()},
- fc_cl:d=>{const a=CLEAN[st.shift][+d.a],x=a.items[+d.i];x.d=!x.d;if(a.items.every(i=>i.d)){a.by=st.as;a.at=now();snack(tt('areaOk'))}else a.by=null;rr()},
- fc_clAll:d=>{const a=CLEAN[st.shift][+d.a];a.items.forEach(i=>i.d=true);a.by=st.as;a.at=now();rr();snack(tt('areaOk'))},
- fc_clReset:()=>{CLEAN[st.shift].forEach(a=>{a.items.forEach(i=>i.d=false);a.by=null});rr();snack(tt('roundReset'),'restart_alt')},
- fc_inspNew:()=>{st.f={area:'wm',note:''};inspForm()},
- fc_inspSave:()=>{grab();const f=st.f,e={};CRIT.forEach(c=>{if(!f['c_'+c])e['c_'+c]=tt('eRate')});if(hasErr(e))return inspForm(e);
-  const i={id:'in'+Date.now(),at:now(),area:f.area,by:st.as,sc:CRIT.map(c=>+f['c_'+c]),note:f.note.trim()};INSP.push(i);st.f={};st.janTab='insp';goSec('jan');inspDlg(i.id);snack(tt('inspSaved',{n:inspScore(i)}),'fact_check')},
- fc_inspO:d=>inspDlg(d.id),
- fc_inspWO:d=>{const i=INSP.find(x=>x.id===d.id),low=CRIT.filter((c,k)=>i.sc[k]<=3);openWOForm({title:tt('inspWOTitle',{a:roomN(i.area)}),room:i.area,team:'jan',who:'u2',type:'repair',due:iso(add(TODAY,1)),steps:low.map(c=>tt('cr_'+c)).join('\n'),desc:tx(i.note)})},
- fc_useNew:()=>{st.f={p:'p1',q:'',area:'rrm'};useForm()},
- fc_useSave:()=>{grab();const f=st.f,p=part(f.p),e={},q=+f.q;if(!Number.isInteger(q)||q<1)e.q=tt('eQty');else if(q>qtyOf(p))e.q=tt('eStock',{n:qtyOf(p),u:tx(p.u)});if(hasErr(e))return useForm(e);
-  let left=q;['jan','pantry','store'].forEach(k=>{if(p.qty[k]==null)return;const t2=Math.min(left,p.qty[k]);p.qty[k]-=t2;left-=t2});USAGE.push({p:p.id,q,area:f.area,at:TODAY,by:st.as});st.f={};closeDlg();st.janTab='use';goSec('jan');snack(isLow(p)?tt('nowLow',{n:tx(p.name)}):tt('useSaved'),isLow(p)?'warning':'check_circle')},
- fc_rdy:d=>{const r=READY.find(x=>x.id===d.r);r.items[+d.i].d=!r.items[+d.i].d;rr()},
- /* safety */
+  let dates=[];if(!hasErr(e)&&b){const is=bkIssues(b);if(is.hard.length&&f.rep!=='week'){e.clash=is.hard.map(issueTxt);e.free=bookable().filter(id=>id!==f.room&&room(id).cap>=n&&!bkIssues({...b,room:id}).hard.length)}if(is.warn.length&&!f.warnOk){e.warn=is.warn.map(issueTxt);f.warnOk=1;if(!e.clash){return bkForm(e)}}
+   if(f.rep==='week'){for(let x=b.day;x<=until&&dates.length<52;x=add(x,7))dates.push(x);const bad=dates.filter(x=>bkIssues({...b,day:x}).hard.length);if(bad.length)f.skipShown=1;if(bad.length&&!f.skip)e.series=tt('seriesClash',{n:bad.length,d:bad.slice(0,4).map(fMD).join(', ')});if(bad.length===dates.length)e.series=tt('seriesAll');dates=dates.filter(x=>!bad.includes(x))}}
+  if(hasErr(e))return bkForm(e);
+  const sid=f.rep==='week'?'s'+Date.now().toString(36):null;const days=f.rep==='week'?dates:[b.day];const status=f.status;
+  const base={roomId:f.room,title:f.title.trim(),organizer:f.org.trim(),contact:(f.contact||'').trim()||null,startMin:b.s,endMin:b.e,status,kind:f.type,people:n,chairs:b.setup.chairs,tables:b.setup.tables,av:b.setup.av,partition:b.setup.partition,kitchen:b.setup.kitchen,setupMins:b.setupMins,teardownMins:b.tearMins,series:sid,notes:(f.notes||'').trim()||null};
+  let nWo=0;const r2v=await seq(el,async()=>{let first=null;for(const x of days){const r=await dbm('FcAddBooking',{...base,day:iso(x)});if(!first)first={id:r.fcBooking_insert.id,...b,title:base.title,day:x}}
+   if(status==='ok'&&first){first.wos=[];nWo=await genSetupWOs(first)}},null,null,{close:true});
+  if(r2v){st.day=b.day;st.bkTab='day';st.f={};goSec('book');snack(f.rep==='week'?tt('seriesMade',{n:days.length}):status==='ok'?(nWo?tt('bkMadeWO',{n:nWo}):tt('bkMade')):tt('bkReq'),'event_available')}},
+ fc_bkOk:async(d,el)=>{const b=BK.find(x=>x.id===d.id),is=bkIssues(b,b.id);if(is.hard.length){bkDlg(b.id);snack(tt('cantAppr'),'event_busy');return}
+  let n=0;await seq(el,async()=>{await dbm('FcSetBookingStatus',{id:b.id,status:'ok'});n=await genSetupWOs(b)},null,null,{close:true}).then(r=>{if(r)snack(n?tt('bkApprWO',{n}):tt('bkApproved'),'event_available')})},
+ fc_bkNo:(d,el)=>seq(el,()=>dbm('FcSetBookingStatus',{id:d.id,status:'declined'}),tt('bkDeclined'),'event_busy',{close:true}),
+ fc_bkDel:(d,el)=>seq(el,()=>dbm('FcSetBookingStatus',{id:d.id,status:'cancelled'}),tt('bkCanceled'),'event_busy',{close:true}),
+ fc_dep:(d,el)=>seq(el,()=>dbm('FcSetDeposit',{id:d.id,deposit:d.v}),tt('dep_'+d.v),'payments'),
+ /* compliance */
  fc_safeTab:d=>{st.safeTab=d.v;rr()},
  fc_comp:d=>{st.f={};compDlg(d.id)},
- fc_compSave:d=>{grab();const c=COMP.find(x=>x.id===d.id),dt=pd(st.f.date),e={};if(!dt)e.date=tt('eDate');else if(dd(dt)>0)e.date=tt('eFuture');if(hasErr(e))return compDlg(c.id,e);c.last=dt;if(c.asset){const a=asset(c.asset);a&&a.hist.unshift({d:dt,k:'insp',t:c.title,cost:0})}st.f={};rr();compDlg(c.id);snack(tt('compRecorded',{d:fDay(compNext(c))}),'task_alt')},
- fc_compWO:d=>{const c=COMP.find(x=>x.id===d.id);openWOForm({title:tx(c.title),type:'safety',pri:compState(c)==='over'?'high':'med',room:c.asset?asset(c.asset).room:'mech',asset:c.asset||'',ven:c.ven,who:'u1',due:iso(dd(compNext(c))<0?add(TODAY,7):compNext(c)),desc:c.src})},
- fc_incNew:()=>{const n=now();st.f={date:iso(TODAY),time:hm(n.getHours()*60+n.getMinutes()),type:'injury',room:'',desc:'',person:'',by:st.as,treat:'none',staff:''};incForm()},
- fc_incSave:()=>{grab();const f=st.f,e={},dt=pd(f.date),tm=toM(f.time);if(!dt)e.date=tt('eDate');else if(dd(dt)>0)e.date=tt('eFuture');if(tm==null)e.time=tt('eTimeR');if(!f.room)e.room=tt('eLoc');if((f.desc||'').trim().length<10)e.desc=tt('eDesc');if(hasErr(e))return incForm(e);
-  const i={id:'ic'+Date.now(),at:new Date(dt.getFullYear(),dt.getMonth(),dt.getDate(),Math.floor(tm/60),tm%60),type:f.type,room:f.room,person:f.person.trim()||null,desc:f.desc.trim(),treat:f.treat,staff:!!f.staff,status:'open',action:null,by:f.by};INCID.push(i);st.f={};st.safeTab='inc';goSec('safe');incDlg(i.id);snack(tt('incSaved'),'report')},
- fc_incO:d=>{st.f={};incDlg(d.id)},
- fc_incClose:d=>{grab();const i=INCID.find(x=>x.id===d.id);if((st.f.action||'').trim().length<5)return incDlg(i.id,{action:tt('eAction')});i.action=st.f.action.trim();i.status='closed';st.f={};rr();incDlg(i.id);snack(tt('incClosedMsg'),'task_alt')},
- fc_incWO:d=>{const i=INCID.find(x=>x.id===d.id);openWOForm({title:tt('incWOTitle',{a:roomN(i.room)}),type:'safety',pri:'high',room:i.room,desc:tx(i.desc),due:iso(add(TODAY,2))})},
- fc_drillNew:()=>{st.f={type:'fire',date:iso(TODAY),mins:'',ppl:'',note:''};drillForm()},
- fc_drillSave:()=>{grab();const f=st.f,e={},dt=pd(f.date);if(!dt)e.date=tt('eDate');else if(dd(dt)>0)e.date=tt('eFuture');if(!(+f.mins>=1))e.mins=tt('eNum1');if(!(Number.isInteger(+f.ppl)&&+f.ppl>=1))e.ppl=tt('eNum1');if(hasErr(e))return drillForm(e);
-  DRILLS.push({id:'dr'+Date.now(),at:dt,type:f.type,mins:+f.mins,ppl:+f.ppl,note:f.note.trim()});if(f.type==='fire'){const c=COMP.find(x=>x.id==='eap');if(c&&dt>c.last)c.last=dt}st.f={};closeDlg();st.safeTab='drill';goSec('safe');snack(tt('drillSaved'),'task_alt')},
- fc_planRev:d=>{const p=PLANS.find(x=>x.id===d.id);p.rev=TODAY;rr();snack(tt('planReviewed'),'task_alt')},
- /* security */
- fc_secTab:d=>{st.secTab=d.v;rr()},
- fc_keyOut:d=>{st.f={k:d.id,kind:'team',u:'u3',name:'',due:'',signed:''};keyForm()},
- fc_keySave:()=>{grab();const f=st.f,k=KEYS.find(x=>x.id===f.k),e={},due=pd(f.due);if(f.kind==='ext'){if(!(f.name||'').trim())e.name=tt('eName');if(!due)e.due=tt('eDueBack')}if(due&&dd(due)<0)e.due=tt('ePast');if(!f.signed)e.signed=tt('eSigned');if(hasErr(e))return keyForm(e);
-  k.holder=f.kind==='ext'?'ext:'+f.name.trim():f.u;k.issued=TODAY;k.due=due;k.log.push({k:'out',who:k.holder,at:now()});st.f={};closeDlg();rr();snack(tt('keyIssued',{k:k.id,n:keyHolder(k)}),'key')},
- fc_keyIn:d=>{const k=KEYS.find(x=>x.id===d.id),n=keyHolder(k);k.log.push({k:'in',who:k.holder,at:now()});k.holder='';k.issued=null;k.due=null;rr();snack(tt('keyReturned',{k:k.id,n}),'key')},
- fc_keyLost:d=>{const k=KEYS.find(x=>x.id===d.id);k.lost=true;rr();snack(tt('fobOff',{k:k.id}),'key_off')},
- fc_alNew:()=>{st.f={name:'',u:'',role:'backup'};alForm()},
- fc_alSave:()=>{grab();const f=st.f;if(!f.u&&!(f.name||'').trim())return alForm({name:tt('eHolder')});ALARM.push(f.u?{u:f.u,role:P(...(f.role==='primary'?['Primary','\u0623\u0633\u0627\u0633\u064a']:['Backup','\u0627\u062d\u062a\u064a\u0627\u0637\u064a']))}:{name:f.name.trim(),role:P(...(f.role==='primary'?['Primary','\u0623\u0633\u0627\u0633\u064a']:['Backup','\u0627\u062d\u062a\u064a\u0627\u0637\u064a']))});st.f={};closeDlg();rr();snack(tt('holderAdded'),'person_add')},
- fc_alDel:d=>{ALARM.splice(+d.i,1);rr();snack(tt('holderRemoved'),'person_remove')},
- fc_visNew:()=>{st.f={name:'',co:'',purpose:'meeting',host:'',brief:''};visForm()},
- fc_visSave:()=>{grab();const f=st.f,e={};if(!(f.name||'').trim())e.name=tt('eName');if(!f.host)e.host=tt('eHost');if(f.purpose==='contractor'&&!f.brief)e.brief=tt('eBrief');if(hasErr(e))return visForm(e);
-  const n=VIS.filter(x=>sameDay(x.in,TODAY)).length+40;const x={id:'vs'+Date.now(),name:f.name.trim(),co:f.co.trim(),host:f.host,purpose:f.purpose,in:now(),out:null,badge:(f.purpose==='contractor'?'C-':'V-')+n};VIS.push(x);st.f={};closeDlg();st.secTab='vis';goSec('sec');snack(tt('hostNotified',{n:whoN(x.host),b:x.badge}),'notifications_active')},
- fc_visOut:d=>{const x=VIS.find(y=>y.id===d.id);x.out=now();rr();snack(tt('signedOut',{n:x.name}),'logout')},
- fc_lockT:d=>{st.lockNote=v('#fc_lockNote');st.lock[d.k]=!st.lock[d.k];rr()},
- fc_lockSave:()=>{st.lockNote=v('#fc_lockNote');const miss=LOCKITEMS.filter(k=>!st.lock[k]);if(miss.length&&!st.lockNote.trim()){st.lockErr=true;rr();st.lockErr=false;return}
-  LOCKUP.push({at:now(),by:st.as,ok:LOCKITEMS.length-miss.length,miss,note:st.lockNote.trim()});st.lock={};st.lockNote='';rr();snack(miss.length?tt('lockedPartial',{n:miss.length}):tt('lockedAll'),'lock')},
- /* utilities */
- fc_util:d=>{st.util=d.v;rr()},
- fc_urNew:()=>{st.f={u:st.util,v:'',at:iso(TODAY)};urForm()},
- fc_urSave:()=>{grab();const f=st.f,e={},val=+f.v,at=pd(f.at),lastR=UREAD.filter(r=>r.u===f.u).sort((a,b)=>b.at-a.at)[0];if(f.v===''||isNaN(val)||val<0)e.v=tt('eNumber');else if(lastR&&val<lastR.v)e.v=tt('eLower',{n:nf(lastR.v)});if(!at)e.at=tt('eDate');else if(dd(at)>0)e.at=tt('eFuture');if(hasErr(e))return urForm(e);
-  UREAD.push({u:f.u,at,v:val});st.f={};closeDlg();rr();snack(lastR?tt('urSaved',{n:nf(val-lastR.v),u:tt('u_'+UK[f.u][0])}):tt('readingSaved'),'speed')},
- fc_billNew:()=>{st.f={u:st.util,m:'2026-11',use:'',cost:''};billForm()},
- fc_billSave:()=>{grab();const f=st.f,e={},m=/^(\d{4})-(\d\d)$/.exec(f.m||'');if(!m)e.m=tt('eMonth');else if(new Date(+m[1],+m[2]-1,1)>TODAY)e.m=tt('eFuture');if(!(+f.use>=0)||f.use==='')e.use=tt('eNumber');if(!(+f.cost>=0)||f.cost==='')e.cost=tt('eCost');if(hasErr(e))return billForm(e);
-  const d=new Date(+m[1],+m[2]-1,1);let x=UTIL.find(y=>sameDay(y.m,d));if(!x){x={m:d,e:0,g:0,w:0,ec:0,gc:0,wc:0};UTIL.push(x);UTIL.sort((a,b)=>a.m-b.m)}x[f.u]=+f.use;x[UK[f.u][1]]=+f.cost;st.util=f.u;st.f={};closeDlg();rr();snack(tt('billSaved'),'receipt')},
- /* budget */
- fc_projNew:()=>{st.f={name:'',budget:'',fund:'',phases:''};projForm()},
- fc_projSave:()=>{grab();const f=st.f,e={},ph=stepsOf(f.phases);if(!(f.name||'').trim())e.name=tt('eName');if(!(+f.budget>0))e.budget=tt('eBudget');if(ph.length<2)e.phases=tt('ePhases');if(hasErr(e))return projForm(e);
-  PROJ.push({id:'cp'+Date.now(),name:f.name.trim(),budget:+f.budget,spent:0,fund:f.fund.trim()||tt('tbd'),phases:ph.map((n,i)=>({n,s:i===0?'active':'next',d:addM(TODAY,i+1)}))});st.f={};closeDlg();rr();snack(tt('projAdded'),'construction')},
- fc_projNext:d=>{const p=PROJ.find(x=>x.id===d.id),i=p.phases.findIndex(x=>x.s==='active');if(i<0)return;p.phases[i].s='done';p.phases[i].d=TODAY;if(p.phases[i+1])p.phases[i+1].s='active';rr();snack(p.phases[i+1]?tt('phaseNow',{p:tx(p.phases[i+1].n)}):tt('projDone'),'flag')}
+ fc_compLib:(d,el)=>{const miss=libMissing();if(!miss.length)return;seq(el,async()=>{for(const x of miss)await dbm('FcAddCompliance',{code:x[0],category:x[1],title:x[2],months:x[3],lastDone:null,source:x[4],url:x[5],verified:x[6]})},tt('libAdded',{n:miss.length}),'library_add').then(()=>{st.safeTab='comp';if(st.sec!=='safe')goSec('safe')})},
+ fc_compSave:async(d,el)=>{grab();const c=COMP.find(x=>x.id===d.id),dt=pd(st.f.date),e={};if(!dt)e.date=tt('eDate');else if(dd(dt)>0)e.date=tt('eFuture');if(hasErr(e))return compDlg(c.id,e);
+  const r=await seq(el,()=>dbm('FcRecordCompliance',{id:c.id,lastDone:st.f.date,note:(st.f.note||'').trim()||null}),tt('compRecorded',{d:fDay(addM(dt,c.months))}),'task_alt');if(r)st.f={}},
+ fc_compWO:d=>{const c=COMP.find(x=>x.id===d.id),a=asset(c.asset);openWOForm({title:c.title,type:'safety',pri:compState(c)==='over'?'high':'med',room:a?a.room:'',asset:c.asset||'',ven:c.ven,due:iso(dd(compNext(c))<0?add(TODAY,7):compNext(c)),desc:c.src})}
 };
+/* gate writes: hide in the UI (btn) and refuse here too; the server enforces the same rules */
+for(const k in A){const f=A[k];if(WRITE.has(k)||MANAGE.has(k))A[k]=(d,el)=>{if(!(MANAGE.has(k)?canM():canE())){snack(t('permErr'),'lock');return}return f(d,el)}}
 function bkValid(f,e,b,r,n){if((f.title||'').trim().length<3)e.title=tt('eTitle');const day=pd(f.day);if(!day)e.day=tt('eDate');else if(dd(day)<0)e.day=tt('ePast');const s=toM(f.s),en=toM(f.e);if(s==null)e.s=tt('eTimeR');if(en==null)e.e=tt('eTimeR');else if(s!=null&&en<=s)e.e=tt('eTime');
- if(!(Number.isInteger(n)&&n>=1))e.ppl=tt('eNum1');else if(n>r.cap)e.ppl=tt('eCap',{r:L(r.n),n:r.cap});['chairs','tables'].forEach(k=>{if(f[k]!==''&&f[k]!=null&&!(Number.isInteger(+f[k])&&+f[k]>=0))e[k]=tt('eNum')})}
-function alForm(e={}){st.redraw=alForm;dlgForm(tt('addHolder'),`<div class="fc_note">${ms('lock')}<span class="t-body-s">${et('alarmNote')}</span></div>`+fld(tt('teamMember'),sel('u',[['',tt('outside')],...whoOpts(false)]))+fld(tt('holderName')+(st.f.u?'':' *'),inp('name','text','maxlength="60"'),e.name,tt('hHolderAl'))+segF('role',tt('role'),[['primary',tt('primary')],['backup',tt('backup')]]),'fc_alSave',tt('save'),e)}
-const MH_isDesk=()=>matchMedia('(min-width:840px)').matches;
+ if(!(Number.isInteger(n)&&n>=1))e.ppl=tt('eNum1');else if(r&&r.cap&&n>r.cap)e.ppl=tt('eCap',{r:r.n,n:r.cap});['chairs','tables'].forEach(k=>{if(f[k]!==''&&f[k]!=null&&!(Number.isInteger(+f[k])&&+f[k]>=0))e[k]=tt('eNum')})}
+function poNewForm(e={}){st.redraw=poNewForm;dlgForm(tt('newPO'),fld(tt('vendor'),sel('ven',venOpts())),'fc_poNewSave',tt('create'),e)}
 
 /* ---------- loader and registration ---------- */
 const FC_BASE=(()=>{const s=document.currentScript&&document.currentScript.src||'modules/facility.js';return s.replace(/facility\.js(\?.*)?$/,'')})();
-let FC_LOAD='loading',FC_I18N={en:{},ar:{}},booted=false;
-function buildI18n(){const W=window.MH_FC_I18N||{};const en={mod_facility:'Facility',mod_facility_d:'Work orders, maintenance, assets, rooms, safety and security'},ar={mod_facility:'\u0627\u0644\u0645\u0631\u0627\u0641\u0642',mod_facility_d:'\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u0639\u0645\u0644 \u0648\u0627\u0644\u0635\u064a\u0627\u0646\u0629 \u0648\u0627\u0644\u0623\u0635\u0648\u0644 \u0648\u0627\u0644\u0642\u0627\u0639\u0627\u062a \u0648\u0627\u0644\u0633\u0644\u0627\u0645\u0629 \u0648\u0627\u0644\u0623\u0645\u0646'};
+let FC_I18N={en:{},ar:{}},booted=false;
+function buildI18n(){const W=window.MH_FC_I18N||{};const en={mod_facility:'Facility',mod_facility_d:'Work orders, maintenance, assets, rooms and compliance'},ar={mod_facility:'\u0627\u0644\u0645\u0631\u0627\u0641\u0642',mod_facility_d:'\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u0639\u0645\u0644 \u0648\u0627\u0644\u0635\u064a\u0627\u0646\u0629 \u0648\u0627\u0644\u0623\u0635\u0648\u0644 \u0648\u0627\u0644\u0642\u0627\u0639\u0627\u062a \u0648\u0627\u0644\u0627\u0645\u062a\u062b\u0627\u0644'};
  for(const k in W){en['fc_'+k]=W[k][0];ar['fc_'+k]=W[k][1]}FC_I18N={en,ar};return FC_I18N}
-function init(){const S0=window.MH_FC_SEED();DB=S0;({CAMPUS,BLDG,FLOORS,ROOMS,TEAM,TEAMS,VEND,ASSETS,STOCK,PARTS,POS,PMS,METERLOG,REQS,BK,SERIES,PRAY,CLEAN,CRIT,INSP,USAGE,READY,COMP,INCID,DRILLS,PLANS,KEYS,ALARM,VIS,LOCKITEMS,LOCKUP,UTIL,UREAD,BUD,PROJ}=S0);
- WOS=[...S0.WOS,...S0.HIST];st.n=Math.max(...WOS.map(w=>w.n));
- BK.filter(b=>b.status==='ok'&&hasSetup(b)&&dd(b.day)>=0&&dd(b.day)<=2).forEach(genSetupWOs);pmTick();
- MH.data.facility={openWorkOrders:()=>openWOs().length,rooms:()=>ROOMS.map(r=>({id:r.id,name:L(r.n),cap:r.cap})),isRoomFree:(rid,day,s,e)=>!bkIssues({room:rid,day,s,e,setupMins:0,tearMins:0}).hard.length,lowStock:()=>PARTS.filter(isLow).map(p=>tx(p.name))}}
-function homeHook(){if(!DB)return{};const open=openWOs(),urg=open.filter(w=>w.pri==='high');
+function homeHook(){if(!MH.org)return{};const l=ready();if(!l.data)return{};const open=openWOs(),urg=open.filter(w=>w.pri==='high');
  const att=attention().slice(0,4).map(a=>({icon:a.icon,tone:a.tone,title:a.title,sub:a.sub,tag:{tone:a.tone==='hi'?'bad':a.tone==='md'?'warn':'info',label:a.tone==='hi'?tt('urgent'):tt('review')},act:a.act,data:a.data}));
  const up=[...PMS.filter(p=>p.on&&dd(pmDue(p))>=0&&dd(pmDue(p))<=14).map(p=>({date:pmDue(p),title:tx(p.title),sub:tt('pmShort')+' \u00b7 '+roomN(p.room),act:'fc_pm',data:{id:p.id}})),...COMP.filter(c=>dd(compNext(c))>=0&&dd(compNext(c))<=30).map(c=>({date:compNext(c),title:tx(c.title),sub:tt('compliance')+' \u00b7 '+c.src,act:'fc_comp',data:{id:c.id}}))].sort((a,b)=>a.date-b.date).slice(0,4);
  return{tiles:[{icon:'home_repair_service',value:open.length,label:tt('tileOpen'),act:'fc_go',data:{sec:'wo'},alert:urg.length>0}],upcoming:up,attention:att}}
-function search(q){if(!DB)return[];const R=[];
+function search(q){if(!MH.org)return[];const l=ready();if(!l.data)return[];const R=[];
  WOS.forEach(w=>{if(match(q,w.title,code(w)))R.push({icon:'assignment',title:tx(w.title),sub:`${code(w)} \u00b7 ${tt('s_'+w.status)}`,act:'fc_wo',data:{id:w.id}})});
  ASSETS.forEach(a=>{if(match(q,a.name,a.tag))R.push({icon:CAT_IC[a.cat]||'inventory',title:tx(a.name),sub:`${a.tag} \u00b7 ${roomN(a.room)}`,act:'fc_asset',data:{id:a.id}})});
- ROOMS.forEach(r=>{if(match(q,r.n))R.push({icon:'meeting_room',title:L(r.n),sub:tt('roomSub',{c:r.cap||'\u2014'}),act:'fc_room',data:{id:r.id}})});
- PARTS.forEach(p=>{if(match(q,p.name))R.push({icon:'inventory_2',title:tx(p.name),sub:tt('stockLine',{q:qtyOf(p),u:tx(p.u),a:p.min,b:p.max}),act:'fc_part',data:{id:p.id}})});
- VEND.forEach(x=>{if(match(q,x.name,x.trade))R.push({icon:'storefront',title:x.name,sub:tx(x.trade),act:'fc_ven',data:{id:x.id}})});
- BK.forEach(b=>{if(b.status!=='declined'&&dd(b.day)>=0&&match(q,b.title))R.push({icon:'event',title:tx(b.title),sub:`${roomN(b.room)} \u00b7 ${fDay(b.day)}`,act:'fc_bkO',data:{id:b.id}})});
- COMP.forEach(c=>{if(match(q,c.title,c.src))R.push({icon:'gavel',title:tx(c.title),sub:c.src,act:'fc_comp',data:{id:c.id}})});
+ ROOMS.forEach(r=>{if(match(q,r.n))R.push({icon:'meeting_room',title:r.n,sub:tt('roomSub',{c:r.cap||'\u2014'}),act:'fc_room',data:{id:r.id}})});
+ PARTS.forEach(p=>{if(match(q,p.name))R.push({icon:'inventory_2',title:p.name,sub:tt('stockLine',{q:p.qty,u:p.u,a:p.min,b:p.max}),act:'fc_part',data:{id:p.id}})});
+ VEND.forEach(x=>{if(match(q,x.name,x.trade))R.push({icon:'storefront',title:x.name,sub:x.trade,act:'fc_ven',data:{id:x.id}})});
+ BK.forEach(b=>{if(b.status!=='declined'&&dd(b.day)>=0&&match(q,b.title))R.push({icon:'event',title:b.title,sub:`${roomN(b.room)} \u00b7 ${fDay(b.day)}`,act:'fc_bkO',data:{id:b.id}})});
+ COMP.forEach(c=>{if(match(q,c.title,c.src))R.push({icon:'gavel',title:c.title,sub:c.src,act:'fc_comp',data:{id:c.id}})});
  const seen=new Set();return R.filter(r=>{const k=r.act+r.data.id;if(seen.has(k))return false;seen.add(k);return true}).slice(0,5)}
 function onInput(e){const id=e.target.id||'';
  if(id==='fc_q'){st.q[st.sec]=e.target.value;rr(true);return true}
- if(id.startsWith('fc_pol_')){const p=POS.find(x=>x.id===e.target.dataset.id);p.lines[+e.target.dataset.k].q=e.target.value;const o=$('#fc_potot');if(o)o.textContent=m2(sum(p.lines.map(l=>(+l.q||0)*l.cost)));return true}
  return id.startsWith('fc_')}
 function onChange(e){const id=e.target.id||'';
- if(id==='fc_s_photo'){grabS();st.s.photo=!!(e.target.files&&e.target.files.length);drawScan();return true}
- if(/^fc_wo_(who|team|ven)$/.test(id)){const w=wo(e.target.dataset.id),k=id.slice(6);w[k]=e.target.value;if(k==='who')w.log.push(LG(now(),'me','assign',{u:w.who}));rr();woDlg(w.id);snack(k==='who'?(w.who?tt('log_assign',{n:whoN(w.who)}):tt('log_unassign')):tt('saved'),'person');return true}
- if(id==='fc_vc'){const w=wo(e.target.dataset.id);w.vcost=Math.max(0,+e.target.value||0);rr();woDlg(w.id);return true}
- if(id==='fc_f_asset'&&e.target.value){const a=asset(e.target.value),l=$('#fc_f_room');if(a&&l&&!l.value)l.value=a.room;return true}
- if(id==='fc_f_rep'||id==='fc_f_room'&&st.f&&st.f.pub!==undefined){grab();st.redraw({});return true}
+ if(/^fc_wo_(who|team|ven)$/.test(id)){if(!canE())return true;const w=wo(e.target.dataset.id);const nv={who:w.who,team:w.team,ven:w.ven,[id.slice(6)]:e.target.value.trim()};
+  seq(null,()=>dbm('FcAssignWorkOrder',{id:w.id,assignee:nv.who||null,team:nv.team,vendorId:nv.ven||null}),id==='fc_wo_who'?(nv.who?tt('log_assign',{n:nv.who}):tt('log_unassign')):tt('saved'),'person');return true}
+ if(id==='fc_vc'){if(!canE())return true;const w=wo(e.target.dataset.id);seq(null,()=>dbm('FcSetWoExtras',{id:w.id,photoBefore:w.photos.before,photoAfter:w.photos.after,vendorCostCents:cents(Math.max(0,+e.target.value||0))}),tt('saved'));return true}
+ if(id.startsWith('fc_pol_')){if(!canE())return true;const p=POS.find(x=>x.id===e.target.dataset.id),l=p.lines[+e.target.dataset.k],q=+e.target.value;if(Number.isInteger(q)&&q>=1&&q!==l.q)seq(null,()=>dbm('FcUpdatePoLine',{id:l.id,qty:q}));else poDlg(p.id,Number.isInteger(q)&&q>=1?'':tt('eQty'));return true}
+ if(id==='fc_f_asset'&&e.target.value){const a=asset(e.target.value),l2=$('#fc_f_room');if(a&&l2&&!l2.value)l2.value=a.room;return true}
+ if(id==='fc_f_rep'){grab();st.redraw({});return true}
  if(id==='fc_as'){st.as=e.target.value;rr();return true}
  if(id==='fc_s_item'){st.s.item=e.target.value;return true}
  return id.startsWith('fc_')}
-function boot(){if(booted)return;booted=true;buildI18n();try{init();FC_LOAD='ok'}catch(err){console.error('[facility] init failed',err);FC_LOAD='err';DB=null}
- register({key:'facility',icon:'home_repair_service',core:true,order:50,i18n:FC_I18N,css:CSS,view,
-  summary(){return DB?tt('sum',{n:openWOs().length,m:REQS.filter(r=>r.status==='new').length}):''},
+function boot(){if(booted)return;booted=true;buildI18n();
+ MH.onOrgChange(()=>{hydratedFrom=null;Object.assign(st,{sec:'dash',q:{},f:{},room:'',floor:'',as:'',timers:{},dlgRefresh:null,afterLoad:null,lastN:0});[BLDG,FLOORS,ROOMS,VEND,ASSETS,PARTS,POS,WOS,PMS,METERLOG,REQS,BK,SERIES,COMP]=[[],[],[],[],[],[],[],[],[],[],[],[],[],[]]});
+ register({key:'facility',icon:'home_repair_service',core:true,order:50,i18n:FC_I18N,css:CSS,view,seed:'FcSeedDemo',
+  summary(){if(!MH.org)return'';const l=ready();return l.data?tt('sum',{n:openWOs().length,m:REQS.filter(r=>r.status==='new').length}):''},
   home:homeHook,search,
-  create(){return[{icon:'assignment',label:tt('newWO'),act:'fc_woNew'},{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}},{icon:'meeting_room',label:tt('book'),act:'fc_bkNew'},{icon:'how_to_reg',label:tt('signIn'),act:'fc_visNew'},{icon:'report',label:tt('reportInc'),act:'fc_incNew'}]},
-  fab(){if(!DB)return null;const m=MAIN[st.sec];return{icon:m[1],label:tt(m[2]),act:m[0]}},
+  create(){return canE()?[{icon:'assignment',label:tt('newWO'),act:'fc_woNew'},{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}},{icon:'meeting_room',label:tt('book'),act:'fc_bkNew'}]:[{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}}]},
+  fab(){const l=MH.org&&ready();if(!l||!l.data||!canE())return null;const m=MAIN[st.sec];return m?{icon:m[1],label:tt(m[2]),act:m[0]}:null},
   actions:A,onInput,onChange});
- /* parts load async: honour a #facility deep link that arrived before registration */
  if(location.hash.slice(1)==='facility'&&MH.view!=='facility')setTimeout(()=>{if(MH.view!=='facility')MH.go('facility')},0)}
-/* the strings and seed data live in modules/facility-parts/ to keep each file well under 250 KB */
-function loadParts(){FC_LOAD='loading';const need=[['MH_FC_I18N','i18n.js'],['MH_FC_SEED','data.js']].filter(([g])=>!window[g]);let left=need.length,failed=false;
- if(!left){if(booted){try{init();FC_LOAD='ok'}catch(e){FC_LOAD='err'}MH.render()}else boot();return}
- need.forEach(([g,f])=>{const sc=document.createElement('script');sc.src=FC_BASE+'facility-parts/'+f;sc.onload=()=>{if(--left===0)done()};sc.onerror=()=>{failed=true;console.error('[facility] could not load part',f);if(--left===0)done()};document.head.appendChild(sc)});
- function done(){if(booted){if(window.MH_FC_SEED&&!failed){buildI18n();try{init();FC_LOAD='ok'}catch(e){FC_LOAD='err'}}else FC_LOAD='err';MH.render()}else{if(!window.MH_FC_SEED)FC_LOAD='err';boot();if(FC_LOAD==='err')MH.render()}}}
+/* the bilingual strings live in modules/facility-parts/i18n.js to keep this file well under 250 KB */
+function loadParts(){if(window.MH_FC_I18N)return boot();const sc=document.createElement('script');sc.src=FC_BASE+'facility-parts/i18n.js';sc.onload=boot;sc.onerror=()=>{console.error('[facility] could not load strings');boot()};document.head.appendChild(sc)}
 
 const CSS=`
 .fc_secs{margin:0 0 12px}.fc_secs .chip{gap:6px}.fc_rb{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--primary);color:var(--on-primary);font-size:11px;font-weight:700;display:inline-grid;place-items:center;position:relative;z-index:1}

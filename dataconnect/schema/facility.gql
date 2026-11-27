@@ -1,0 +1,305 @@
+# ───────────────────────── Facility (prefix Fc) ─────────────────────────
+# Work orders, requests, preventive maintenance, assets and locations, inventory and purchase orders,
+# vendors, room bookings and California compliance items. Money is Int cents.
+
+# Campus hierarchy: building > floor (text) > room
+type FcBuilding @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# kind: prayer | wudu | rest | hall | class | meet | office | kitchen | store | mech | park | roof | out | circ
+type FcRoom @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  building: FcBuilding!
+  floor: String!
+  name: String!
+  kind: String!
+  capacity: Int! @default(value: 0)
+  sqft: Int! @default(value: 0)
+  bookable: Boolean! @default(value: false)
+  rentalRateCents: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# renew: auto | manual | none
+type FcVendor @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  trade: String
+  phone: String
+  email: String
+  coiExpires: Date
+  contractStart: Date
+  contractEnd: Date
+  contractCents: Int! @default(value: 0)
+  renew: String! @default(value: "none")
+  slaHours: Int! @default(value: 48)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# category: hvac | av | plumb | safety | floor | veh | kitchen | furn | bldg | elec | sec | elev
+# condition: good | fair | repair | out ; meterUnit: h | mi | null
+type FcAsset @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  tag: String!
+  name: String!
+  category: String!
+  room: FcRoom
+  condition: String! @default(value: "good")
+  vendor: FcVendor
+  purchasedOn: Date
+  costCents: Int! @default(value: 0)
+  lifeYears: Int! @default(value: 15)
+  replacementCents: Int! @default(value: 0)
+  warrantyEnds: Date
+  meterUnit: String
+  meterValue: Float
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FcMeterReading @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  asset: FcAsset!
+  value: Float!
+  readOn: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# trigger: time | meter ; frequency: week | month | quarter | half | year | ramadan
+# steps: one checklist step per line (template text copied into each generated work order)
+type FcPmSchedule @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  title: String!
+  trigger: String!
+  frequency: String
+  nextDue: Date
+  leadDays: Int! @default(value: 7)
+  meterAsset: FcAsset
+  everyUnits: Float
+  lastAt: Float
+  room: FcRoom
+  asset: FcAsset
+  assignee: String
+  vendor: FcVendor
+  priority: String! @default(value: "med")
+  active: Boolean! @default(value: true)
+  steps: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# kind: internal | rental ; status: pending | ok | declined | cancelled ; deposit: none | due | held | refunded
+# day + startMin/endMin (minutes after midnight, organization time)
+type FcBooking @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  room: FcRoom!
+  title: String!
+  organizer: String!
+  contact: String
+  day: Date!
+  startMin: Int!
+  endMin: Int!
+  status: String! @default(value: "pending")
+  kind: String! @default(value: "internal")
+  people: Int! @default(value: 1)
+  chairs: Int! @default(value: 0)
+  tables: Int! @default(value: 0)
+  av: Boolean! @default(value: false)
+  partition: Boolean! @default(value: false)
+  kitchen: Boolean! @default(value: false)
+  setupMins: Int! @default(value: 0)
+  teardownMins: Int! @default(value: 0)
+  deposit: String! @default(value: "none")
+  series: String
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# priority: low | med | high ; status: open | hold | prog | done
+# kind: repair | pm | setup | safety | project ; source: staff | request | pm | recur | booking ; recur: none | week | month
+type FcWorkOrder @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  number: Int!
+  title: String!
+  description: String
+  priority: String! @default(value: "med")
+  status: String! @default(value: "open")
+  kind: String! @default(value: "repair")
+  room: FcRoom
+  asset: FcAsset
+  assignee: String
+  team: String! @default(value: "maint")
+  vendor: FcVendor
+  dueOn: Date!
+  doneOn: Date
+  source: String! @default(value: "staff")
+  recur: String! @default(value: "none")
+  pm: FcPmSchedule
+  booking: FcBooking
+  photoBefore: Boolean! @default(value: false)
+  photoAfter: Boolean! @default(value: false)
+  signedBy: String
+  signNote: String
+  vendorCostCents: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FcWoStep @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  wo: FcWorkOrder!
+  position: Int!
+  text: String!
+  done: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# kind: comment | status | assign | merge | create
+type FcWoComment @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  wo: FcWorkOrder!
+  kind: String! @default(value: "comment")
+  text: String!
+  authorEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FcWoLabor @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  wo: FcWorkOrder!
+  person: String!
+  minutes: Int!
+  rateCents: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# category: clean | rest | kitchen | prayer | maint
+type FcPart @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  category: String!
+  unit: String!
+  unitCostCents: Int! @default(value: 0)
+  minQty: Int! @default(value: 0)
+  maxQty: Int! @default(value: 1)
+  qty: Int! @default(value: 0)
+  location: String
+  vendor: FcVendor
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FcWoPart @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  wo: FcWorkOrder!
+  part: FcPart!
+  qty: Int!
+  unitCostCents: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# status: draft | approved | ordered | received
+type FcPurchaseOrder @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  number: Int!
+  vendor: FcVendor
+  status: String! @default(value: "draft")
+  eta: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FcPoLine @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  po: FcPurchaseOrder!
+  part: FcPart!
+  qty: Int!
+  unitCostCents: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Problem reports. Public scan-to-report inserts status "new" only.
+# issue: notWorking | leaking | dirty | broken | unsafe | noise | temp | other ; source: qr | form
+# status: new | approved | merged | declined ; reason: dup | resolved | notfac | other
+type FcRequest @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  status: String! @default(value: "new")
+  issue: String!
+  location: String!
+  assetTag: String
+  urgent: Boolean! @default(value: false)
+  note: String
+  reporterName: String
+  contact: String
+  source: String! @default(value: "form")
+  wo: FcWorkOrder
+  reason: String
+  reasonNote: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# California compliance tracking. category: fire | kitchen | water | elev | osha | occ | waste | other
+type FcComplianceItem @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  code: String
+  title: String!
+  category: String!
+  months: Int!
+  lastDone: Date
+  source: String
+  url: String
+  verified: Boolean! @default(value: false)
+  vendor: FcVendor
+  asset: FcAsset
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
