@@ -118,7 +118,7 @@ mutation FcAddMeterReading($orgId: UUID!, $assetId: UUID!, $value: Float!, $read
 }
 
 mutation FcCreateWorkOrder($orgId: UUID!, $number: Int!, $title: String!, $description: String, $priority: String!, $kind: String!, $roomId: UUID, $assetId: UUID, $assignee: String, $team: String!, $vendorId: UUID, $dueOn: Date!, $recur: String!, $source: String!, $pmId: UUID, $bookingId: UUID, $photoBefore: Boolean)
-  @auth(expr: "auth.uid != null && vars.priority in ['low', 'med', 'high'] && vars.kind in ['repair', 'pm', 'setup', 'safety', 'project'] && vars.source in ['staff', 'request', 'pm', 'recur', 'booking'] && vars.recur in ['none', 'week', 'month'] && vars.title.size() <= 200")
+  @auth(expr: "vars.priority in ['low', 'med', 'high'] && vars.kind in ['repair', 'pm', 'setup', 'safety', 'project'] && vars.source in ['staff', 'request', 'pm', 'recur', 'booking'] && vars.recur in ['none', 'week', 'month'] && vars.title.size() <= 200")
   @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "facility"})
@@ -143,7 +143,7 @@ mutation FcUpdateWorkOrder($orgId: UUID!, $id: UUID!, $title: String!, $descript
 }
 
 mutation FcSetWoStatus($orgId: UUID!, $id: UUID!, $status: String!, $note: String!)
-  @auth(expr: "auth.uid != null && vars.status in ['open', 'hold', 'prog']") @transaction {
+  @auth(expr: "vars.status in ['open', 'hold', 'prog']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "facility"})
       @check(expr: "this != null", message: "You do not have access to Facility") {
@@ -269,7 +269,7 @@ mutation FcUseWoPart($orgId: UUID!, $woId: UUID!, $partId: UUID!, $qty: Int!, $u
 }
 
 mutation FcSubmitRequest($orgId: UUID!, $issue: String!, $location: String!, $assetTag: String, $urgent: Boolean!, $note: String, $reporterName: String, $contact: String, $source: String!)
-  @auth(expr: "vars.issue in ['notWorking', 'leaking', 'dirty', 'broken', 'unsafe', 'noise', 'temp', 'other'] && vars.source in ['qr', 'form'] && vars.location.size() >= 2 && vars.location.size() <= 120 && (!has(vars.assetTag) || vars.assetTag == null || vars.assetTag.size() <= 20) && (!has(vars.note) || vars.note == null || vars.note.size() <= 1000) && (!has(vars.reporterName) || vars.reporterName == null || vars.reporterName.size() <= 80) && (!has(vars.contact) || vars.contact == null || vars.contact.size() <= 120)")
+  @auth(expr: "vars.issue in ['notWorking', 'leaking', 'dirty', 'broken', 'unsafe', 'noise', 'temp', 'other'] && vars.source in ['qr', 'form'] && vars.location.size() >= 2 && vars.location.size() <= 120 && (!has(vars.assetTag) || vars.assetTag.size() <= 20) && (!has(vars.note) || vars.note.size() <= 1000) && (!has(vars.reporterName) || vars.reporterName.size() <= 80) && (!has(vars.contact) || vars.contact.size() <= 120)")
   @transaction {
   # Public: anyone with the masjid's link or QR sticker may file a report. Insert only, status fixed to "new".
   fcRequest_insert(data: {orgId: $orgId, status: "new", issue: $issue, location: $location, assetTag: $assetTag, urgent: $urgent, note: $note, reporterName: $reporterName, contact: $contact, source: $source, createdBy: "public"})
@@ -306,7 +306,7 @@ mutation FcMergeRequest($orgId: UUID!, $id: UUID!, $woId: UUID!, $note: String!)
 }
 
 mutation FcDeclineRequest($orgId: UUID!, $id: UUID!, $reason: String!, $reasonNote: String)
-  @auth(expr: "auth.uid != null && vars.reason in ['dup', 'resolved', 'notfac', 'other']") @transaction {
+  @auth(expr: "vars.reason in ['dup', 'resolved', 'notfac', 'other']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "facility"})
       @check(expr: "this != null", message: "You do not have access to Facility") {
@@ -461,7 +461,7 @@ mutation FcDeletePoLine($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
 }
 
 mutation FcSetPoStatus($orgId: UUID!, $id: UUID!, $status: String!, $eta: Date)
-  @auth(expr: "auth.uid != null && vars.status in ['approved', 'ordered', 'received']") @transaction {
+  @auth(expr: "vars.status in ['approved', 'ordered', 'received']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "facility"})
       @check(expr: "this != null", message: "You do not have access to Facility") {
@@ -499,7 +499,7 @@ mutation FcDeletePo($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
 }
 
 mutation FcAddBooking($orgId: UUID!, $roomId: UUID!, $title: String!, $organizer: String!, $contact: String, $day: Date!, $startMin: Int!, $endMin: Int!, $status: String!, $kind: String!, $people: Int!, $chairs: Int!, $tables: Int!, $av: Boolean!, $partition: Boolean!, $kitchen: Boolean!, $setupMins: Int!, $teardownMins: Int!, $series: String, $notes: String)
-  @auth(expr: "auth.uid != null && vars.status in ['pending', 'ok'] && vars.kind in ['internal', 'rental'] && vars.startMin >= 0 && vars.endMin <= 1440 && vars.startMin < vars.endMin") @transaction {
+  @auth(expr: "vars.status in ['pending', 'ok'] && vars.kind in ['internal', 'rental'] && vars.startMin >= 0 && vars.endMin <= 1440 && vars.startMin < vars.endMin") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "facility"})
       @check(expr: "this != null", message: "You do not have access to Facility") {
@@ -512,7 +512,7 @@ mutation FcAddBooking($orgId: UUID!, $roomId: UUID!, $title: String!, $organizer
 }
 
 mutation FcSetBookingStatus($orgId: UUID!, $id: UUID!, $status: String!)
-  @auth(expr: "auth.uid != null && vars.status in ['ok', 'declined', 'cancelled']") @transaction {
+  @auth(expr: "vars.status in ['ok', 'declined', 'cancelled']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "facility"})
       @check(expr: "this != null", message: "You do not have access to Facility") {
@@ -525,7 +525,7 @@ mutation FcSetBookingStatus($orgId: UUID!, $id: UUID!, $status: String!)
 }
 
 mutation FcSetDeposit($orgId: UUID!, $id: UUID!, $deposit: String!)
-  @auth(expr: "auth.uid != null && vars.deposit in ['due', 'held', 'refunded']") @transaction {
+  @auth(expr: "vars.deposit in ['due', 'held', 'refunded']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "facility"})
       @check(expr: "this != null", message: "You do not have access to Facility") {

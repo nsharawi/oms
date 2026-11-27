@@ -84,7 +84,7 @@ add(mut('FcAddMeterReading', '$assetId: UUID!, $value: Float!, $readOn: Date!',
 WF = '$title: String!, $description: String, $priority: String!, $kind: String!, $roomId: UUID, $assetId: UUID, $assignee: String, $team: String!, $vendorId: UUID, $dueOn: Date!, $recur: String!'
 WD = 'title: $title, description: $description, priority: $priority, kind: $kind, roomId: $roomId, assetId: $assetId, assignee: $assignee, team: $team, vendorId: $vendorId, dueOn: $dueOn, recur: $recur'
 add(f'''mutation FcCreateWorkOrder($orgId: UUID!, $number: Int!, {WF}, $source: String!, $pmId: UUID, $bookingId: UUID, $photoBefore: Boolean)
-  @auth(expr: "auth.uid != null && vars.priority in ['low', 'med', 'high'] && vars.kind in ['repair', 'pm', 'setup', 'safety', 'project'] && vars.source in ['staff', 'request', 'pm', 'recur', 'booking'] && vars.recur in ['none', 'week', 'month'] && vars.title.size() <= 200")
+  @auth(expr: "vars.priority in ['low', 'med', 'high'] && vars.kind in ['repair', 'pm', 'setup', 'safety', 'project'] && vars.source in ['staff', 'request', 'pm', 'recur', 'booking'] && vars.recur in ['none', 'week', 'month'] && vars.title.size() <= 200")
   @transaction {{
 {acc('edit')}  fcWorkOrder_insert(data: {{orgId: $orgId, number: $number, {WD}, source: $source, pmId: $pmId, bookingId: $bookingId, photoBefore: $photoBefore, status: "open"}})
 {audit('wo.create', 'workOrder', '$title', 'response.fcWorkOrder_insert.id')}}}
@@ -92,7 +92,7 @@ add(f'''mutation FcCreateWorkOrder($orgId: UUID!, $number: Int!, {WF}, $source: 
 ''')
 add(mut('FcUpdateWorkOrder', '$id: UUID!, ' + WF, upd('fcWorkOrder', '$id', WD + ', updatedAt_expr: "request.time"', 'work order') + audit('wo.update', 'workOrder', '$title', 'vars.id')))
 add(f'''mutation FcSetWoStatus($orgId: UUID!, $id: UUID!, $status: String!, $note: String!)
-  @auth(expr: "auth.uid != null && vars.status in ['open', 'hold', 'prog']") @transaction {{
+  @auth(expr: "vars.status in ['open', 'hold', 'prog']") @transaction {{
 {acc('edit')}{upd('fcWorkOrder', '$id', 'status: $status, doneOn: null, signedBy: null, signNote: null, updatedAt_expr: "request.time"', 'work order')}  fcWoComment_insert(data: {{orgId: $orgId, woId: $id, kind: "status", text: $note, authorEmail_expr: "auth.token.email"}})
 {audit('wo.status', 'workOrder', '$status', 'vars.id')}}}
 
@@ -116,7 +116,7 @@ add(mut('FcUseWoPart', '$woId: UUID!, $partId: UUID!, $qty: Int!, $unitCostCents
 
 # ---------- requests (public scan-to-report + triage) ----------
 add('''mutation FcSubmitRequest($orgId: UUID!, $issue: String!, $location: String!, $assetTag: String, $urgent: Boolean!, $note: String, $reporterName: String, $contact: String, $source: String!)
-  @auth(expr: "vars.issue in ['notWorking', 'leaking', 'dirty', 'broken', 'unsafe', 'noise', 'temp', 'other'] && vars.source in ['qr', 'form'] && vars.location.size() >= 2 && vars.location.size() <= 120 && (!has(vars.assetTag) || vars.assetTag == null || vars.assetTag.size() <= 20) && (!has(vars.note) || vars.note == null || vars.note.size() <= 1000) && (!has(vars.reporterName) || vars.reporterName == null || vars.reporterName.size() <= 80) && (!has(vars.contact) || vars.contact == null || vars.contact.size() <= 120)")
+  @auth(expr: "vars.issue in ['notWorking', 'leaking', 'dirty', 'broken', 'unsafe', 'noise', 'temp', 'other'] && vars.source in ['qr', 'form'] && vars.location.size() >= 2 && vars.location.size() <= 120 && (!has(vars.assetTag) || vars.assetTag.size() <= 20) && (!has(vars.note) || vars.note.size() <= 1000) && (!has(vars.reporterName) || vars.reporterName.size() <= 80) && (!has(vars.contact) || vars.contact.size() <= 120)")
   @transaction {
   # Public: anyone with the masjid's link or QR sticker may file a report. Insert only, status fixed to "new".
   fcRequest_insert(data: {orgId: $orgId, status: "new", issue: $issue, location: $location, assetTag: $assetTag, urgent: $urgent, note: $note, reporterName: $reporterName, contact: $contact, source: $source, createdBy: "public"})
@@ -129,7 +129,7 @@ add(mut('FcApproveRequest', '$id: UUID!, $woId: UUID!', checks=REQCHK + WOCHK, b
 add(mut('FcMergeRequest', '$id: UUID!, $woId: UUID!, $note: String!', checks=REQCHK + WOCHK, body=upd('fcRequest', '$id', 'status: "merged", woId: $woId, updatedAt_expr: "request.time"', 'report') +
         '  fcWoComment_insert(data: {orgId: $orgId, woId: $woId, kind: "merge", text: $note, authorEmail_expr: "auth.token.email"})\n' + audit('request.merge', 'request', 'null', 'vars.id')))
 add('''mutation FcDeclineRequest($orgId: UUID!, $id: UUID!, $reason: String!, $reasonNote: String)
-  @auth(expr: "auth.uid != null && vars.reason in ['dup', 'resolved', 'notfac', 'other']") @transaction {
+  @auth(expr: "vars.reason in ['dup', 'resolved', 'notfac', 'other']") @transaction {
 ''' + acc('edit', REQCHK) + upd('fcRequest', '$id', 'status: "declined", reason: $reason, reasonNote: $reasonNote, updatedAt_expr: "request.time"', 'report') + audit('request.decline', 'request', '$reason', 'vars.id') + '}\n\n')
 
 # ---------- preventive maintenance ----------
@@ -154,7 +154,7 @@ add(mut('FcAddPoLine', '$poId: UUID!, $partId: UUID!, $qty: Int!, $unitCostCents
 add(mut('FcUpdatePoLine', '$id: UUID!, $qty: Int!', upd('fcPoLine', '$id', 'qty: $qty, updatedAt_expr: "request.time"', 'purchase order line') + audit('po.line.update', 'poLine', 'null', 'vars.id')))
 add(mut('FcDeletePoLine', '$id: UUID!', '  fcPoLine_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})\n' + audit('po.line.remove', 'poLine', 'null', 'vars.id')))
 add('''mutation FcSetPoStatus($orgId: UUID!, $id: UUID!, $status: String!, $eta: Date)
-  @auth(expr: "auth.uid != null && vars.status in ['approved', 'ordered', 'received']") @transaction {
+  @auth(expr: "vars.status in ['approved', 'ordered', 'received']") @transaction {
 ''' + acc('edit') + upd('fcPurchaseOrder', '$id', 'status: $status, eta: $eta, updatedAt_expr: "request.time"', 'purchase order') + audit('po.status', 'po', '$status', 'vars.id') + '}\n\n')
 add(mut('FcReceivePoLine', '$id: UUID!, $partId: UUID!, $qty: Int!', checks=Q('fcPoLine(id: $id) @check(expr: "this != null && this.org.id == vars.orgId && this.part.id == vars.partId && this.qty == vars.qty", message: "This purchase order line was not found in your organization") { org { id } part { id } qty }'), body=
         upd('fcPart', '$partId', 'qty_update: {inc: $qty}, updatedAt_expr: "request.time"', 'part') + audit('po.receive', 'poLine', 'null', 'vars.id')))
@@ -164,14 +164,14 @@ add(mut('FcDeletePo', '$id: UUID!', '  fcPoLine_deleteMany(where: {po: {id: {eq:
 BF = '$roomId: UUID!, $title: String!, $organizer: String!, $contact: String, $day: Date!, $startMin: Int!, $endMin: Int!, $status: String!, $kind: String!, $people: Int!, $chairs: Int!, $tables: Int!, $av: Boolean!, $partition: Boolean!, $kitchen: Boolean!, $setupMins: Int!, $teardownMins: Int!, $series: String, $notes: String'
 BD = 'roomId: $roomId, title: $title, organizer: $organizer, contact: $contact, day: $day, startMin: $startMin, endMin: $endMin, status: $status, kind: $kind, people: $people, chairs: $chairs, tables: $tables, av: $av, partition: $partition, kitchen: $kitchen, setupMins: $setupMins, teardownMins: $teardownMins, series: $series, notes: $notes'
 add('mutation FcAddBooking($orgId: UUID!, ' + BF + ''')
-  @auth(expr: "auth.uid != null && vars.status in ['pending', 'ok'] && vars.kind in ['internal', 'rental'] && vars.startMin >= 0 && vars.endMin <= 1440 && vars.startMin < vars.endMin") @transaction {
+  @auth(expr: "vars.status in ['pending', 'ok'] && vars.kind in ['internal', 'rental'] && vars.startMin >= 0 && vars.endMin <= 1440 && vars.startMin < vars.endMin") @transaction {
 ''' + acc('edit', Q('fcRoom(id: $roomId) @check(expr: "this != null && this.org.id == vars.orgId", message: "Choose a room in your organization") { org { id } }'))
     + f'  fcBooking_insert(data: {{orgId: $orgId, {BD}, deposit_expr: "vars.kind == \'rental\' ? \'due\' : \'none\'"}})\n' + audit('booking.create', 'booking', '$title', 'response.fcBooking_insert.id') + '}\n\n')
 add('''mutation FcSetBookingStatus($orgId: UUID!, $id: UUID!, $status: String!)
-  @auth(expr: "auth.uid != null && vars.status in ['ok', 'declined', 'cancelled']") @transaction {
+  @auth(expr: "vars.status in ['ok', 'declined', 'cancelled']") @transaction {
 ''' + acc('edit') + upd('fcBooking', '$id', 'status: $status, updatedAt_expr: "request.time"', 'booking') + audit('booking.status', 'booking', '$status', 'vars.id') + '}\n\n')
 add('''mutation FcSetDeposit($orgId: UUID!, $id: UUID!, $deposit: String!)
-  @auth(expr: "auth.uid != null && vars.deposit in ['due', 'held', 'refunded']") @transaction {
+  @auth(expr: "vars.deposit in ['due', 'held', 'refunded']") @transaction {
 ''' + acc('edit') + upd('fcBooking', '$id', 'deposit: $deposit, updatedAt_expr: "request.time"', 'booking') + audit('booking.deposit', 'booking', '$deposit', 'vars.id') + '}\n\n')
 
 # ---------- compliance ----------
