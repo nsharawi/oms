@@ -30,6 +30,14 @@ module.exports = async function (t) {
     await t.waitText(/Sign in/);
   };
   const goFc = async () => { await t.go('facility'); await page.waitForSelector('[data-act="fc_sec"]', { state: 'attached', timeout: 20000 }); };
+  // Sign in and open the test organization (the core remembers the chosen organization in localStorage).
+  const signInTo = async (u) => {
+    await t.signInAs(u.email, u.password);
+    await page.waitForFunction(() => window.MH && MH.user && MH.org, null, { timeout: 15000 });
+    await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId);
+    await page.reload();
+    await page.waitForFunction((id) => window.MH && MH.user && MH.org && MH.org.id === id, t.orgId, { timeout: 15000 });
+  };
   let woId = null, roomId = null;
 
   await t.step('empty organization shows the set-up empty state', async () => {
@@ -170,8 +178,7 @@ module.exports = async function (t) {
   });
 
   await t.step('the public report arrives as a new request and staff approve it into a work order', async () => {
-    await t.signInAs(t.admin.email, t.admin.password);
-    await page.waitForFunction(() => window.MH && MH.user && MH.org, null, { timeout: 15000 });
+    await signInTo(t.admin);
     const d = await load(t.orgId);
     const rq = d.fcRequests.find((x) => x.location === 'Main prayer hall');
     if (!rq || rq.status !== 'new' || !rq.urgent) throw new Error('request missing or wrong status: ' + JSON.stringify(d.fcRequests));
@@ -187,8 +194,7 @@ module.exports = async function (t) {
   });
 
   await t.step('view-only user can read but every write is denied', async () => {
-    await t.signInAs(t.viewer.email, t.viewer.password);
-    await page.waitForFunction(() => window.MH && MH.user && MH.org, null, { timeout: 15000 });
+    await signInTo(t.viewer);
     const d = await load(t.orgId);
     if (!d.fcWorkOrders.length) throw new Error('viewer cannot read work orders');
     const tries = [
@@ -201,6 +207,7 @@ module.exports = async function (t) {
     if (other.ok) throw new Error('viewer read another organization');
     await goFc();
     await act('[data-act="fc_sec"][data-v="wo"]');
+    await act('[data-act="fc_woF"][data-v="all"]');
     await t.waitText(/Replace hall lights/);
     if (await page.$('#main [data-act="fc_woNew"], #main [data-act="fc_main"]')) throw new Error('viewer sees the create button');
     await t.shot('03-viewer');
