@@ -1,0 +1,112 @@
+# ───────────────────────── Giving (prefix Gv) ─────────────────────────
+# Money is always Int cents. Dates are Date, moments are Timestamp.
+
+# A campaign or fund people can give to.
+# status: "active" | "closed"
+type GvFund @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  story: String
+  goalCents: Int!
+  endsOn: Date
+  zakatEligible: Boolean! @default(value: false)
+  featured: Boolean! @default(value: false)
+  status: String! @default(value: "active")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A person who gives. Contact details and giving history are staff-only (edit level).
+type GvDonor @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  email: String
+  phone: String
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A monthly giving commitment. Card payments are not connected, so each month's
+# payment is recorded by staff as a gift linked to the plan.
+# status: "active" | "paused" | "cancelled"
+type GvPlan @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  donor: GvDonor!
+  fund: GvFund!
+  amountCents: Int!
+  designation: String!
+  dayOfMonth: Int!
+  status: String! @default(value: "active")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A promise to give (e.g. at a fundraising dinner). Paid = sum of completed gifts linked to it.
+# status: "open" | "cancelled"
+type GvPledge @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  donor: GvDonor!
+  fund: GvFund!
+  event: String
+  amountCents: Int!
+  dueOn: Date!
+  lastRemindedAt: Timestamp
+  status: String! @default(value: "open")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# One gift. Sensitive: read with edit level only, except the anonymised donor wall.
+# status:      "pending" (online intent, not paid) | "completed" | "void"
+# payment:     "not_connected" (card payments not connected yet) | "received"
+# method:      "card" | "cash" | "check" | "box" | "bank"
+# designation: "zakat" | "sadaqah" | "general"
+# frequency:   "once" | "monthly"
+# dedicationType: "" | "honor" | "memory"
+type GvGift @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fund: GvFund!
+  donor: GvDonor
+  plan: GvPlan
+  pledge: GvPledge
+  amountCents: Int!
+  feeCents: Int! @default(value: 0)
+  designation: String!
+  method: String!
+  frequency: String! @default(value: "once")
+  status: String!
+  payment: String!
+  anonymous: Boolean! @default(value: false)
+  dedicationType: String
+  dedicationName: String
+  checkNumber: String
+  # Name and email typed by an online donor (kept on the gift until staff link a donor record)
+  donorName: String
+  donorEmail: String
+  receivedOn: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A year-end giving statement run, generated from completed gifts.
+type GvReceiptBatch @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  year: Int!
+  donorCount: Int!
+  totalCents: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
