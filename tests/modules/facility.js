@@ -29,10 +29,11 @@ module.exports = async function (t) {
     await page.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'signOut'; document.body.appendChild(b); b.click(); b.remove(); });
     await t.waitText(/Sign in/);
   };
+  const goFc = async () => { await t.go('facility'); await page.waitForSelector('[data-act="fc_sec"]', { timeout: 15000 }); };
   let woId = null, roomId = null;
 
   await t.step('empty organization shows the set-up empty state', async () => {
-    await t.go('facility');
+    await goFc();
     await t.waitText(/Set up your facility/);
     await act('[data-act="fc_sec"][data-v="loc"]');
     await t.waitText(/No rooms yet/);
@@ -49,7 +50,8 @@ module.exports = async function (t) {
     await page.fill('#fc_f_name', 'Main building');
     await act('[data-act="fc_bldSave"]');
     await dlgClosed();
-    await t.waitText(/Main building/);
+    await t.waitText(/Add the rooms of your buildings/);
+    if (!(await load(t.orgId)).fcBuildings.some((b) => b.name === 'Main building')) throw new Error('building not saved');
     await act('[data-act="fc_roomNew"]');
     await page.fill('#fc_f_name', 'Main prayer hall');
     await page.fill('#fc_f_floor', 'Ground floor');
@@ -173,7 +175,7 @@ module.exports = async function (t) {
     const d = await load(t.orgId);
     const rq = d.fcRequests.find((x) => x.location === 'Main prayer hall');
     if (!rq || rq.status !== 'new' || !rq.urgent) throw new Error('request missing or wrong status: ' + JSON.stringify(d.fcRequests));
-    await t.go('facility');
+    await goFc();
     await act('[data-act="fc_sec"][data-v="req"]');
     await t.waitText(/Main prayer hall/);
     await act('#main [data-act="fc_rqOk"]');
@@ -197,7 +199,7 @@ module.exports = async function (t) {
     for (const [op, v] of tries) { const r = await t.m(op, v); if (r.ok) throw new Error(op + ' allowed for a view-only user'); }
     const other = await t.q('FcLoad', { orgId: t.otherOrgId });
     if (other.ok) throw new Error('viewer read another organization');
-    await t.go('facility');
+    await goFc();
     await act('[data-act="fc_sec"][data-v="wo"]');
     await t.waitText(/Replace hall lights/);
     if (await page.$('#main [data-act="fc_woNew"]')) throw new Error('viewer sees the create button');
