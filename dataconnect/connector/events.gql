@@ -52,7 +52,7 @@ query EvMine($orgId: UUID!) @auth(level: USER) {
 # ---------- Events and ticket types ----------
 mutation EvCreateEvent($orgId: UUID!, $title: String!, $category: String!, $startsAt: Timestamp!, $endsAt: Timestamp!, $repeatWeekly: Boolean!,
   $location: String, $host: String, $description: String, $seating: String!, $status: String!)
-  @auth(expr: "auth.uid != null && vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family'] && vars.status in ['draft', 'published']") @transaction {
+  @auth(expr: "vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family'] && vars.status in ['draft', 'published']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
       @check(expr: "this != null", message: "You do not have access to Events") {
@@ -66,7 +66,7 @@ mutation EvCreateEvent($orgId: UUID!, $title: String!, $category: String!, $star
 
 mutation EvUpdateEvent($orgId: UUID!, $id: UUID!, $title: String!, $category: String!, $startsAt: Timestamp!, $endsAt: Timestamp!, $repeatWeekly: Boolean!,
   $location: String, $host: String, $description: String, $seating: String!)
-  @auth(expr: "auth.uid != null && vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family']") @transaction {
+  @auth(expr: "vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
       @check(expr: "this != null", message: "You do not have access to Events") {
@@ -81,7 +81,7 @@ mutation EvUpdateEvent($orgId: UUID!, $id: UUID!, $title: String!, $category: St
 }
 
 mutation EvSetEventStatus($orgId: UUID!, $id: UUID!, $status: String!)
-  @auth(expr: "auth.uid != null && vars.status in ['draft', 'published']") @transaction {
+  @auth(expr: "vars.status in ['draft', 'published']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
       @check(expr: "this != null", message: "You do not have access to Events") {
@@ -95,7 +95,7 @@ mutation EvSetEventStatus($orgId: UUID!, $id: UUID!, $status: String!)
 }
 
 mutation EvAddTicketType($orgId: UUID!, $eventId: UUID!, $name: String!, $priceCents: Int!, $capacity: Int!, $sortOrder: Int!)
-  @auth(expr: "auth.uid != null && vars.name.size() >= 1 && vars.name.size() <= 80 && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.capacity >= 1 && vars.capacity <= 100000") @transaction {
+  @auth(expr: "vars.name.size() >= 1 && vars.name.size() <= 80 && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.capacity >= 1 && vars.capacity <= 100000") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
       @check(expr: "this != null", message: "You do not have access to Events") {
@@ -109,7 +109,7 @@ mutation EvAddTicketType($orgId: UUID!, $eventId: UUID!, $name: String!, $priceC
 }
 
 mutation EvUpdateTicketType($orgId: UUID!, $id: UUID!, $name: String!, $priceCents: Int!, $capacity: Int!, $sortOrder: Int!)
-  @auth(expr: "auth.uid != null && vars.name.size() >= 1 && vars.name.size() <= 80 && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.capacity >= 1 && vars.capacity <= 100000") @transaction {
+  @auth(expr: "vars.name.size() >= 1 && vars.name.size() <= 80 && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.capacity >= 1 && vars.capacity <= 100000") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
       @check(expr: "this != null", message: "You do not have access to Events") {
@@ -203,7 +203,7 @@ mutation EvSetCheckIn($orgId: UUID!, $id: UUID!, $checkedIn: Boolean!) @auth(lev
 }
 
 mutation EvRecordPayment($orgId: UUID!, $id: UUID!, $method: String!)
-  @auth(expr: "auth.uid != null && vars.method in ['cash', 'card', 'check', 'other']") @transaction {
+  @auth(expr: "vars.method in ['cash', 'card', 'check', 'other']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
       @check(expr: "this != null", message: "You do not have access to Events") {
@@ -264,7 +264,7 @@ mutation EvWaitlistRemove($orgId: UUID!, $id: UUID!) @auth(level: USER) @transac
 
 # Messages are recorded only: email/SMS sending is not connected yet (delivery = "not_connected").
 mutation EvRecordMessage($orgId: UUID!, $eventId: UUID!, $audience: String!, $subject: String!, $body: String!, $recipientCount: Int!)
-  @auth(expr: "auth.uid != null && vars.audience in ['all', 'notin', 'wait'] && vars.subject.size() >= 1 && vars.subject.size() <= 200 && vars.body.size() >= 1 && vars.body.size() <= 5000 && vars.recipientCount >= 0")
+  @auth(expr: "vars.audience in ['all', 'notin', 'wait'] && vars.subject.size() >= 1 && vars.subject.size() <= 200 && vars.body.size() >= 1 && vars.body.size() <= 5000 && vars.recipientCount >= 0")
   @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
