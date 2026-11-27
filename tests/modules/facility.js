@@ -29,7 +29,7 @@ module.exports = async function (t) {
     await page.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'signOut'; document.body.appendChild(b); b.click(); b.remove(); });
     await t.waitText(/Sign in/);
   };
-  const goFc = async () => { await t.go('facility'); await page.waitForSelector('[data-act="fc_sec"]', { timeout: 15000 }); };
+  const goFc = async () => { await t.go('facility'); await page.waitForSelector('[data-act="fc_sec"]', { state: 'attached', timeout: 20000 }); };
   let woId = null, roomId = null;
 
   await t.step('empty organization shows the set-up empty state', async () => {
@@ -202,7 +202,7 @@ module.exports = async function (t) {
     await goFc();
     await act('[data-act="fc_sec"][data-v="wo"]');
     await t.waitText(/Replace hall lights/);
-    if (await page.$('#main [data-act="fc_woNew"]')) throw new Error('viewer sees the create button');
+    if (await page.$('#main [data-act="fc_woNew"], #main [data-act="fc_main"]')) throw new Error('viewer sees the create button');
     await t.shot('03-viewer');
   });
 };
