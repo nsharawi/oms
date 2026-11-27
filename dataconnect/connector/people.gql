@@ -1,0 +1,385 @@
+# ───────────────────────── People operations ─────────────────────────
+# Read: view. Writes: edit. Plans, General Assembly scheduling, merging records and deleting lists: manage.
+# Every update/delete filters by orgId, and record ids are checked to belong to $orgId before writing.
+# Messaging is not connected: PpLogMessage records the message with status "not_sent".
+
+query PpData($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"}) @redact
+    @check(expr: "this != null", message: "You do not have access to People") { level }
+  ppPlans(where: {orgId: {eq: $orgId}}, orderBy: [{priceCents: DESC}]) { id name priceCents coversHousehold }
+  ppHouseholds(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name address }
+  ppPersons(where: {orgId: {eq: $orgId}}, orderBy: [{firstName: ASC}], limit: 5000) {
+    id firstName lastName email phone household { id } status plan { id } appliedOn memberSince expiresOn tags starred createdAt
+  }
+  ppNotes(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id person { id } body authorEmail createdAt }
+  ppPayments(where: {orgId: {eq: $orgId}}, orderBy: [{paidOn: DESC}], limit: 5000) { id person { id } plan { id } amountCents method paidOn periodEnd }
+  ppRoles(where: {orgId: {eq: $orgId}}, orderBy: [{startsOn: ASC}], limit: 2000) { id person { id } groupKey role startsOn endsOn extension }
+  ppLists(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id name match }
+  ppListRules(where: {orgId: {eq: $orgId}}, orderBy: [{position: ASC}]) { id list { id } position field value }
+  ppMessages(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 200) { id channel target targetLabel subject body recipientCount status createdAt }
+  ppAssemblies(where: {orgId: {eq: $orgId}}, orderBy: [{meetingOn: DESC}], limit: 10) { id title meetingOn quorumPercent }
+  ppAttendances(where: {orgId: {eq: $orgId}}, limit: 5000) { assembly { id } person { id } }
+  ppDupIgnores(where: {orgId: {eq: $orgId}}) { pairKey }
+}
+
+mutation PpAddPlan($orgId: UUID!, $name: String!, $priceCents: Int!, $coversHousehold: Boolean!) @auth(expr: "auth.uid != null && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this == 'manage'", message: "Only People managers can do this")
+    }
+  }
+  ppPlan_insert(data: {orgId: $orgId, name: $name, priceCents: $priceCents, coversHousehold: $coversHousehold})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "plan.create", entity: "plan", entityId: null, summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpUpdatePlan($orgId: UUID!, $id: UUID!, $name: String!, $priceCents: Int!, $coversHousehold: Boolean!) @auth(expr: "auth.uid != null && vars.priceCents >= 0 && vars.priceCents <= 10000000 && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this == 'manage'", message: "Only People managers can do this")
+    }
+    idChk: ppPlans(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This plan was not found in your organization") { id }
+  }
+  ppPlan_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {name: $name, priceCents: $priceCents, coversHousehold: $coversHousehold, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "plan.update", entity: "plan", entityId_expr: "vars.id", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpAddHousehold($orgId: UUID!, $name: String!, $address: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+  }
+  ppHousehold_insert(data: {orgId: $orgId, name: $name, address: $address})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "household.create", entity: "household", entityId: null, summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $status: String!, $planId: UUID, $appliedOn: Date, $summary: String) @auth(expr: "auth.uid != null && vars.status in ['none', 'pending'] && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+  }
+  ppPerson_insert(data: {orgId: $orgId, firstName: $firstName, lastName: $lastName, email: $email, phone: $phone, householdId: $householdId, tags: $tags, status: $status, planId: $planId, appliedOn: $appliedOn})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.create", entity: "person", entityId: null, summary: $summary, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpUpdatePerson($orgId: UUID!, $id: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $summary: String) @auth(expr: "auth.uid != null && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    idChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+  }
+  ppPerson_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {firstName: $firstName, lastName: $lastName, email: $email, phone: $phone, householdId: $householdId, tags: $tags, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.update", entity: "person", entityId_expr: "vars.id", summary: $summary, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpSetStar($orgId: UUID!, $id: UUID!, $starred: Boolean!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    idChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+  }
+  ppPerson_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {starred: $starred, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.star", entity: "person", entityId_expr: "vars.id", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpSetTags($orgId: UUID!, $id: UUID!, $tags: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    idChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+  }
+  ppPerson_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {tags: $tags, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.tags", entity: "person", entityId_expr: "vars.id", summary: $tags, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpSetHousehold($orgId: UUID!, $id: UUID!, $householdId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    idChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+    householdIdChk: ppHouseholds(where: {id: {eq: $householdId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This household was not found in your organization") { id }
+  }
+  ppPerson_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {householdId: $householdId, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.household", entity: "person", entityId_expr: "vars.id", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpAddNote($orgId: UUID!, $personId: UUID!, $body: String!) @auth(expr: "auth.uid != null && vars.body.size() > 0 && vars.body.size() <= 4000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    personIdChk: ppPersons(where: {id: {eq: $personId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+  }
+  ppNote_insert(data: {orgId: $orgId, personId: $personId, body: $body, authorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "note.create", entity: "note", entityId_expr: "vars.personId", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpRecordDues($orgId: UUID!, $personId: UUID!, $planId: UUID!, $amountCents: Int!, $method: String!, $paidOn: Date!, $periodEnd: Date!, $activeIds: [UUID!]!, $restartIds: [UUID!]!, $summary: String) @auth(expr: "auth.uid != null && vars.method in ['cash', 'card', 'check'] && vars.amountCents >= 0 && vars.amountCents <= 10000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    personIdChk: ppPersons(where: {id: {eq: $personId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+    planIdChk: ppPlans(where: {id: {eq: $planId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This membership plan was not found in your organization") { id }
+  }
+  act: ppPerson_updateMany(where: {id: {in: $activeIds}, orgId: {eq: $orgId}}, data: {status: "active", planId: $planId, expiresOn: $periodEnd, updatedAt_expr: "request.time"})
+  rst: ppPerson_updateMany(where: {id: {in: $restartIds}, orgId: {eq: $orgId}}, data: {memberSince: $paidOn, updatedAt_expr: "request.time"})
+  ppPayment_insert(data: {orgId: $orgId, personId: $personId, planId: $planId, amountCents: $amountCents, method: $method, paidOn: $paidOn, periodEnd: $periodEnd})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "dues.record", entity: "person", entityId_expr: "vars.personId", summary: $summary, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpAddRole($orgId: UUID!, $personId: UUID!, $groupKey: String!, $role: String!, $startsOn: Date!, $endsOn: Date, $extension: String) @auth(expr: "auth.uid != null && vars.groupKey in ['board', 'staff', 'finance', 'education', 'events', 'facility', 'outreach'] && vars.role in ['chair', 'vice', 'treasurer', 'secretary', 'director', 'member', 'imam', 'facmgr', 'office', 'youthdir', 'staffm']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    personIdChk: ppPersons(where: {id: {eq: $personId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+  }
+  ppRole_insert(data: {orgId: $orgId, personId: $personId, groupKey: $groupKey, role: $role, startsOn: $startsOn, endsOn: $endsOn, extension: $extension})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "role.create", entity: "role", entityId_expr: "vars.personId", summary: $role, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpRemoveRole($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    idChk: ppRoles(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This role was not found in your organization") { id }
+  }
+  ppRole_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "role.delete", entity: "role", entityId_expr: "vars.id", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpCreateList($orgId: UUID!, $name: String!, $match: String!) @auth(expr: "auth.uid != null && vars.match in ['all', 'any'] && vars.name.size() > 0 && vars.name.size() <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+  }
+  ppList_insert(data: {orgId: $orgId, name: $name, match: $match})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "list.create", entity: "list", entityId: null, summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpAddListRule($orgId: UUID!, $listId: UUID!, $position: Int!, $field: String!, $value: String!) @auth(expr: "auth.uid != null && vars.field in ['status', 'tag', 'group', 'flag'] && vars.value.size() <= 40") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    listIdChk: ppLists(where: {id: {eq: $listId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This list was not found in your organization") { id }
+  }
+  ppListRule_insert(data: {orgId: $orgId, listId: $listId, position: $position, field: $field, value: $value})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "list.rule", entity: "list", entityId_expr: "vars.listId", summary: $value, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpDeleteList($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    idChk: ppLists(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This list was not found in your organization") { id }
+  }
+  ppListRule_deleteMany(where: {listId: {eq: $id}, orgId: {eq: $orgId}})
+  ppList_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "list.delete", entity: "list", entityId_expr: "vars.id", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpLogMessage($orgId: UUID!, $channel: String!, $target: String!, $targetLabel: String!, $subject: String, $body: String!, $recipientCount: Int!) @auth(expr: "auth.uid != null && vars.channel in ['email', 'sms'] && vars.body.size() > 0 && vars.body.size() <= 10000 && vars.recipientCount >= 0") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+  }
+  ppMessage_insert(data: {orgId: $orgId, channel: $channel, target: $target, targetLabel: $targetLabel, subject: $subject, body: $body, recipientCount: $recipientCount, status: "not_sent"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "message.log", entity: "message", entityId: null, summary: $targetLabel, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpScheduleAssembly($orgId: UUID!, $title: String!, $meetingOn: Date!, $quorumPercent: Int!) @auth(expr: "auth.uid != null && vars.quorumPercent >= 1 && vars.quorumPercent <= 100 && vars.title.size() > 0 && vars.title.size() <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this == 'manage'", message: "Only People managers can do this")
+    }
+  }
+  ppAssembly_insert(data: {orgId: $orgId, title: $title, meetingOn: $meetingOn, quorumPercent: $quorumPercent})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "assembly.create", entity: "assembly", entityId: null, summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpCheckIn($orgId: UUID!, $assemblyId: UUID!, $personId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    assemblyIdChk: ppAssemblies(where: {id: {eq: $assemblyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
+    personIdChk: ppPersons(where: {id: {eq: $personId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+  }
+  ppAttendance_insert(data: {orgId: $orgId, assemblyId: $assemblyId, personId: $personId})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "assembly.checkin", entity: "person", entityId_expr: "vars.personId", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpUndoCheckIn($orgId: UUID!, $assemblyId: UUID!, $personId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    assemblyIdChk: ppAssemblies(where: {id: {eq: $assemblyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
+  }
+  ppAttendance_deleteMany(where: {assemblyId: {eq: $assemblyId}, personId: {eq: $personId}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "assembly.uncheck", entity: "person", entityId_expr: "vars.personId", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpMergePeople($orgId: UUID!, $keepId: UUID!, $dropId: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $summary: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this == 'manage'", message: "Only People managers can do this")
+    }
+    keepIdChk: ppPersons(where: {id: {eq: $keepId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+    dropIdChk: ppPersons(where: {id: {eq: $dropId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+  }
+  ppPerson_updateMany(where: {id: {eq: $keepId}, orgId: {eq: $orgId}}, data: {firstName: $firstName, lastName: $lastName, email: $email, phone: $phone, householdId: $householdId, tags: $tags, updatedAt_expr: "request.time"})
+  ppNote_updateMany(where: {personId: {eq: $dropId}, orgId: {eq: $orgId}}, data: {personId: $keepId})
+  ppPayment_updateMany(where: {personId: {eq: $dropId}, orgId: {eq: $orgId}}, data: {personId: $keepId})
+  ppRole_updateMany(where: {personId: {eq: $dropId}, orgId: {eq: $orgId}}, data: {personId: $keepId})
+  ppAttendance_deleteMany(where: {personId: {eq: $dropId}, orgId: {eq: $orgId}})
+  ppPerson_deleteMany(where: {id: {eq: $dropId}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.merge", entity: "person", entityId_expr: "vars.keepId", summary: $summary, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpIgnoreDuplicate($orgId: UUID!, $pairKey: String!) @auth(expr: "auth.uid != null && vars.pairKey.size() <= 100") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+  }
+  ppDupIgnore_insert(data: {orgId: $orgId, pairKey: $pairKey})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "duplicate.ignore", entity: "person", entityId_expr: "vars.pairKey", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation PpSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "You do not have access to organization settings") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  pI: ppPlan_insert(data: {orgId: $orgId, name: "Individual", priceCents: 12000, coversHousehold: false})
+  pF: ppPlan_insert(data: {orgId: $orgId, name: "Family", priceCents: 20000, coversHousehold: true})
+  pS: ppPlan_insert(data: {orgId: $orgId, name: "Student", priceCents: 4000, coversHousehold: false})
+  pR: ppPlan_insert(data: {orgId: $orgId, name: "Senior", priceCents: 6000, coversHousehold: false})
+  h1: ppHousehold_insert(data: {orgId: $orgId, name: "Malik household", address: "1420 Crescent Ave, San Jose"})
+  h2: ppHousehold_insert(data: {orgId: $orgId, name: "Yousef household", address: "88 Olive St, Santa Clara"})
+  h3: ppHousehold_insert(data: {orgId: $orgId, name: "Aziz household", address: "310 Palm Ct, San Jose"})
+  h4: ppHousehold_insert(data: {orgId: $orgId, name: "Haddad household (Samira)", address: "52 Cedar Ln, Sunnyvale"})
+  h5: ppHousehold_insert(data: {orgId: $orgId, name: "Hassan household", address: "17 Minaret Way, San Jose"})
+  h6: ppHousehold_insert(data: {orgId: $orgId, name: "Ali household", address: "905 Elm St, Santa Clara"})
+  h7: ppHousehold_insert(data: {orgId: $orgId, name: "Saleh household", address: "2231 Garden Dr, San Jose"})
+  h8: ppHousehold_insert(data: {orgId: $orgId, name: "Farouk household", address: "64 Bay View Rd, Milpitas"})
+  h9: ppHousehold_insert(data: {orgId: $orgId, name: "Noor household", address: "11 Lantern Pl, Cupertino"})
+  h10: ppHousehold_insert(data: {orgId: $orgId, name: "Haddad household (Omar)", address: "740 Willow Ave, San Jose"})
+  h11: ppHousehold_insert(data: {orgId: $orgId, name: "Rahman household", address: "19 Rose Ct, Santa Clara"})
+  h12: ppHousehold_insert(data: {orgId: $orgId, name: "Ibrahim household", address: "402 Harbor St, San Jose"})
+  h13: ppHousehold_insert(data: {orgId: $orgId, name: "Khalil household", address: "3 College Ave, San Jose"})
+  h14: ppHousehold_insert(data: {orgId: $orgId, name: "Ali household (Hamza)", address: "58 Pine St, Campbell"})
+  h15: ppHousehold_insert(data: {orgId: $orgId, name: "Qureshi household", address: "1200 Meadow Ln, San Jose"})
+  h16: ppHousehold_insert(data: {orgId: $orgId, name: "Mansour household", address: "77 Sunset Blvd, Milpitas"})
+  h17: ppHousehold_insert(data: {orgId: $orgId, name: "Siddiqui household", address: "230 Oak Ridge, Santa Clara"})
+  h18: ppHousehold_insert(data: {orgId: $orgId, name: "Farah household", address: "15 River Rd, San Jose"})
+  h19: ppHousehold_insert(data: {orgId: $orgId, name: "Chaudhry household", address: "600 Hill St, Sunnyvale"})
+  a1: ppPerson_insert(data: {orgId: $orgId, firstName: "Dr. Hassan", lastName: "Malik", email: "hassan.malik@example.com", phone: "(408) 555-0101", status: "active", tags: "donor", householdId_expr: "response.h1.id", planId_expr: "response.pF.id", memberSince: "2014-03-01", expiresOn: "2027-06-30", starred: true})
+  a2: ppPerson_insert(data: {orgId: $orgId, firstName: "Layla", lastName: "Malik", email: "layla.malik@example.com", phone: "(408) 555-0102", status: "active", tags: "volunteer,teacher", householdId_expr: "response.h1.id", planId_expr: "response.pF.id", memberSince: "2014-03-01", expiresOn: "2027-06-30"})
+  a3: ppPerson_insert(data: {orgId: $orgId, firstName: "Adam", lastName: "Malik", email: "adam.malik@example.com", phone: "(408) 555-0103", status: "none", tags: "youth", householdId_expr: "response.h1.id"})
+  a4: ppPerson_insert(data: {orgId: $orgId, firstName: "Nadia", lastName: "Yousef", email: "nadia.yousef@example.com", phone: "(408) 555-0104", status: "active", tags: "teacher", householdId_expr: "response.h2.id", planId_expr: "response.pI.id", memberSince: "2016-05-10", expiresOn: "2027-02-10"})
+  a5: ppPerson_insert(data: {orgId: $orgId, firstName: "Tariq", lastName: "Aziz", email: "tariq.aziz@example.com", phone: "(408) 555-0105", status: "active", tags: "donor", householdId_expr: "response.h3.id", planId_expr: "response.pF.id", memberSince: "2015-12-15", expiresOn: "2026-12-15"})
+  a6: ppPerson_insert(data: {orgId: $orgId, firstName: "Sara", lastName: "Aziz", email: "sara.aziz@example.com", phone: "(408) 555-0106", status: "active", tags: "volunteer,parent", householdId_expr: "response.h3.id", planId_expr: "response.pF.id", memberSince: "2015-12-15", expiresOn: "2026-12-15"})
+  a7: ppPerson_insert(data: {orgId: $orgId, firstName: "Samira", lastName: "Haddad", email: "samira.haddad@example.com", phone: "(408) 555-0107", status: "active", tags: null, householdId_expr: "response.h4.id", planId_expr: "response.pI.id", memberSince: "2018-04-01", expiresOn: "2027-04-01"})
+  a8: ppPerson_insert(data: {orgId: $orgId, firstName: "Imam Bilal", lastName: "Hassan", email: "bilal.hassan@example.com", phone: "(408) 555-0108", status: "active", tags: "teacher", householdId_expr: "response.h5.id", planId_expr: "response.pF.id", memberSince: "2020-09-01", expiresOn: "2027-09-01", starred: true})
+  a9: ppPerson_insert(data: {orgId: $orgId, firstName: "Yusuf", lastName: "Ali", email: "yusuf.ali@example.com", phone: "(408) 555-0109", status: "active", tags: "volunteer", householdId_expr: "response.h6.id", planId_expr: "response.pI.id", memberSince: "2019-12-05", expiresOn: "2026-12-05"})
+  a10: ppPerson_insert(data: {orgId: $orgId, firstName: "Maryam", lastName: "Saleh", email: "maryam.saleh@example.com", phone: "(408) 555-0110", status: "active", tags: null, householdId_expr: "response.h7.id", planId_expr: "response.pF.id", memberSince: "2017-01-20", expiresOn: "2027-01-20", starred: true})
+  a11: ppPerson_insert(data: {orgId: $orgId, firstName: "Ahmed", lastName: "Saleh", email: "ahmed.saleh@example.com", phone: "(408) 555-0111", status: "active", tags: "donor,volunteer", householdId_expr: "response.h7.id", planId_expr: "response.pF.id", memberSince: "2017-01-20", expiresOn: "2027-01-20"})
+  a12: ppPerson_insert(data: {orgId: $orgId, firstName: "Omar", lastName: "Farouk", email: "omar.farouk@example.com", phone: "(408) 555-0112", status: "active", tags: "volunteer", householdId_expr: "response.h8.id", planId_expr: "response.pI.id", memberSince: "2021-05-12", expiresOn: "2027-05-12"})
+  a13: ppPerson_insert(data: {orgId: $orgId, firstName: "Fatima", lastName: "Noor", email: "fatima.noor@example.com", phone: "(408) 555-0113", status: "active", tags: "teacher", householdId_expr: "response.h9.id", planId_expr: "response.pI.id", memberSince: "2022-09-30", expiresOn: "2026-09-30"})
+  a14: ppPerson_insert(data: {orgId: $orgId, firstName: "Omar", lastName: "Haddad", email: "omar.haddad@example.com", phone: "(408) 555-0114", status: "active", tags: "volunteer", householdId_expr: "response.h10.id", planId_expr: "response.pF.id", memberSince: "2019-10-31", expiresOn: "2026-10-31"})
+  a15: ppPerson_insert(data: {orgId: $orgId, firstName: "Huda", lastName: "Haddad", email: "huda.haddad@example.com", phone: "(408) 555-0115", status: "active", tags: "parent", householdId_expr: "response.h10.id", planId_expr: "response.pF.id", memberSince: "2019-10-31", expiresOn: "2026-10-31"})
+  a16: ppPerson_insert(data: {orgId: $orgId, firstName: "Aisha", lastName: "Rahman", email: "aisha.rahman@example.com", phone: "(408) 555-0116", status: "pending", tags: "newcomer", householdId_expr: "response.h11.id", planId_expr: "response.pI.id", appliedOn: "2026-11-20"})
+  a17: ppPerson_insert(data: {orgId: $orgId, firstName: "Yusuf", lastName: "Ibrahim", email: "yusuf.ibrahim@example.com", phone: "(408) 555-0117", status: "pending", tags: "newcomer,parent", householdId_expr: "response.h12.id", planId_expr: "response.pF.id", appliedOn: "2026-11-18"})
+  a18: ppPerson_insert(data: {orgId: $orgId, firstName: "Mariam", lastName: "Khalil", email: "mariam.khalil@example.com", phone: "(408) 555-0118", status: "active", tags: "volunteer", householdId_expr: "response.h13.id", planId_expr: "response.pS.id", memberSince: "2025-08-31", expiresOn: "2027-08-31"})
+  a19: ppPerson_insert(data: {orgId: $orgId, firstName: "Hamza", lastName: "Ali", email: "hamza.ali@example.com", phone: "(408) 555-0119", status: "active", tags: "volunteer", householdId_expr: "response.h14.id", planId_expr: "response.pI.id", memberSince: "2020-12-20", expiresOn: "2026-12-20"})
+  a20: ppPerson_insert(data: {orgId: $orgId, firstName: "Zainab", lastName: "Qureshi", email: "zainab.qureshi@example.com", phone: "(408) 555-0120", status: "active", tags: "teacher,donor", householdId_expr: "response.h15.id", planId_expr: "response.pR.id", memberSince: "2010-03-01", expiresOn: "2027-03-01"})
+  a21: ppPerson_insert(data: {orgId: $orgId, firstName: "Khalid", lastName: "Mansour", email: "khalid.mansour@example.com", phone: "(408) 555-0121", status: "none", tags: "newcomer,followup", householdId_expr: "response.h16.id"})
+  a22: ppPerson_insert(data: {orgId: $orgId, firstName: "Rania", lastName: "Mansour", email: "rania.mansour@example.com", phone: "(408) 555-0122", status: "none", tags: "parent", householdId_expr: "response.h16.id"})
+  a23: ppPerson_insert(data: {orgId: $orgId, firstName: "Ibrahim", lastName: "Siddiqui", email: "ibrahim.siddiqui@example.com", phone: "(408) 555-0123", status: "active", tags: "donor", householdId_expr: "response.h17.id", planId_expr: "response.pI.id", memberSince: "2021-06-30", expiresOn: "2026-06-30"})
+  a24: ppPerson_insert(data: {orgId: $orgId, firstName: "Amina", lastName: "Farah", email: "amina.farah@example.com", phone: "(408) 555-0124", status: "active", tags: "volunteer", householdId_expr: "response.h18.id", planId_expr: "response.pF.id", memberSince: "2026-11-01", expiresOn: "2027-11-01"})
+  a25: ppPerson_insert(data: {orgId: $orgId, firstName: "Bilal", lastName: "Chaudhry", email: "bilal.chaudhry@example.com", phone: "(408) 555-0125", status: "active", tags: "volunteer", householdId_expr: "response.h19.id", planId_expr: "response.pI.id", memberSince: "2018-07-01", expiresOn: "2027-07-01"})
+  a26: ppPerson_insert(data: {orgId: $orgId, firstName: "Omar", lastName: "Hadad", email: null, phone: "(408) 555-0114", status: "none", tags: null})
+  ya1: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a1.id", planId_expr: "response.pF.id", amountCents: 20000, method: "cash", paidOn: "2026-06-30", periodEnd: "2027-06-30"})
+  ya4: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a4.id", planId_expr: "response.pI.id", amountCents: 12000, method: "cash", paidOn: "2026-02-10", periodEnd: "2027-02-10"})
+  ya5: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a5.id", planId_expr: "response.pF.id", amountCents: 20000, method: "cash", paidOn: "2025-12-15", periodEnd: "2026-12-15"})
+  ya7: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a7.id", planId_expr: "response.pI.id", amountCents: 12000, method: "cash", paidOn: "2026-04-01", periodEnd: "2027-04-01"})
+  ya8: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a8.id", planId_expr: "response.pF.id", amountCents: 20000, method: "cash", paidOn: "2026-09-01", periodEnd: "2027-09-01"})
+  ya9: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a9.id", planId_expr: "response.pI.id", amountCents: 12000, method: "cash", paidOn: "2025-12-05", periodEnd: "2026-12-05"})
+  ya10: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a10.id", planId_expr: "response.pF.id", amountCents: 20000, method: "cash", paidOn: "2026-01-20", periodEnd: "2027-01-20"})
+  ya12: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a12.id", planId_expr: "response.pI.id", amountCents: 12000, method: "cash", paidOn: "2026-05-12", periodEnd: "2027-05-12"})
+  ya13: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a13.id", planId_expr: "response.pI.id", amountCents: 12000, method: "cash", paidOn: "2025-09-30", periodEnd: "2026-09-30"})
+  ya14: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a14.id", planId_expr: "response.pF.id", amountCents: 20000, method: "cash", paidOn: "2025-10-31", periodEnd: "2026-10-31"})
+  ya18: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a18.id", planId_expr: "response.pS.id", amountCents: 4000, method: "cash", paidOn: "2026-08-31", periodEnd: "2027-08-31"})
+  ya19: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a19.id", planId_expr: "response.pI.id", amountCents: 12000, method: "cash", paidOn: "2025-12-20", periodEnd: "2026-12-20"})
+  ya20: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a20.id", planId_expr: "response.pR.id", amountCents: 6000, method: "cash", paidOn: "2026-03-01", periodEnd: "2027-03-01"})
+  ya23: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a23.id", planId_expr: "response.pI.id", amountCents: 12000, method: "cash", paidOn: "2025-06-30", periodEnd: "2026-06-30"})
+  ya24: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a24.id", planId_expr: "response.pF.id", amountCents: 20000, method: "cash", paidOn: "2026-11-01", periodEnd: "2027-11-01"})
+  ya25: ppPayment_insert(data: {orgId: $orgId, personId_expr: "response.a25.id", planId_expr: "response.pI.id", amountCents: 12000, method: "cash", paidOn: "2026-07-01", periodEnd: "2027-07-01"})
+  r0: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a1.id", groupKey: "board", role: "chair", startsOn: "2025-01-01", endsOn: "2026-12-31", extension: null})
+  r1: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a4.id", groupKey: "board", role: "vice", startsOn: "2025-01-01", endsOn: "2026-12-31", extension: null})
+  r2: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a5.id", groupKey: "board", role: "treasurer", startsOn: "2026-01-01", endsOn: "2027-12-31", extension: null})
+  r3: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a7.id", groupKey: "board", role: "secretary", startsOn: "2026-01-01", endsOn: "2027-12-31", extension: null})
+  r4: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a11.id", groupKey: "board", role: "director", startsOn: "2025-01-01", endsOn: "2026-12-31", extension: null})
+  r5: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a8.id", groupKey: "staff", role: "imam", startsOn: "2020-09-01", endsOn: null, extension: "101"})
+  r6: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a9.id", groupKey: "staff", role: "facmgr", startsOn: "2019-03-01", endsOn: null, extension: "104"})
+  r7: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a10.id", groupKey: "staff", role: "office", startsOn: "2021-02-01", endsOn: null, extension: "100"})
+  r8: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a12.id", groupKey: "staff", role: "youthdir", startsOn: "2023-08-15", endsOn: null, extension: "103"})
+  r9: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a5.id", groupKey: "finance", role: "chair", startsOn: "2026-01-01", endsOn: "2027-12-31", extension: null})
+  r10: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a11.id", groupKey: "finance", role: "member", startsOn: "2026-01-01", endsOn: "2027-12-31", extension: null})
+  r11: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a4.id", groupKey: "education", role: "chair", startsOn: "2025-09-01", endsOn: "2027-08-31", extension: null})
+  r12: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a2.id", groupKey: "education", role: "member", startsOn: "2025-09-01", endsOn: "2027-08-31", extension: null})
+  r13: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a20.id", groupKey: "education", role: "member", startsOn: "2025-09-01", endsOn: "2027-08-31", extension: null})
+  r14: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a11.id", groupKey: "events", role: "chair", startsOn: "2026-01-01", endsOn: "2026-12-31", extension: null})
+  r15: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a6.id", groupKey: "events", role: "member", startsOn: "2026-01-01", endsOn: "2026-12-31", extension: null})
+  r16: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a18.id", groupKey: "events", role: "member", startsOn: "2026-01-01", endsOn: "2026-12-31", extension: null})
+  r17: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a19.id", groupKey: "facility", role: "chair", startsOn: "2026-01-01", endsOn: "2027-12-31", extension: null})
+  r18: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a9.id", groupKey: "facility", role: "member", startsOn: "2026-01-01", endsOn: "2027-12-31", extension: null})
+  r19: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a25.id", groupKey: "outreach", role: "chair", startsOn: "2026-01-01", endsOn: "2027-12-31", extension: null})
+  r20: ppRole_insert(data: {orgId: $orgId, personId_expr: "response.a13.id", groupKey: "outreach", role: "member", startsOn: "2026-01-01", endsOn: "2027-12-31", extension: null})
+  n0: ppNote_insert(data: {orgId: $orgId, personId_expr: "response.a21.id", body: "Visited after Jumuah with his family. Interested in the weekend school for his kids.", authorEmail: "office@example.org"})
+  n1: ppNote_insert(data: {orgId: $orgId, personId_expr: "response.a14.id", body: "Said he will renew after Thanksgiving. Call again early December.", authorEmail: "office@example.org"})
+  n2: ppNote_insert(data: {orgId: $orgId, personId_expr: "response.a16.id", body: "Application received online. Needs board approval and dues.", authorEmail: "office@example.org"})
+  ga: ppAssembly_insert(data: {orgId: $orgId, title: "Annual General Assembly", meetingOn: "2027-01-17", quorumPercent: 25})
+  l1: ppList_insert(data: {orgId: $orgId, name: "Volunteer parents", match: "all"})
+  l1a: ppListRule_insert(data: {orgId: $orgId, listId_expr: "response.l1.id", position: 0, field: "tag", value: "volunteer"})
+  l1b: ppListRule_insert(data: {orgId: $orgId, listId_expr: "response.l1.id", position: 1, field: "tag", value: "parent"})
+  m1: ppMessage_insert(data: {orgId: $orgId, channel: "email", target: "sys:expired", targetLabel: "Expired members", subject: "Your membership has expired", body: "Dear {first},\n\nYour Masjid Al-Huda membership has expired. Renew online or at the office to keep your voting rights for the General Assembly.", recipientCount: 4, status: "not_sent"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "seed.demo", entity: "org", summary: "Sample people, households, membership and roles", actorEmail_expr: "auth.token.email"})
+}
