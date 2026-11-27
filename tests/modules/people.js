@@ -177,7 +177,7 @@ module.exports = async function (t) {
     await page.waitForTimeout(1500);
     d = await data();
     if (d.ppPersons.length !== 27) throw new Error('merge did not remove the duplicate: ' + d.ppPersons.length);
-    await click('[data-act="closeDlg"]');
+    await click('#dlg .dlg-foot [data-act="closeDlg"]');
     await t.shot('directory');
   });
 
