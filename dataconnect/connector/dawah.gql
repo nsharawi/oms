@@ -287,7 +287,7 @@ mutation DwCreateCampaign($orgId: UUID!, $name: String!, $kind: String!, $starts
       @check(expr: "this != null", message: "You do not have access to Dawah and outreach") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Dawah and outreach")
     }
-    dwMembers(where: {id: {eq: $leadId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.leadId) || vars.leadId == null || this.size() > 0", message: "Choose a lead from your outreach team") { id }
+    dwMembers(where: {id: {eq: $leadId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.leadId) || this.size() > 0", message: "Choose a lead from your outreach team") { id }
   }
   dwCampaign_insert(data: {orgId: $orgId, name: $name, kind: $kind, startsAt: $startsAt, location: $location, leadId: $leadId, status: "planned", conversations: 0, contacts: 0, shahadas: 0, notes: $notes})
   auditEvent_insert(data: {orgId: $orgId, module: "dawah", action: "campaign.create", entity: "campaign", entityId_expr: "string(response.dwCampaign_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -300,7 +300,7 @@ mutation DwUpdateCampaign($orgId: UUID!, $id: UUID!, $name: String!, $kind: Stri
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Dawah and outreach")
     }
     dwCampaigns(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This outreach event was not found in your organization") { id }
-    dwMembers(where: {id: {eq: $leadId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.leadId) || vars.leadId == null || this.size() > 0", message: "Choose a lead from your outreach team") { id }
+    dwMembers(where: {id: {eq: $leadId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.leadId) || this.size() > 0", message: "Choose a lead from your outreach team") { id }
   }
   dwCampaign_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, kind: $kind, startsAt: $startsAt, location: $location, leadId: $leadId, notes: $notes, status: $status,
     conversations: $conversations, contacts: $contacts, shahadas: $shahadas, updatedAt_expr: "request.time"})
@@ -338,7 +338,7 @@ mutation DwMoveStock($orgId: UUID!, $itemId: UUID!, $qty: Int!, $reason: String!
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Dawah and outreach")
     }
     dwItems(where: {id: {eq: $itemId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This item was not found in your organization") { id }
-    dwCampaigns(where: {id: {eq: $campaignId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.campaignId) || vars.campaignId == null || this.size() > 0", message: "This outreach event was not found in your organization") { id }
+    dwCampaigns(where: {id: {eq: $campaignId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.campaignId) || this.size() > 0", message: "This outreach event was not found in your organization") { id }
   }
   dwStockMove_insert(data: {orgId: $orgId, itemId: $itemId, qty: $qty, reason: $reason, campaignId: $campaignId, movedAt: $movedAt, note: $note})
   auditEvent_insert(data: {orgId: $orgId, module: "dawah", action: "stock.move", entity: "item", entityId_expr: "string(vars.itemId)", summary: $reason, actorEmail_expr: "auth.token.email"})
