@@ -22,29 +22,90 @@ module.exports = async function (t) {
     await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId);
     await page.reload(); await t.waitText(/Assalamu alaikum/);
   };
+  const next = async () => { await click('#dlg [data-act="wzNext"]'); await page.waitForTimeout(150); };
+  const refreshUi = async () => { await page.evaluate(() => { MH.invalidate('finance.'); MH.render(); }); await page.waitForTimeout(800); };
   const load = async () => { D = await data(); acc = (code) => D.fiAccounts.find((a) => a.code === code).id; fund = (kind) => D.fiFunds.find((f) => f.kind === kind).id; checking = acc('1000'); };
 
-  await step('empty state before setup', async () => {
+  await step('empty state before setup shows the Get started checklist', async () => {
     await t.go('finance');
     await t.waitText(/Finance is not set up yet/);
+    await t.waitText(/Get started with Finance.*0 of 6 done.*Set up Finance.*Enter opening balances/);
     await t.shot('empty');
   });
 
-  await step('set up Finance with the standard masjid chart of accounts', async () => {
+  await step('setup wizard: validation, resume after closing, funds, banks, opening balances, review', async () => {
     await click('[data-act="fi_setup"]');
-    await page.fill('#fi_f_th', 'abc');
-    await click('[data-act="fi_setup_save"]');
+    await waitDlg(/Fiscal year and approvals/);
+    if (!(await page.$('#dlg .wz-step.cur[aria-current="step"]'))) throw new Error('stepper not shown');
+    await page.fill('#fi_w_th', 'abc');
+    await next();
     await waitDlg(/Enter an amount like/);
-    await page.fill('#fi_f_th', '500');
-    await click('[data-act="fi_setup_save"]');
+    await page.fill('#fi_w_th', '500');
+    await next();
+    await waitDlg(/Chart of accounts.*standard masjid chart of accounts.*Start with an empty list/);
+    await next();
+    await waitDlg(/Keep the funds your masjid uses/);
+    // close part-way: the draft is kept and offered again
+    await page.evaluate(() => MH.closeDlg());
+    await dlgClosed();
+    await click('[data-act="fi_setup"]');
+    await waitDlg(/Pick up where you left off/);
+    await click('#dlg [data-act="wzResume"]');
+    await waitDlg(/Keep the funds your masjid uses/);
+    await click('#fi_w_fd_perpetual');
+    await next();
+    await waitDlg(/Name each bank account/);
+    await page.fill('#fi_w_bl_0', '12');
+    await next();
+    await waitDlg(/Enter exactly 4 digits/);
+    await page.fill('#fi_w_bl_0', '4321');
+    await next();
+    await waitDlg(/Copy each balance from your last bank statement/);
+    await page.fill('#fi_ob_b_1000', '1000');
+    await page.fill('#fi_ob_f_general', '700');
+    await waitDlg(/Out of balance by \$300\.00/);
+    await next();
+    await waitDlg(/banks total \$1,000\.00 but the funds total \$700\.00/);
+    await page.fill('#fi_ob_f_zakat', '300');
+    await next();
+    await waitDlg(/Check your answers.*Operating checking ••4321.*\$1,000\.00/);
+    if (/Waqf endowment/.test(await dlgText())) throw new Error('turned-off fund listed in review');
+    await t.shot('setup-review');
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await t.waitText(/Cash in bank.*Fund balances/);
     await load();
     if (D.fiAccounts.length !== 60 || D.fiFunds.length !== 7) throw new Error(`template: ${D.fiAccounts.length} accounts, ${D.fiFunds.length} funds`);
     if (D.fiConfigs[0].approvalThreshold !== 50000 || !D.fiConfigs[0].apAccount) throw new Error('config not saved: ' + JSON.stringify(D.fiConfigs[0]));
+    if (D.fiFunds.find((f) => f.kind === 'perpetual').active) throw new Error('turned-off fund is still active');
+    if (D.fiAccounts.find((a) => a.code === '1000').last4 !== '4321') throw new Error('last 4 digits not saved');
+    const ob = D.fiJournals.find((j) => j.source === 'opening');
+    if (!ob || ob.status !== 'posted' || ob.debitTotal !== 100000) throw new Error('opening balances not posted: ' + JSON.stringify(ob));
+    const zk = D.fiLines.filter((l) => l.journal.id === ob.id && l.fund.id === fund('zakat') && l.account.id === acc('3500'));
+    if (zk.reduce((s, l) => s + l.credit, 0) !== 30000) throw new Error('zakat opening balance not credited to restricted net assets');
     const again = await t.m('FiAdoptTemplate', {});
     if (again.ok) throw new Error('template was added twice');
     await t.shot('overview');
+  });
+
+  await step('opening balances wizard: amounts must match the funds', async () => {
+    await act('fi_opening');
+    await waitDlg(/already entered as of/);
+    await page.fill(`#fi_ob_b_${checking}`, '50');
+    await next();
+    await waitDlg(/Which funds own this money/);
+    await page.fill(`#fi_ob_f_${fund('general')}`, '40');
+    await next();
+    await waitDlg(/banks total \$50\.00 but the funds total \$40\.00/);
+    await page.fill(`#fi_ob_f_${fund('general')}`, '50');
+    await next();
+    await waitDlg(/Check your answers.*\$50\.00/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    await load();
+    const obs = D.fiJournals.filter((j) => j.source === 'opening' && j.status === 'posted');
+    if (obs.length !== 2 || !obs.some((j) => j.debitTotal === 5000)) throw new Error('second opening entry missing: ' + JSON.stringify(obs));
+    await t.waitText(/Get started with Finance.*2 of 6 done.*Record your first deposit/);
   });
 
   await step('record a deposit split between General and Zakat (validation first)', async () => {
@@ -141,24 +202,44 @@ module.exports = async function (t) {
     if (twice.ok) throw new Error('entry reversed twice');
   });
 
-  await step('bills: two-person approval at or above the threshold', async () => {
+  await step('bill wizard: validation, receipt file, review with Change, two-person approval', async () => {
     await act('fi_tab', { v: 'bills' });
     await t.waitText(/No bills yet/);
     await click('.page-head [data-act="fi_bill_new"]');
-    await click('[data-act="fi_bill_save"]');
-    await waitDlg(/Enter the vendor or payee/);
-    await page.fill('#fi_f_payee', 'Test Roofing Co');
-    await page.fill('#fi_f_amt', '700');
-    await page.selectOption('#fi_f_a', acc('5220'));
-    await page.fill('#fi_f_ref', 'R-100');
-    await click('[data-act="fi_bill_save"]');
+    await waitDlg(/Who and how much/);
+    await next();
+    await waitDlg(/Enter the vendor or payee.*Enter an amount like/);
+    await page.fill('#fi_wb_payee', 'Test Roofing Co');
+    await page.fill('#fi_wb_amt', '700');
+    await page.fill('#fi_wb_ref', 'R-100');
+    await next();
+    await waitDlg(/This decides where the cost shows/);
+    await next();
+    await waitDlg(/Choose an account/);
+    await page.selectOption('#fi_wb_a', acc('5220'));
+    await waitDlg(/Functional class/);
+    await next();
+    await waitDlg(/Attach the bill or receipt/);
+    await page.setInputFiles('#fi_wb_file', { name: 'roof-invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%test receipt\n%%EOF\n') });
+    await waitDlg(/roof-invoice\.pdf/);
+    await next();
+    await waitDlg(/Check your answers.*second person with Manage access.*Test Roofing Co.*\$700\.00.*R-100.*1 file\(s\) to attach/);
+    await click('#dlg [data-act="wzGo"][data-i="0"]');
+    await waitDlg(/Copy these from the bill or the receipt/);
+    if ((await page.inputValue('#fi_wb_payee')) !== 'Test Roofing Co') throw new Error('Change lost the answers');
+    await next(); await next(); await next();
+    await waitDlg(/Check your answers/);
+    await t.shot('bill-review');
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await t.waitText(/Test Roofing Co/);
     await load();
     bigBill = D.fiBills.find((b) => b.payee === 'Test Roofing Co');
+    if (!bigBill || bigBill.amount !== 70000 || !bigBill.hasReceipt || bigBill.ref !== 'R-100') throw new Error('bill not saved: ' + JSON.stringify(bigBill));
     await click(`[data-act="fi_bill"][data-id="${bigBill.id}"]`);
     await waitDlg(/someone else with Manage access must approve/);
     if (await page.$('#dlg [data-act="fi_bill_approve"]')) throw new Error('submitter sees Approve on a large bill');
+    await page.waitForSelector('#dlg .fl-card', { timeout: 15000 });
     await page.evaluate(() => MH.closeDlg());
     const self = await t.m('FiApproveBill', { id: bigBill.id, billDate: bigBill.billDate });
     if (self.ok) throw new Error('submitter approved their own large bill');
@@ -166,15 +247,30 @@ module.exports = async function (t) {
     if (small.ok) throw new Error('large bill approved through the small-bill path');
   });
 
-  await step('bills: small bill is approved and paid by check', async () => {
+  await step('reimbursement wizard needs a receipt; it is approved and paid by check', async () => {
     await click('.page-head [data-act="fi_bill_new"]');
-    await page.fill('#fi_f_payee', 'Office Supply Test');
-    await page.fill('#fi_f_amt', '200');
-    await page.selectOption('#fi_f_a', acc('5400'));
-    await click('[data-act="fi_bill_save"]');
+    await waitDlg(/Who and how much/);
+    await click('#dlg [data-act="fi_wbkind"][data-v="reimb"]');
+    await waitDlg(/Person to reimburse/);
+    await page.fill('#fi_wb_payee', 'Office Supply Test');
+    await page.fill('#fi_wb_amt', '200');
+    await next();
+    await page.selectOption('#fi_wb_a', acc('5400'));
+    await next();
+    await waitDlg(/Say what was bought/);
+    await page.fill('#fi_wb_memo', 'Printer paper');
+    await next();
+    await waitDlg(/Attach the bill or receipt/);
+    await next();
+    await waitDlg(/Add a receipt, or confirm the paper receipt is kept/);
+    await click('#fi_w_paper');
+    await next();
+    await waitDlg(/Check your answers.*Reimbursement.*Office Supply Test.*Paper copy kept/);
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await load();
     smallBill = D.fiBills.find((b) => b.payee === 'Office Supply Test');
+    if (!smallBill || smallBill.kind !== 'reimb' || !smallBill.hasReceipt || smallBill.memo !== 'Printer paper') throw new Error('reimbursement not saved: ' + JSON.stringify(smallBill));
     await act('fi_bill', { id: smallBill.id });
     await click('#dlg [data-act="fi_bill_approve"]');
     await dlgClosed();
@@ -193,6 +289,38 @@ module.exports = async function (t) {
     if (ap !== 0) throw new Error('accounts payable should be zero after payment, is ' + ap);
   });
 
+  await step('bulk approval of several small bills', async () => {
+    for (const [p, a] of [['Bulk Test A', 10000], ['Bulk Test B', 15000]]) {
+      const r = await t.m('FiSubmitBill', { kind: 'bill', payee: p, ref: null, billDate: todayIso, dueDate: null, amount: a, memo: null, expenseAccountId: acc('5400'), fundId: fund('general'), functional: 'mgmt', zakatCat: '', hasReceipt: false });
+      if (!r.ok) throw new Error(r.error);
+    }
+    await refreshUi();
+    await act('fi_chip_bill', { v: 'submitted' });
+    await click('[data-act="fi_bulk"]');
+    await waitDlg(/Approve bills.*Bulk Test A.*Bulk Test B/);
+    if (/Test Roofing Co/.test(await dlgText())) throw new Error('own large bill offered for bulk approval');
+    await click('[data-act="fi_bulk_ok"]');
+    await dlgClosed();
+    await load();
+    const st = D.fiBills.filter((b) => /^Bulk Test/.test(b.payee)).map((b) => b.status);
+    if (st.length !== 2 || st.some((x) => x !== 'approved')) throw new Error('bulk approval failed: ' + st);
+  });
+
+  await step('workflow and files cards on finance records', async () => {
+    const w = await t.m('WfCreateWorkflow', { name: 'Finance review test', description: 'Card test', module: 'finance', entity: '', template: '' });
+    if (!w.ok) throw new Error('WfCreateWorkflow: ' + w.error);
+    await page.evaluate(() => { MH.invalidate('wf.'); });
+    await act('fi_bill', { id: bigBill.id });
+    await page.waitForSelector('#dlg .wf-rec', { timeout: 20000 });
+    await page.waitForSelector('#dlg .fl-card', { timeout: 15000 });
+    await t.shot('bill-cards');
+    await page.evaluate(() => MH.closeDlg());
+    // Workflows → "Linked to" opens the bill through openRecord
+    await act('wfOpenRecord', { m: 'finance', e: 'bill', id: bigBill.id });
+    await waitDlg(/Test Roofing Co.*Waiting for approval/);
+    await page.evaluate(() => MH.closeDlg());
+  });
+
   await step('bills: a second manager approves the large bill', async () => {
     const mgr = 'mgr-finance@example.org', pw = 'test-pass-mgr';
     const uid = await t.mkUser(mgr, pw);
@@ -207,9 +335,31 @@ module.exports = async function (t) {
     if (D.fiBills.find((b) => b.id === bigBill.id).status !== 'approved') throw new Error('large bill not approved');
   });
 
-  await step('closed period blocks posting on or before the close date', async () => {
-    const c = await t.m('FiClosePeriod', { lockedThrough: daysAgo(60) });
-    if (!c.ok) throw new Error(c.error);
+  await step('month-end close wizard: reconciliation check, then the period is locked', async () => {
+    await t.go('finance');
+    await act('fi_tab', { v: 'banking' });
+    await click('[data-act="fi_close_wz"]');
+    await waitDlg(/Pick the last day to close/);
+    await page.fill('#fi_w_mcd', todayIso);
+    await next();
+    await waitDlg(/Bank reconciliation.*Operating checking/);
+    await next();
+    await waitDlg(/Reconcile the accounts above, or turn on/);
+    await click('#dlg [data-act="wzBack"]');
+    await waitDlg(/Pick the last day to close/);
+    await page.fill('#fi_w_mcd', daysAgo(60));
+    await next();
+    await waitDlg(/No bank activity up to this date/);
+    await next();
+    await waitDlg(/No drafts or bills waiting/);
+    await next();
+    await waitDlg(/Review the month.*Net/);
+    await next();
+    await waitDlg(/Check your answers.*will be locked/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    await load();
+    if (D.fiConfigs[0].lockedThrough !== daysAgo(60)) throw new Error('period not locked: ' + D.fiConfigs[0].lockedThrough);
     const e = await t.m('FiCreateEntry', { txnDate: daysAgo(90), memo: 'Old entry', source: 'manual', payee: null, method: '', checkNo: '' });
     const id = e.data.fiJournal_insert.id;
     await t.m('FiAddLine', { journalId: id, accountId: acc('5990'), fundId: fund('general'), debit: 1000, credit: 0, functional: 'mgmt', zakatCat: '', memo: null });
@@ -235,6 +385,7 @@ module.exports = async function (t) {
     await click('[data-act="fi_recon_start"]');
     await dlgClosed();
     await t.waitText(/Reconcile Operating checking/);
+    await page.waitForSelector('#main .fl-card', { timeout: 15000 });
     await load();
     const r = D.fiRecons.find((x) => x.status === 'open');
     const early = await t.m('FiFinishRecon', { id: r.id });
@@ -276,6 +427,7 @@ module.exports = async function (t) {
     await click('[data-act="fi_bl_save"]');
     await dlgClosed();
     await t.waitText(/\$12,000\.00/);
+    await page.waitForSelector('#main .wf-rec', { timeout: 20000 });
     await click('[data-act="fi_bva"]');
     await t.waitText(/Budget vs actual.*General donations/);
     await t.shot('bva');
