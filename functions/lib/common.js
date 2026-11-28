@@ -1,5 +1,5 @@
 /* Shared server helpers: Admin SDK, caller identity, Access checks, GraphQL against SQL Connect. */
-const { initializeApp, getApps } = require('firebase-admin/app');
+const { initializeApp, getApps, getApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
 const { getDataConnect } = require('firebase-admin/data-connect');
@@ -34,18 +34,20 @@ function functionUrl(name) {
   return EMU ? `http://127.0.0.1:5001/${PROJECT}/${REGION}/${name}` : `https://${REGION}-${PROJECT}.cloudfunctions.net/${name}`;
 }
 
-let dc;
+// firebase-admin caches one DataConnect instance per app, service and location (not per connector), so each
+// connector gets its own named app.
 const dcs = {};
+const dcFor = (connector) => dcs[connector] || (dcs[connector] = getDataConnect({ serviceId: 'oms', location: REGION, connector },
+  connector === 'files' ? getApp() : (getApps().find((a) => a.name === 'dc-' + connector) || initializeApp(undefined, 'dc-' + connector))));
 /** Read with the Admin SDK (ad-hoc GraphQL, admin privileges). Used only after the caller's identity is verified. */
 async function gql(query, variables) {
-  dc = dc || getDataConnect({ serviceId: 'oms', location: REGION });
-  const r = await dc.executeGraphql(query, { variables });
+  const r = await dcFor('files').executeGraphql(query, { variables });
   return r.data;
 }
 /** Write through a server-only connector operation, impersonating the actor ({uid, email}) so auth.uid defaults
     resolve, with the claim mhServer = true that those operations require (people's ID tokens never carry it). */
 async function op(connector, name, variables, as) {
-  const d = dcs[connector] || (dcs[connector] = getDataConnect({ serviceId: 'oms', location: REGION, connector }));
+  const d = dcFor(connector);
   const claims = { sub: as.uid, mhServer: true, ...(as.email ? { email: as.email, email_verified: true } : {}) };
   const r = await d.executeMutation(name, variables, { impersonate: { authClaims: claims } });
   return r.data;
