@@ -39,6 +39,9 @@ async function main() {
   page.on('console', (m) => { const x = m.text(); if (/\[db\]|error/i.test(x)) console.log('  [browser]', x.slice(0, 600)); });
   page.on('response', async (r) => { if (/:9399\//.test(r.url()) && r.status() >= 400) { let b = ''; try { b = await r.text(); } catch (e) {} console.log('  [sqlconnect]', r.status(), r.url().replace(/^.*\//, ''), b.slice(0, 800)); } });
   const text = async () => (await page.textContent('#main')).replace(/\s+/g, ' ');
+  // Dialogs and snackbars sit outside #main
+  const dlgText = async () => (await page.evaluate(() => { const d = document.querySelector('#dlg'); return d && d.classList.contains('on') ? d.textContent : ''; })).replace(/\s+/g, ' ');
+  const snackText = async () => (await page.evaluate(() => { const s = document.querySelector('#snack'); return s && s.classList.contains('on') ? s.textContent : ''; })).replace(/\s+/g, ' ');
   const waitText = async (re, ms = 15000) => {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) { if (re.test(await text())) return; await page.waitForTimeout(250); }
@@ -133,18 +136,27 @@ async function main() {
     if (res !== 'denied') throw new Error('staff toggled a module');
   });
 
-  // ---------- Module tests: each gets a fresh demo org, a view-only user and a second org ----------
+  // ---------- Suites: core features (tests/core, always run) and modules (tests/modules) ----------
+  // Each suite gets a fresh demo org, a view-only user and a second org. A core suite names the access
+  // module it is granted (e.g. "workflows"). OMS_MODULE (from the CI branch team/<key>) limits the module
+  // suites to that module; when no module test has that name (core teams such as team/platform) all run.
   const modDir = path.join(__dirname, 'modules');
+  const coreDir = path.join(__dirname, 'core');
   const only = process.env.OMS_MODULE;
-  const files = fs.existsSync(modDir) ? fs.readdirSync(modDir).filter((f) => f.endsWith('.js') && (!only || f === only + '.js')) : [];
+  const modFiles = fs.existsSync(modDir) ? fs.readdirSync(modDir).filter((f) => f.endsWith('.js')).sort() : [];
+  const runAll = !only || !modFiles.includes(only + '.js');
+  const CORE_SUITES = [['platform', 'workflows']];
+  const files = [...CORE_SUITES.filter(([k]) => fs.existsSync(path.join(coreDir, k + '.js'))).map(([k, acc]) => ({ key: k, acc, file: path.join(coreDir, k + '.js') })),
+    ...modFiles.filter((f) => runAll || f === only + '.js').map((f) => ({ key: f.replace(/\.js$/, ''), file: path.join(modDir, f) }))];
+  console.log('Suites:', files.map((x) => x.key).join(', '));
   let n = 0;
-  for (const f of files) {
-    const key = f.replace(/\.js$/, ''); n++;
+  for (const suite of files) {
+    const key = suite.key, acc = suite.acc || suite.key; n++;
     const adminEmail = `admin${n}@paltechz.com`, viewerEmail = `viewer-${key}@example.org`, pw = 'test-pass-' + n;
     await mkUser(adminEmail, pw); const viewerUid = await mkUser(viewerEmail, pw);
     const call = (kind) => (name, vars) => page.evaluate(async ([k, nm, v]) => {
       try { return { ok: true, data: await window.__omsTest.db[k](nm, v) }; } catch (e) { return { ok: false, error: e.message, kind: e.kind }; } }, [kind, name, vars || {}]);
-    const ctx = { page, key, text, waitText, step: (name, fn) => step(`${key}: ${name}`, fn), mkUser, q: call('q'), m: call('m'),
+    const ctx = { page, key, text, dlgText, snackText, waitText, step: (name, fn) => step(`${key}: ${name}`, fn), mkUser, q: call('q'), m: call('m'),
       shot: (name) => page.screenshot({ path: path.join(SHOTS, `${key}-${name}.png`) }),
       go: (view) => page.evaluate((v) => MH.go(v), view),
       signInAs: async (email, password) => { await signOut(); await waitText(/Sign in/); await signIn(email, password); },
@@ -156,12 +168,12 @@ async function main() {
       ctx.orgId = await mk(`Test ${key}`); ctx.otherOrgId = await mk(`Other ${key}`);
       const me = await page.evaluate(() => MH.user.uid);
       for (const [org, uid, lvl] of [[ctx.orgId, me, 'manage'], [ctx.otherOrgId, me, 'manage'], [ctx.orgId, viewerUid, 'view']]) {
-        const r = await ctx.m('SetAccess', { orgId: org, userUid: uid, module: key, level: lvl, email: null });
+        const r = await ctx.m('SetAccess', { orgId: org, userUid: uid, module: acc, level: lvl, email: null });
         if (!r.ok) throw new Error('SetAccess: ' + r.error);
       }
       await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, ctx.orgId);
       await page.reload(); await waitText(/Assalamu alaikum/);
-      await require(path.join(modDir, f))(ctx);
+      await require(suite.file)(ctx);
     } catch (e) { fail(`${key}: setup or test crashed`, e); }
   }
 

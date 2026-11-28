@@ -1,0 +1,204 @@
+# ───────────────────────── Workflows (core feature, prefix Wf) ─────────────────────────
+# Organization-built workflows, modeled on Jira workflows (statuses grouped in To do / In progress /
+# Done, allowed transitions, validators, post functions), Jira Service Management approvals,
+# ServiceNow Flow approvals and Asana / Monday "when status changes" rules.
+#
+# A workflow belongs to one access module (WfWorkflow.module): a module key such as "facility",
+# or "workflows" for organization-wide workflows. An instance inherits that module's access:
+# view sees it, edit moves it, approvals follow the step's rule. Admins with admin "manage" build workflows.
+#
+# Value sets:
+#   WfStatus.category      todo | doing | done
+#   WfStatus.assignType    keep | none | person | role | members
+#   WfStatus.assignLevel   "" | edit | manage          (only for assignType "role")
+#   WfTransition.kind      move | approve | decline
+#   WfField.kind           text | longtext | number | date | yesno
+#   WfEvent.kind           start | move | approve | decline | assign | due | task
+#   WfApproval.decision    approved | declined
+#
+# Gates: a field or checklist item belongs to a status. If it is required, every transition out of
+# that status with gate = true is refused until it is filled or ticked. WfValue and WfCheckDone copy the
+# definition's status and required flag; the builder mutations keep those copies in step.
+
+type WfWorkflow @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  description: String! @default(value: "")
+  module: String!
+  entity: String! @default(value: "")          # record kind it is meant for, e.g. "workorder" ("" = any or free-standing)
+  template: String! @default(value: "")
+  active: Boolean! @default(value: true)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type WfStatus @table(plural: "wfStatuses") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  workflow: WfWorkflow!
+  name: String!
+  category: String! @default(value: "todo")
+  position: Int! @default(value: 0)
+  isStart: Boolean! @default(value: false)
+  # Who works on this step (and who may approve it, for approval steps)
+  assignType: String! @default(value: "keep")
+  assignLevel: String! @default(value: "")
+  assigneeUid: String! @default(value: "")
+  assigneeEmail: String! @default(value: "")
+  # Due-date rule: the step is due this many days after the item enters it (0 = no due date)
+  slaDays: Int! @default(value: 0)
+  # Automations when an item enters this step
+  notify: Boolean! @default(value: false)
+  followUp: String! @default(value: "")
+  # Approval step: 0 = not an approval step, 1 = single approver, 2 = two different approvers
+  approvalsNeeded: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type WfTransition @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  workflow: WfWorkflow!
+  fromStatus: WfStatus!
+  toStatus: WfStatus!
+  name: String!
+  kind: String! @default(value: "move")
+  gate: Boolean! @default(value: true)
+  position: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type WfField @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  workflow: WfWorkflow!
+  status: WfStatus!
+  label: String!
+  kind: String! @default(value: "text")
+  required: Boolean! @default(value: false)
+  active: Boolean! @default(value: true)
+  position: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type WfCheck @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  workflow: WfWorkflow!
+  status: WfStatus!
+  title: String!
+  required: Boolean! @default(value: true)
+  active: Boolean! @default(value: true)
+  position: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# ---------- runtime ----------
+type WfInstance @table @unique(fields: ["org", "number"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  number: Int!
+  workflow: WfWorkflow!
+  status: WfStatus!
+  module: String!
+  entity: String! @default(value: "")
+  entityId: String! @default(value: "")
+  entityLabel: String! @default(value: "")
+  title: String!
+  # Increases on every status change; approvals and stale-screen checks use it
+  round: Int! @default(value: 1)
+  approvals: Int! @default(value: 0)
+  enteredAt: Timestamp! @default(expr: "request.time")
+  assigneeUid: String! @default(value: "")
+  assigneeEmail: String! @default(value: "")
+  dueOn: Date
+  requesterEmail: String! @default(value: "")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type WfValue @table(key: ["instance", "field"], plural: "wfValues") {
+  org: Org!
+  instance: WfInstance!
+  field: WfField!
+  status: WfStatus!
+  required: Boolean!
+  answer: String!
+  updatedAt: Timestamp! @default(expr: "request.time")
+  updatedBy: String! @default(expr: "auth.uid")
+}
+
+type WfCheckDone @table(key: ["instance", "item"], plural: "wfCheckDones") {
+  org: Org!
+  instance: WfInstance!
+  item: WfCheck!
+  status: WfStatus!
+  required: Boolean!
+  doneEmail: String! @default(value: "")
+  doneAt: Timestamp! @default(expr: "request.time")
+  doneBy: String! @default(expr: "auth.uid")
+}
+
+type WfApproval @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  instance: WfInstance!
+  status: WfStatus!
+  round: Int!
+  decision: String!
+  note: String! @default(value: "")
+  approverUid: String! @default(expr: "auth.uid")
+  approverEmail: String! @default(value: "")
+  at: Timestamp! @default(expr: "request.time")
+}
+
+# History log of an item (status changes, approvals, assignments, automations)
+type WfEvent @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  instance: WfInstance!
+  kind: String!
+  fromName: String! @default(value: "")
+  toName: String! @default(value: "")
+  detail: String! @default(value: "")
+  # A notification the step asked for. Email is not connected, so it is recorded and never sent.
+  notify: Boolean! @default(value: false)
+  actorUid: String! @default(expr: "auth.uid")
+  actorEmail: String! @default(value: "")
+  at: Timestamp! @default(expr: "request.time")
+}
+
+type WfComment @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  instance: WfInstance!
+  body: String!
+  authorUid: String! @default(expr: "auth.uid")
+  authorEmail: String! @default(value: "")
+  at: Timestamp! @default(expr: "request.time")
+}
+
+type WfTask @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  instance: WfInstance!
+  title: String!
+  done: Boolean! @default(value: false)
+  auto: Boolean! @default(value: false)
+  round: Int! @default(value: 0)
+  status: WfStatus
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}

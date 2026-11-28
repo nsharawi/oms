@@ -13,7 +13,7 @@ Read these first: `docs/UI-SPEC.md` (binding UI rules, including the owner's dec
 | `tests/modules/<key>.js` | Your end-to-end test, run by `tests/run.js` |
 | `seed/<key>.json` | Optional demo data for demo organizations |
 
-Do not edit the core (`src/core/*`, `dataconnect/schema/core.gql`, `dataconnect/connector/core.gql`, `tools/`, `tests/run.js`, workflows). If you need a core change, say so in your report.
+Do not edit the core (`src/core/*`, `dataconnect/schema/core.gql`, `dataconnect/schema/workflows.gql`, `dataconnect/connector/core.gql`, `dataconnect/connectors/workflows/`, `tools/`, `tests/run.js`, `tests/core/`, CI workflows). If you need a core change, say so in your report.
 
 ## Naming (one shared schema, so names must not collide)
 - **Types (tables)** start with your prefix in PascalCase: Events `Ev`, Giving `Gv`, People `Pp`, Religious `Rl`, Facility `Fc`, Education `Ed`, Volunteers `Vl`, Funeral `Fn`. Examples: `EvEvent`, `GvDonation`, `EdStudent`.
@@ -76,6 +76,7 @@ mutation EvCreateEvent($orgId: UUID!, $title: String!, $startsAt: Timestamp!) @a
 - `MH.onOrgChange(fn)`: reset your module state when the user switches organization.
 - `home()`, `search()`, `create()`, `summary()` read only from data already loaded (start the loaders there, never await in them).
 - User-entered text is stored as typed and shown in both languages as typed. UI labels stay bilingual through `t()`.
+- **Saving from a dialog: switch to the new options.** Use `close:'own'` instead of `close:true`, and `refresh:['<key>.']` instead of `invalidate:['<key>.']` (see "Core APIs for modules" below). The old options still work for now and will be retired once every module has switched.
 - External services are **not connected** yet: card payments, SMS, email, calendar sync and the Salah OS display. Record the action and show its status honestly, e.g. "Saved. Email sending is not connected yet." Never claim something was sent.
 
 ## Demo organizations
@@ -104,3 +105,82 @@ The emulator cannot run in the agents' workspace (its download is blocked), so t
 3. Read results: `gh run view <id> -R nsharawi/oms --log | grep -E "PASS|FAIL|has errors|Cannot query|Errors:|\[sqlconnect\]|\[browser\]"`. Schema and connector compile errors appear under the step "Show SQL Connect emulator log on failure".
 4. To run only your module's tests in CI, the workflow passes `OMS_MODULE` from the branch name (`team/<key>` runs core plus your module).
 5. Before pushing, always run `python3 tools/build.py` and `node --check` on your JS files.
+
+## Core APIs for modules (wave 2)
+All of these are on `window.MH`. They follow Material 3 and Google Workspace patterns, work at 400 px and in Arabic (RTL), and are covered by `tests/core/platform.js`.
+
+### Saves close only their own dialog: `close:'own'`
+```js
+await MH.mutate('EvCreateEvent', vars, {btn: el, success: t('…'), refresh: ['events.'], close: 'own'});
+```
+- `close:'own'` closes the dialog **only if the dialog the save started from is still the one open**. The core counts dialog *generations*: a generation starts when `MH.openDlg` opens a dialog while none is open. Calling `MH.openDlg` again while a dialog is open (redrawing it, e.g. to show validation errors) keeps the generation, so a dialog that redraws itself during a slow save is still closed. If the user closed it and opened another dialog meanwhile, the new one stays open. If the save was started from a page button (not inside a dialog), nothing is closed.
+- `close:true` keeps the old behavior (closes whatever is open). Switch to `'own'`.
+- `MH.dlgIsOpen()` and `MH.dlgGen()` expose the same facts if you manage dialogs yourself. `MH.openDlg(html, {onClose})` runs `onClose` once when that dialog is closed by any means (close button, scrim, Esc, `closeDlg`).
+
+### Reload without blanking the page: `MH.refresh(prefix)`
+```js
+MH.refresh('events.');                         // returns a promise; re-renders when the new data is in
+await MH.mutate(op, vars, {refresh: ['events.']});
+```
+- Re-runs every loader whose key starts with the prefix but **keeps its current data on screen** until the new data arrives: `status` stays `'ready'` and `l.refreshing` is `true` meanwhile. Loaders that have no data yet (or failed) are dropped, as `invalidate` does. If a reload fails, the old data stays and a snackbar shows the error.
+- `MH.invalidate(prefix)` still drops data (spinner on next render). Use it only when you really want the old data gone (e.g. after switching what a list shows).
+- Learned from Education's `refresh()` in `src/modules/education-src/src/05-data.js`; that module can now use the core one.
+
+### Guided multi-step flows: `MH.wizard(config)`
+For a create flow with more than one screen of questions, or one that must be done in order. Modeled on the Material stepper, Google Workspace setup and TurboTax-style interviews: one topic per step, numbered stepper with the current step's title, validation before moving on, a review step, and a draft that survives an accidental close.
+```js
+const w = MH.wizard({
+  id: 'events.new',                       // draft key (kept per organization and user, in memory until reload)
+  title: t('ev_new'),                     // dialog title
+  initial: {title: '', date: ''},         // starting values
+  finishLabel: t('ev_create'),            // label of the last button (default "Finish")
+  review: true,                           // default: adds a Review step listing each step's summary with "Change"
+  steps: [
+    { id: 'basics', title: t('ev_basics'), sub: t('ev_basicsSub'),       // sub is optional
+      render: (v, errs, w) => MH.field({id: 'ev_t', label: t('ev_title'), value: v.title, err: errs.title, autofocus: true}),
+      read: (v) => ({title: MH.val('ev_t')}),                            // copy inputs into the values
+      validate: (v) => v.title ? null : {title: t('ev_titleErr')},       // {} or null = valid; messages say how to fix
+      summary: (v) => [[t('ev_title'), MH.esc(v.title)]],                // rows for the review step (values are HTML)
+      skip: (v) => false },                                              // optional: leave a step out
+    /* … */ ],
+  onFinish: async (v, btn, w) => {        // return a truthy value on success; the wizard then closes its own dialog
+    return await MH.mutate('EvCreateEvent', {...}, {btn, refresh: ['events.'], success: t('ev_created')});
+  }
+});
+w.open();             // or w.open({title: 'prefill'}) to start fresh with values (ignores a saved draft)
+```
+- Back / Next / Finish in the footer; Enter in a one-line field means Next. Completed steps in the stepper are buttons that go back to them. On phones the stepper becomes "Step 2 of 4", the step title and a progress bar.
+- Closing the dialog part-way keeps a draft in memory and says so in a snackbar; the next `open()` offers **Resume** or **Start over**. Drafts are dropped on finish, on organization switch and on reload. `w.hasDraft()`, `w.discard()`.
+- `MH.field({id, label, value, kind:'text'|'email'|'number'|'date'|'textarea'|'select', options:[[value,label]], err, help, optional, autofocus, dir, attrs})` draws the standard M3 outlined field with its error or help line; `MH.val(id)` reads a field (trimmed) or a `.switch` (true/false).
+
+### First-run "Get started" checklist: `onboarding`
+```js
+MH.register({key: 'events', …,
+  onboarding: () => [                      // array, or a function returning one
+    {id: 'first', title: t('ob_ev1'), sub: t('ob_ev1s'), done: () => evLoaded() ? events.length > 0 : null, act: 'evNew'},
+    {id: 'reg',   title: t('ob_ev2'), done: () => …, act: 'evOpenSettings', data: {tab: 'reg'}}]});
+```
+- Shown as a card on Home (at most three modules at a time) to people with **Edit** on the module, until every item is done or the person hides it (remembered per organization on this device). The first unfinished item gets a **Start** button that runs `act` with `data`.
+- `done()` returns `true`, `false`, or `null` while its data is still loading (the card waits rather than flashing). Start your loader in `done()` or in `home()`.
+- `MH.onboardingCard('<key>')` returns the same card's HTML, e.g. for your module's empty state.
+
+### Workflows on your records: `MH.workflowCard(...)` and `MH.startWorkflow(...)`
+Organization admins build workflows (Workflows → Set up) and choose which area each belongs to: a module key, or "Whole organization" (access key `workflows`). An item attached to your module **follows your module's access**: View sees it, Edit moves it, fills its fields and comments, Manage deletes it; approval steps add their own rule (the requester can never approve). The server enforces all of it (`dataconnect/connectors/workflows`).
+```js
+// on a record page (returns '' when no workflow exists for your module and the record has none)
+html += MH.workflowCard({module: 'facility', entity: 'workorder', entityId: wo.id, entityLabel: wo.title});
+// a "Start workflow" action of your own
+MH.startWorkflow({module: 'facility', entity: 'workorder', entityId: wo.id, entityLabel: wo.title, stay: true});
+// optional: let the Workflows page open your record from an item's "Linked to"
+MH.register({key: 'facility', …, openRecord: (entity, entityId) => { st.open = entityId; MH.go('facility'); }});
+```
+- `entity` is your own short record kind (e.g. `workorder`); a workflow may be limited to one entity kind. `entityId` is stored as text.
+- The card lists the record's items with their step and due date and opens them on the Workflows page; it offers **Start workflow** to people with Edit when an active workflow exists for the module.
+- Items also appear in Workflows → My work / Board / All items, on Home under "Needs attention" (approvals waiting for you, overdue items assigned to you), in the notification count, and in global search.
+- Notifications that a step asks for are recorded in the item's history as **not sent**, because email is not connected.
+
+### Tests
+`tests/run.js` gives every suite `t.dlgText()` (text of the open dialog) and `t.snackText()` (text of the visible snackbar), because dialogs and snackbars sit outside `#main`. Core suites live in `tests/core/` and run on every branch; `team/<key>` runs core plus that module's suite, and a core branch (no module of that name) runs every module.
+
+### Version notice
+`tools/build.py` stamps a build id into the page (`<meta name="mh-build">`, `MH.build`) and into `web/version.json` (served no-cache). An open tab checks it when it regains focus and every 4 minutes; when a newer build is published it shows "A new version of Masjid Hub is available" with **Reload**. Nothing to do in modules.

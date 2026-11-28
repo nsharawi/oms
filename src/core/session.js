@@ -37,7 +37,7 @@ Object.assign(T.ar,{
 const SESSION={ready:false,user:null,orgs:[],org:null,levels:{},invites:[],mods:{},err:null,siState:'start',siEmail:'',siError:''};
 let FBX=null;
 const LV={view:1,edit:2,manage:3};
-const ACCESS_MODULES=['admin','events','giving','people','religious','facility','education','volunteers','funeral','finance','dawah','family','board','staff','vendors','projects'];
+const ACCESS_MODULES=['admin','events','giving','people','religious','facility','education','volunteers','funeral','finance','dawah','family','board','staff','vendors','projects','workflows'];
 const can=(module,need='view')=>{const l=SESSION.levels[module];return !!l&&LV[l]>=LV[need]};
 const isLocal=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const isPlatformAdmin=()=>{const u=SESSION.user;return !!(u&&u.emailVerified&&/@paltechz\.com$/i.test(u.email||''))};
@@ -68,7 +68,7 @@ function normErr(e){
  const m=msg.match(/^(?:.*?:\s)?([A-Z][^:]{8,200})$/);const human=m?m[1]:'';
  return {__norm:true,kind,message:human&&kind!=='offline'?human:t(kind==='offline'?'offline':kind==='perm'?'permErr':'genericErr'),raw:msg,code}}
 /* Which connector an operation lives in: its module prefix (EvListEvents → events); anything else is core ('oms'). */
-const OP_CONNECTOR={Ev:'events',Gv:'giving',Pp:'people',Rl:'religious',Fc:'facility',Ed:'education',Vl:'volunteers',Fn:'funeral',Fi:'finance',Dw:'dawah',Fm:'family',Bd:'board',St:'staff',Vn:'vendors',Pj:'projects'};
+const OP_CONNECTOR={Ev:'events',Gv:'giving',Pp:'people',Rl:'religious',Fc:'facility',Ed:'education',Vl:'volunteers',Fn:'funeral',Fi:'finance',Dw:'dawah',Fm:'family',Bd:'board',St:'staff',Vn:'vendors',Pj:'projects',Wf:'workflows'};
 const dcFor=name=>FBX.dcOf(/^[A-Z][a-z][A-Z]/.test(name)&&OP_CONNECTOR[name.slice(0,2)]||'oms');
 const db={
  async q(name,vars={},opts={}){if(!FBX)throw normErr({code:'cfg',message:'not ready'});const v=opts.org===false||!SESSION.org||'orgId' in vars?vars:{...vars,orgId:SESSION.org.id};
@@ -82,11 +82,27 @@ const lkey=k=>(SESSION.org?SESSION.org.id:'-')+'|'+k;
 function loader(key,fn,opt={}){const K=lkey(key);let l=LOADS[K];
  if(!l||opt.force){l=LOADS[K]={status:'loading',data:l&&l.data||null,error:null};
   Promise.resolve().then(fn).then(d=>{l.status='ready';l.data=d;l.error=null},e=>{l.status='error';l.error=normErr(e)}).finally(()=>{if(booted)render()})}
- return l}
+ l.fn=fn;return l}
 function invalidate(prefix){const p=lkey(prefix||'');for(const k in LOADS)if(k.startsWith(p))delete LOADS[k]}
+/* refresh(prefix): reload the matching loaders but KEEP their current data on screen until the new data arrives
+   (status stays 'ready', l.refreshing is true meanwhile). Loaders without data are dropped, as invalidate() does.
+   If a reload fails, the old data stays and a snackbar says so. Returns a promise that settles after the re-render. */
+function refresh(prefix){const p=lkey(prefix||'');const ps=[];
+ for(const k in LOADS){if(!k.startsWith(p))continue;const l=LOADS[k];
+  if(!l.fn||!l.data||l.status==='error'){delete LOADS[k];continue}
+  if(l.status==='loading')continue;
+  const g=l.gen=(l.gen||0)+1;l.refreshing=true;
+  ps.push(Promise.resolve().then(l.fn).then(d=>{if(l.gen===g){l.data=d;l.error=null;l.status='ready'}},e=>{if(l.gen===g){l.refreshError=normErr(e);snack(l.refreshError.message||t('genericErr'),'error')}}).finally(()=>{if(l.gen===g)l.refreshing=false}))}
+ return Promise.all(ps).then(()=>{if(booted)render()})}
 /* Mutation helper: busy button, snackbar on success or error, invalidate caches, re-render. */
+/* opt.close: true closes whatever dialog is open when the save finishes (old behavior, kept for now).
+   opt.close:'own' closes the dialog only if the dialog the save started from is still the one open (same dialog
+   generation; a dialog redrawing itself with openDlg keeps its generation). opt.refresh:['prefix.'] reloads those
+   loaders while keeping their data on screen (see refresh); opt.invalidate drops them (old behavior). */
 async function mutate(name,vars,opt={}){const btn=opt.btn;if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true')}
- try{const d=await db.m(name,vars,opt);(opt.invalidate||[]).forEach(invalidate);if(opt.success)snack(opt.success,opt.icon||'check_circle');if(opt.close)closeDlg();render();return d}
+ const gen=dlgGen(),fromDlg=dlgIsOpen()&&(!btn||!!(btn.closest&&btn.closest('#dlg')));
+ try{const d=await db.m(name,vars,opt);(opt.invalidate||[]).forEach(invalidate);(opt.refresh||[]).forEach(refresh);if(opt.success)snack(opt.success,opt.icon||'check_circle');
+  if(opt.close==='own'){if(fromDlg&&dlgIsOpen()&&dlgGen()===gen)closeDlg()}else if(opt.close)closeDlg();render();return d}
  catch(e){snack(e.message||t('genericErr'),'error');if(opt.throw)throw e;return null}
  finally{if(btn&&btn.isConnected){btn.disabled=false;btn.removeAttribute('aria-busy')}}}
 const loadingView=(label)=>`<div class="state-view" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><div class="t-body-l muted">${esc(label||t('loading'))}</div></div>`;
@@ -175,7 +191,7 @@ function accessDlg(mode,uid){const d=(LOADS[lkey('admin.members')]||{}).data;let
  openDlg(head(mode==='edit'?t('adm_editAccess'):t('adm_invite'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">
   ${mode==='edit'?`<div class="t-title-m">${esc(email||uid)}</div>`:`<label class="tf"><input id="ad_email" type="email" autocomplete="off" data-autofocus><span class="lbl">${t('si_email')}</span><span class="help">${t('adm_inviteSub')}</span></label>`}
   <div class="chips" role="group" aria-label="${t('adm_preset')}">${['admin','staff','viewer'].map(r=>`<button class="chip st" data-act="admPreset" data-v="${r}">${t('rp_'+r)}</button>`).join('')}</div>
-  <div class="list ad-grid">${ACCESS_MODULES.map(m=>`<div class="li"><span class="lead sq ${m==='admin'?'pri':'ter'}">${ms(m==='admin'?'admin_panel_settings':(byKey[m]?byKey[m].icon:'extension'))}</span><span class="grow t-body-l">${esc(modName(m))}</span>${lvlSelect('ad_'+m,cur[m])}</div>`).join('')}</div>
+  <div class="list ad-grid">${ACCESS_MODULES.map(m=>`<div class="li"><span class="lead sq ${m==='admin'?'pri':'ter'}">${ms(m==='admin'?'admin_panel_settings':m==='workflows'?'account_tree':(byKey[m]?byKey[m].icon:'extension'))}</span><span class="grow t-body-l">${esc(modName(m))}</span>${lvlSelect('ad_'+m,cur[m])}</div>`).join('')}</div>
  </div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="${mode==='edit'?'admSaveAccess':'admSendInvite'}" data-uid="${esc(uid||'')}" data-email="${esc(email)}">${mode==='edit'?t('adm_saveAccess'):t('adm_invite')}</button></div>`)}
 const accessVals=()=>Object.fromEntries(ACCESS_MODULES.map(m=>[m,$('#ad_'+m).value]));
 
