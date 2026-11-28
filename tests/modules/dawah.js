@@ -12,7 +12,7 @@ module.exports = async function (t) {
   const dlgClosed = async () => { await page.waitForFunction(() => !document.getElementById('dlg').classList.contains('on'), null, { timeout: 15000 }); };
   const tab = async (v) => { await page.evaluate((x) => { const b = document.createElement('button'); b.dataset.act = 'dw_tab'; b.dataset.v = x; document.body.appendChild(b); b.click(); b.remove(); }, v); await page.waitForTimeout(300); };
   const data = async (orgId) => { const r = await t.q('DwData', orgId ? { orgId } : {}); if (!r.ok) throw new Error('DwData: ' + r.error); return r.data; };
-  const priv = async () => { const r = await t.q('DwPrivate', {}); if (!r.ok) throw new Error('DwPrivate: ' + r.error); return r.data; };
+  const priv = async (orgId) => { const r = await t.q('DwPrivate', orgId ? { orgId } : {}); if (!r.ok) throw new Error('DwPrivate: ' + r.error); return r.data; };
   const pad = (n) => String(n).padStart(2, '0');
   const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const future = isoOf(new Date(Date.now() + 9 * 864e5));
@@ -51,7 +51,7 @@ module.exports = async function (t) {
 
   await step('public visit request form (validation, then send)', async () => {
     await tab('visits');
-    await click('.page-head [data-act="dw_req"]');
+    await click('.dw_portal [data-act="dw_req"]');
     await click('[data-act="dw_reqok"]');
     await waitDlg(/Enter the school or group name/);
     await page.fill('#dw_f_group', 'Roosevelt Elementary, grade 4');
@@ -201,10 +201,15 @@ module.exports = async function (t) {
     const c = await t.m('DwCreateCampaign', { name: 'Library dawah table', kind: 'booth', startsAt: later(-2), location: 'Central library', notes: '' });
     if (!c.ok) throw new Error('create campaign without lead: ' + c.error);
     const id = c.data.dwCampaign_insert.id;
-    const u = await t.m('DwUpdateCampaign', { id, name: 'Library dawah table', kind: 'booth', startsAt: later(-2), location: 'Central library', leadId: null, notes: '', status: 'done', conversations: 18, contacts: 4, shahadas: 0 });
+    const u = await t.m('DwUpdateCampaign', { id, name: 'Library dawah table', kind: 'booth', startsAt: later(-2), location: 'Central library', notes: '', status: 'done', conversations: 18, contacts: 4, shahadas: 0 });
     if (!u.ok) throw new Error('update campaign: ' + u.error);
-    const w = await t.m('DwUpdateCampaign', { id, name: 'Library dawah table', kind: 'booth', startsAt: later(-2), location: 'Central library', leadId: brotherId, notes: '', status: 'done', conversations: 18, contacts: 4, shahadas: 0 });
-    if (!w.ok) throw new Error('update campaign with lead: ' + w.error);
+    const w = await t.m('DwSetCampaignLead', { id, leadId: brotherId });
+    if (!w.ok) throw new Error('set lead: ' + w.error);
+    const x = await t.m('DwSetCampaignLead', { orgId: t.otherOrgId, id, leadId: brotherId });
+    if (x.ok) throw new Error('set a lead through another organization');
+    const y = await t.m('DwClearCampaignLead', { id });
+    if (!y.ok) throw new Error('clear lead: ' + y.error);
+    await page.evaluate(() => { MH.invalidate('dawah.'); MH.render(); });
     await tab('outreach');
     await click('[data-act="dw_ochip"][data-v="past"]');
     await t.waitText(/Library dawah table.*18 conversations/);
@@ -261,8 +266,8 @@ module.exports = async function (t) {
     if (await page.$('[data-act="dw_vsched"]')) throw new Error('viewer sees Schedule');
     await page.fill('#gq', 'Yahya');
     await page.waitForTimeout(600);
-    const res = await page.textContent('#gres');
-    if (/Yahya|Jonathan/.test(res || '')) throw new Error('new Muslim record shown in search to a viewer');
+    const res = await page.$$eval('#gres .sr', (els) => els.map((e) => e.textContent).join(' | '));
+    if (/Yahya|Jonathan/.test(res)) throw new Error('new Muslim record shown in search to a viewer: ' + res);
     await page.fill('#gq', '');
     await page.keyboard.press('Escape');
   });
@@ -278,14 +283,14 @@ module.exports = async function (t) {
     if (c.ok) throw new Error('deleted a record through another organization');
     const d = await t.m('DwMoveStock', { orgId: t.otherOrgId, itemId, qty: 5, reason: 'received', movedAt: later(0), note: '' });
     if (d.ok) throw new Error('moved stock through another organization');
-    const still = (await priv()).dwConverts.find((x) => x.id === cvId);
+    const still = (await priv(t.orgId)).dwConverts.find((x) => x.id === cvId);
     if (!still || still.name !== 'Jonathan Price') throw new Error('record changed by a cross-organization call');
   });
 
   await step('a manager removes a record on request (record and follow-ups)', async () => {
-    const r = await t.m('DwDeleteConvert', { id: cvId });
+    const r = await t.m('DwDeleteConvert', { orgId: t.orgId, id: cvId });
     if (!r.ok) throw new Error('delete: ' + r.error);
-    const p = await priv();
+    const p = await priv(t.orgId);
     if (p.dwConverts.some((x) => x.id === cvId) || p.dwTouches.some((x) => x.convert.id === cvId)) throw new Error('record or follow-ups remain');
   });
 
