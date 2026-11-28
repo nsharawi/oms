@@ -171,7 +171,7 @@ function closeMenus(){closePop();closeSearch()}
 function openPop(k,html,anchor,align){const p=$('#pop');if(p.dataset.k===k&&!p.hidden){closePop();return}
  p.innerHTML=html;p.hidden=false;p.dataset.k=k;const r=anchor.getBoundingClientRect(),rtl=document.documentElement.dir==='rtl';p.style.left=p.style.right='';p.style.top=(r.bottom+6)+'px';
  const start=align==='start';if(start!==rtl)p.style.left=Math.max(8,r.left)+'px';else p.style.right=Math.max(8,innerWidth-r.right)+'px'}
-function createMenu(anchor){const groups=active().map(m=>[m.key,m.create?safe(()=>m.create(),[]):[]]).filter(g=>g[1].length);
+function createMenu(anchor){const groups=active().map(m=>[m.key,m.create?safe(()=>m.create(),[]):[]]).filter(g=>g[1].length);const wf=safe(()=>WF.createItems(),[]);if(wf.length)groups.push(['workflows',wf]);
  openPop('create',`<div class="menu" role="menu">${groups.map(([k,items])=>`<div class="menu-h">${esc(modName(k))}</div>`+items.map(i=>`<button class="mi st" role="menuitem" data-act="${i.act}" ${dataAttrs(i.data)}>${ms(i.icon)}<span>${esc(i.label)}</span></button>`).join('')).join('')}</div>`,anchor,'start')}
 function appsMenu(anchor){const ts=[...MODS.filter(m=>m.core).map(m=>[m.key,m.icon,'pri']),...optionalKeys().filter(k=>ON[k]).map(k=>[k,iconOf(k),'ter'])];
  openPop('apps',`<div class="launcher"><div class="t-title-s" style="padding:4px 8px 12px">${t('appsT')}</div><div class="lgrid">${ts.map(([k,ic,c])=>`<button class="ltile st" data-act="openDept" data-k="${k}"><span class="lic ${c}">${ms(ic)}</span><span class="t-body-s">${esc(modName(k))}</span></button>`).join('')}</div><button class="btn tonal has-icon st" style="width:100%;margin-top:12px" data-act="modules">${ms('tune')}${t('manageModules')}</button></div>`,anchor,'end')}

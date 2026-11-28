@@ -187,6 +187,7 @@ function wfReq(i,X){const s=X.S[i.status.id];if(!s)return {fields:[],checks:[]};
 
 /* ---------- page ---------- */
 const WF={};
+WF.createItems=()=>{const X=wfDefs();if(!X||!X.ready||!startableWfs(X).length)return [];return [{icon:'play_arrow',label:t('wf_start'),act:'wfStartDlg'}]};
 WF.visible=()=>!!(SESSION.org&&(wfMods().length||can('admin','manage')));
 function wfTabs(){const tabs=['mine','board','list'];if(can('admin','manage'))tabs.push('setup');
  return `<div class="tabs" role="tablist">${tabs.map(k=>`<button class="tab st ${WFS.tab===k?'on':''}" role="tab" aria-selected="${WFS.tab===k}" data-act="wfTab" data-v="${k}">${t('wf_'+k)}</button>`).join('')}</div>`}
