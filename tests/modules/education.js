@@ -3,6 +3,8 @@ module.exports = async function (t) {
   const must = (r, what) => { if (!r.ok) throw new Error(what + ': ' + r.error); return r.data; };
   const denied = (r, what) => { if (r.ok) throw new Error(what + ' was allowed'); };
   let progId, famId, stuId, secId;
+  /* snackbars sit outside <main>, so UI writes are confirmed by reading the database until the row appears */
+  const until = async (op, vars, ok, what) => { for (let i = 0; i < 40; i++) { const r = await t.q(op, vars); if (r.ok && ok(r.data)) return r.data; await t.page.waitForTimeout(250); } throw new Error(what + ' not saved from the UI'); };
   const click = (sel) => t.page.evaluate((s) => { const e = document.querySelector(s); if (!e) throw new Error('missing ' + s); e.click(); }, sel);
   const area = async (a, re) => { await click(`[data-act="ed_area"][data-v="${a}"]`); await t.waitText(re); const tx = await t.text(); if (/could not load|Something went wrong/.test(tx)) throw new Error(a + ': ' + tx.slice(0, 200)); };
   await t.step('UI: a brand-new organization shows the setup checklist and empty states', async () => {
@@ -133,9 +135,8 @@ module.exports = async function (t) {
     await click('[data-act="ed_cbank"]');
     await click('.ed_seg[data-f="rcCo"] button[data-v="3"]');
     await click('[data-act="ed_rcEntrySave"]');
-    await t.waitText(/Comment saved/);
-    const r = must(await t.q('EdRecords', {}), 'records');
-    if (!r.edReportEntries.some((x) => /Reads with confidence/.test(x.comment || '') && x.conduct === 3)) throw new Error('comment not saved from the UI');
+    await until('EdRecords', {}, (r) => r.edReportEntries.some((x) => /Reads with confidence/.test(x.comment || '') && x.conduct === 3), 'report card comment');
+    await t.waitText(/Reads with confidence/);
     await area('rc', /Report cards/);
     await click('[data-act="ed_rcPick"]');
     await click('#dlg [data-act="ed_open"]');
@@ -145,10 +146,12 @@ module.exports = async function (t) {
     await area('adm', /Pipeline/);
     await click('[data-act="ed_ui"][data-k="adm"][data-v="re"]');
     await t.waitText(/No answer yet/);
+    const und0 = must(await t.q('EdRecords', {}), 'records').edReenrollments.filter((x) => x.intent === 'undecided').length;
     await click('[data-act="ed_reDlg"]');
     await click('.ed_seg[data-f="reI"] button[data-v="undecided"]');
     await click('[data-act="ed_reSave"]');
-    await t.waitText(/Re-enrollment saved/);
+    await until('EdRecords', {}, (r) => r.edReenrollments.filter((x) => x.intent === 'undecided').length > und0, 'reenrollment');
+    await t.page.waitForSelector('[data-act="ed_rollDlg"]');
     await click('[data-act="ed_rollDlg"]');
     await t.waitText(/Run this once/);
     await t.page.keyboard.press('Escape');
@@ -158,9 +161,8 @@ module.exports = async function (t) {
     await click('[data-act="ed_absDlg"]');
     await t.page.waitForSelector('#ed_abT');
     await click('[data-act="ed_absSave"]');
-    await t.waitText(/Absence recorded/);
-    const r = must(await t.q('EdRecords', {}), 'records');
-    if (!r.edCoverages.some((x) => x.status === 'open' && x.reason === 'sick')) throw new Error('absence not saved from the UI');
+    await until('EdRecords', {}, (r) => r.edCoverages.some((x) => x.status === 'open' && x.reason === 'sick'), 'teacher absence');
+    await t.waitText(/Needs a substitute/);
     await area('bill', /Accounts receivable aging/);
     await click('[data-act="ed_batchDlg"]');
     await t.page.waitForSelector('#ed_btT');
@@ -168,9 +170,8 @@ module.exports = async function (t) {
     await t.page.evaluate(() => document.querySelector('#ed_btT').dispatchEvent(new Event('change', { bubbles: true })));
     await t.page.waitForSelector('[data-act="ed_batchSave"]:not([disabled])');
     await click('[data-act="ed_batchSave"]');
-    await t.waitText(/invoices created/);
-    const bl = must(await t.q('EdBilling', {}), 'billing');
-    if (!bl.edInvoices.some((i) => i.title === 'Test batch tuition')) throw new Error('batch invoices not created');
+    await until('EdBilling', {}, (b) => b.edInvoices.some((i) => i.title === 'Test batch tuition'), 'batch invoices');
+    await t.waitText(/Accounts receivable aging/);
     await area('dis', /car tag/i);
     await t.page.fill('#ed_dq', '104');
     await t.page.evaluate(() => document.querySelector('#ed_dq').dispatchEvent(new Event('input', { bubbles: true })));
