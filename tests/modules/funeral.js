@@ -347,7 +347,7 @@ module.exports = async function (t) {
     await t.waitText(/Our target: 10 days/);
     await page.evaluate(() => { MH.state.funeral.caseId = null; MH.state.funeral.tab = 'cases'; MH.go('funeral'); });
     await click('#main [data-act="fn_fetalNew"]');
-    await waitDlg(/Under 20 weeks: burial or incineration/);
+    await waitDlg(/Under 20 weeks this registration does not apply/);
     await page.fill('#fn_ftName', 'Test Parent');
     await page.fill('#fn_ftPhone', '4085550111');
     await page.fill('#fn_ftWeeks', '22');
@@ -491,6 +491,7 @@ module.exports = async function (t) {
     await page.evaluate((tk) => { location.hash = '#f/' + tk; }, token);
     await t.waitText(/Information for Hassan Karim/);
     if (/Pronounced|Certifier|Social Security/.test(await t.text())) throw new Error('family form shows staff-only fields');
+    if ((await page.inputValue('#fnp_f26')) !== 'Sara Karim, Daughter') throw new Error('informant not pre-filled from the next of kin');
     await page.fill('#fnp_f1', 'Hassan');
     await page.fill('#fnp_f3', 'Karim');
     await page.fill('#fnp_f9', 'Jordan');
@@ -504,10 +505,23 @@ module.exports = async function (t) {
     await click('#main [data-act="fn_pReview"]');
     await t.waitText(/Check and confirm.*H.*a.*s.*s.*a.*n/);
     await click('#main [data-act="fn_pConfirm"]');
-    await t.waitText(/Type your full name to confirm/);
-    await page.fill('#fnp_sign', 'Sara Karim');
-    await click('#main [data-act="fn_pAttest"]');
-    await click('#main [data-act="fn_pConfirm"]');
+    await waitDlg(/Agree to sign electronically.*paper copy/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Tick the box to agree/);
+    await click('#sg_agree');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Read the document.*Right to control disposition/);
+    await click('#dlg [data-act="wzNext"]');
+    await page.fill('#sg_ini', 'SK');
+    await click('#dlg [data-act="wzNext"]');
+    await page.fill('#sg_name', 'Sara Karim');
+    await page.fill('#sg_rel', 'Daughter');
+    await click('#dlg [data-act="wzFinish"]');
+    await waitDlg(/Draw or type your signature/);
+    await click('#dlg [data-act="sgMode"][data-v="typed"]');
+    await page.fill('#sg_typed', 'Sara Karim');
+    await click('#sg_intent');
+    await click('#dlg [data-act="wzFinish"]');
     await t.waitText(/Confirmed .*correct answers until the masjid locks/);
     // scope: wrong token, wrong org, oversize payload
     const bogus = 'a'.repeat(64);
@@ -515,7 +529,7 @@ module.exports = async function (t) {
     if (g.fnFamilyLinks.length) throw new Error('a made-up token returned data');
     deny(await t.m('FnFamilySave', { orgId: t.orgId, h: bogus, answers: '{}' }), 'save with a made-up token', /expired|turned off/);
     deny(await t.m('FnFamilySave', { orgId: t.otherOrgId, h, answers: '{}' }), 'save with the right token but another org');
-    deny(await t.m('FnFamilyConfirm', { orgId: t.orgId, h, answers: '{}', signName: 'S', attest: true }), 'confirm with a one-letter name');
+    deny(await t.m('FnFamilyConfirm', { orgId: t.orgId, h, answers: '{}', signName: 'Sara Karim', attest: true, sigData: '{"x":1}' }), 'confirm without a real signature record');
     deny(await t.q('FnWave5', { orgId: t.orgId }), 'staff data while signed out');
     // staff again
     await page.evaluate((id) => { location.hash = '#home'; try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId);
@@ -528,11 +542,17 @@ module.exports = async function (t) {
     await t.waitText(/Confirmed by the family/);
     await click('#main [data-act="fn_famReview"]');
     await waitDlg(/Confirmed by Sara Karim.*Jordan/);
+    await waitDlg(/Signature matches these answers/);
+    const pdfSize = await page.evaluate(async () => { const r = { name: 'A', relation: 'B', method: 'typed', sig: '', initials: [], docHash: 'x', formId: 'f', formVersion: '1', consentAt: 'c', signedAt: 's', agent: 'a' }; const b = await MH.sign.pdf({ title: 'T', org: 'O', docText: 'Hello', result: r, serverAt: 'now' }); return b.size; });
+    if (!(pdfSize > 800)) throw new Error('signed PDF not produced');
     await click('[data-act="fn_famApply"]');
     await t.waitText(/Used in the case/);
     d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
     const ws = d.fnDocuments.find((x) => x.doc === 'vs11' && x.funeralCase.id === hid);
     const c = d.fnCases.find((x) => x.id === hid);
+    const sl = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5').fnFamilyLinks.find((x) => x.funeralCase.id === hid);
+    const sd = JSON.parse(sl.sigData || '{}');
+    if (sl.signMethod !== 'masjidhub' || sd.name !== 'Sara Karim' || sd.relation !== 'Daughter' || !/^[0-9a-f]{64}$/.test(sd.docHash) || !sd.consentAt || sd.initials.length !== 2) throw new Error('signature record incomplete: ' + JSON.stringify({ ...sd, sig: undefined }));
     if (!ws || !ws.values || ws.values.f9 !== 'Jordan' || c.rtcName !== 'Sara Karim' || c.rtcCategory !== 3) throw new Error('family answers not applied: ' + JSON.stringify(ws) + ' ' + c.rtcName);
     await click('#main [data-act="fn_famLock"]');
     await t.waitText(/Locked/);

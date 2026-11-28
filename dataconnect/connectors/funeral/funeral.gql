@@ -720,7 +720,7 @@ query FnWave5($orgId: UUID!) @auth(level: USER) {
   fnFacilities(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 2000) { id name kind address phone }
   fnFetals(where: {orgId: {eq: $orgId}}, orderBy: [{deliveredOn: DESC}], limit: 2000) { id parentName phone weeks deliveredOn facility disposition notes status createdAt }
   fnSettings(where: {orgId: {eq: $orgId}}, limit: 1) { targetRegDays targetRetDays targetMedHours }
-  fnFamilyLinks(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id funeralCase { id } expiresAt revoked locked answers signName signMethod confirmedAt appliedAt lastOpenedAt lastSavedAt createdByEmail createdAt }
+  fnFamilyLinks(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id funeralCase { id } expiresAt revoked locked answers sigData signName signMethod confirmedAt appliedAt lastOpenedAt lastSavedAt createdByEmail createdAt }
 }
 
 # The VS 11 worksheet is saved only here, so the EDRS lock cannot be bypassed (FnSaveDocument refuses vs11).
@@ -882,7 +882,7 @@ mutation FnSaveTargets($orgId: UUID!, $targetRegDays: Int!, $targetRetDays: Int!
 
 # ---------- secure family link (staff side) ----------
 # The browser makes a random 128-bit token and sends only its SHA-256 hash (64 hex characters). Valid 1 to 14 days.
-mutation FnCreateFamilyLink($orgId: UUID!, $caseId: UUID!, $h: String!, $days: Int!) @auth(expr: "size(vars.h) == 64 && vars.h.matches('^[0-9a-f]+$') && vars.days >= 1 && vars.days <= 14") @transaction {
+mutation FnCreateFamilyLink($orgId: UUID!, $caseId: UUID!, $h: String!, $days: Int!, $answers: String!) @auth(expr: "size(vars.answers) <= 20000 && size(vars.h) == 64 && vars.h.matches('^[0-9a-f]+$') && vars.days >= 1 && vars.days <= 14") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -890,7 +890,7 @@ mutation FnCreateFamilyLink($orgId: UUID!, $caseId: UUID!, $h: String!, $days: I
     }
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
   }
-  fnFamilyLink_insert(data: {orgId: $orgId, funeralCaseId: $caseId, tokenHash: $h, expiresAt_expr: "request.time + duration(string(vars.days * 86400) + 's')", createdByEmail_expr: "auth.token.email"})
+  fnFamilyLink_insert(data: {orgId: $orgId, funeralCaseId: $caseId, tokenHash: $h, answers: $answers, expiresAt_expr: "request.time + duration(string(vars.days * 86400) + 's')", createdByEmail_expr: "auth.token.email"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.link.create", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
@@ -951,14 +951,14 @@ mutation FnFamilySave($orgId: UUID!, $h: String!, $answers: String!) @auth(expr:
   query @redact {
     fnFamilyLinks(where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}, limit: 1) @check(expr: "this.size() > 0", message: "This link has expired, was turned off, or the masjid has locked the form. Ask the masjid for a new link.") { id }
   }
-  fnFamilyLink_update(first: {where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}}, data: {answers: $answers, lastSavedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  fnFamilyLink_update(first: {where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}}, data: {answers: $answers, confirmedAt: null, sigData: null, signName: null, lastSavedAt_expr: "request.time", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.form.save", entity: "familylink", summary: "Family form saved", actorUid: "public"})
 }
 
-mutation FnFamilyConfirm($orgId: UUID!, $h: String!, $answers: String!, $signName: String!, $attest: Boolean!) @auth(expr: "size(vars.h) == 64 && size(vars.answers) >= 2 && size(vars.answers) <= 20000 && size(vars.signName) >= 2 && size(vars.signName) <= 120 && vars.attest == true", insecureReason: "Family form: typed-name attestation for the one link the secret token belongs to, while valid and unlocked") @transaction {
+mutation FnFamilyConfirm($orgId: UUID!, $h: String!, $answers: String!, $signName: String!, $attest: Boolean!, $sigData: String!) @auth(expr: "size(vars.sigData) >= 200 && size(vars.sigData) <= 400000 && vars.sigData.matches('\"consentAt\":\"20') && vars.sigData.matches('\"docHash\":\"[0-9a-f]{64}\"') && size(vars.h) == 64 && size(vars.answers) >= 2 && size(vars.answers) <= 20000 && size(vars.signName) >= 2 && size(vars.signName) <= 120 && vars.attest == true", insecureReason: "Family form: typed-name attestation for the one link the secret token belongs to, while valid and unlocked") @transaction {
   query @redact {
     fnFamilyLinks(where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}, limit: 1) @check(expr: "this.size() > 0", message: "This link has expired, was turned off, or the masjid has locked the form. Ask the masjid for a new link.") { id }
   }
-  fnFamilyLink_update(first: {where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}}, data: {answers: $answers, signName: $signName, signMethod: "typed", confirmedAt_expr: "request.time", lastSavedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  fnFamilyLink_update(first: {where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}}, data: {answers: $answers, signName: $signName, signMethod: "masjidhub", sigData: $sigData, confirmedAt_expr: "request.time", lastSavedAt_expr: "request.time", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.form.confirm", entity: "familylink", summary_expr: "'Confirmed by ' + vars.signName", actorUid: "public"})
 }

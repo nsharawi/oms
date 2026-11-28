@@ -489,6 +489,7 @@ type FnFamilyLink @table(plural: "fnFamilyLinks") {
   signName: String
   signMethod: String
   signRef: String
+  sigData: String
   confirmedAt: Timestamp
   appliedAt: Timestamp
   lastOpenedAt: Timestamp
