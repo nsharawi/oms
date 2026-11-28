@@ -331,7 +331,7 @@ function reconPage(r){const a=acct(r.a);const groups=reconGroups(r);const cleare
  <p class="t-body-m muted fi_note">${ms('info')}<span>${t('fi_recon_help')}</span></p>
  ${CHIPS(st.rchip,Object.keys(F),'fi_rchip',k=>t('fi_rc_'+k))}
  <div class="list" style="margin-top:8px">${list.map(row).join('')||`<div class="empty">${t('fi_no_bank_txns')}</div>`}</div>`}
-function reconStart(aid){const lr=lastRecon(aid);st.err={};st.ctx={kind:'recon',a:aid,begin:lr?lr.stmt:0};st.f={date:today(),stmt:''};
+function reconStart(aid,open){const lr=lastRecon(aid);if(open){st.err={};st.ctx={kind:'recon',a:aid,begin:lr?lr.stmt:0};st.f={date:today(),stmt:''}}
  openDlg(head(t('fi_reconcile'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><div class="t-title-m">${esc(acct(aid).name)}</div>
   <p class="t-body-m muted" style="margin:0">${t('fi_recon_start_help')}</p>
   ${tf('date',t('fi_stmt_date'),{type:'date'})}${amtF('stmt',t('fi_stmt_bal'),{a:'data-autofocus',help:t('fi_stmt_bal_help')})}
@@ -527,13 +527,13 @@ function settingsSet(){const c=M.cfg,mg=canM();
  <div class="fi_card" style="margin-top:12px"><h2 class="t-title-m fi_h">${t('fi_close_books')}</h2><p class="t-body-m muted" style="margin:0 0 8px">${t('fi_close_help')}</p>
   ${kv('lock',t('fi_locked_through'),esc(c.lockedThrough?fD(c.lockedThrough):t('fi_all_open')))}
   ${mg?`<div class="btn-row">${c.lockedThrough?`<button class="btn text st" data-act="fi_reopen_all">${t('fi_reopen_all')}</button>`:''}${BTN('fi_close_dlg','lock','fi_close_period',null,'tonal')}</div>`:''}</div>`}
-function cfgDlg(){const c=M.cfg;st.err={};st.ctx={kind:'cfg'};st.f={fy:String(c.fyStartMonth),th:inAmt(c.approvalThreshold),ap:c.apAccount?c.apAccount.id:''};
+function cfgDlg(open){const c=M.cfg;if(open){st.err={};st.ctx={kind:'cfg'};st.f={fy:String(c.fyStartMonth),th:inAmt(c.approvalThreshold),ap:c.apAccount?c.apAccount.id:''}}
  openDlg(head(t('fi_prefs'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">
   ${sel('fy',t('fi_fy_start'),[...Array(12)].map((_,i)=>[String(i+1),monName(i,true)]),{help:t('fi_fy_help')})}
   ${amtF('th',t('fi_threshold'),{help:t('fi_threshold_help')})}
   ${sel('ap',t('fi_ap_acct'),acctOpts(a=>a.type==='liability',t('fi_pick_account')),{help:t('fi_ap_help')})}
  </div></div>${foot(t('fi_save'),'fi_cfg_save')}`)}
-function setupDlg(){st.err={};st.ctx={kind:'setup'};st.f={fy:'1',th:'1000.00',tpl:true};
+function setupDlg(open){if(open){st.err={};st.ctx={kind:'setup'};st.f={fy:'1',th:'1000.00',tpl:true}}
  openDlg(head(t('fi_setup_btn'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><p class="t-body-m muted" style="margin:0">${t('fi_setup_intro')}</p>
   ${sel('fy',t('fi_fy_start'),[...Array(12)].map((_,i)=>[String(i+1),monName(i,true)]),{help:t('fi_fy_help')})}
   ${amtF('th',t('fi_threshold'),{help:t('fi_threshold_help')})}
@@ -546,16 +546,16 @@ const A={
  fi_retry:reload,
  fi_tab:d=>{st.tab=d.v;st.page='main';if(MH.view!=='finance')go('finance');else render()},
  fi_chip_txn:d=>{st.chip.txn=d.v;render()},fi_chip_bill:d=>{st.chip.bill=d.v;render()},fi_chip_set:d=>{st.chip.set=d.v;render()},fi_chip_bud:d=>{st.chip.bud=d.v;render()},fi_chip_rep:d=>{st.chip.rep=d.v;render()},fi_rchip:d=>{st.rchip=d.v;render()},
- fi_setup:()=>setupDlg(),
+ fi_setup:()=>setupDlg(true),
  fi_setup_save:async(d,el)=>{const th=cents(st.f.th);if(isNaN(th)){st.err={th:t('fi_e_amount')};return setupDlg()}
   await run(async()=>{try{await MH.db.m('FiSetup',{fyStartMonth:+st.f.fy,approvalThreshold:th});if(st.f.tpl)await MH.db.m('FiAdoptTemplate',{});closeDlg();snack(t('fi_setup_ok'));}catch(e){snack(e.message,'error')}reload()},el)},
  fi_template:async(d,el)=>{await MH.mutate('FiAdoptTemplate',{},{btn:el,success:t('fi_template_ok'),invalidate:['finance.']})},
- fi_cfg_edit:()=>cfgDlg(),
+ fi_cfg_edit:()=>cfgDlg(true),
  fi_cfg_save:async(d,el)=>{const th=cents(st.f.th);st.err={};if(isNaN(th))st.err.th=t('fi_e_amount');if(!st.f.ap)st.err.ap=t('fi_e_ap');if(Object.keys(st.err).length)return cfgDlg();
   await MH.mutate('FiSaveConfig',{fyStartMonth:+st.f.fy,approvalThreshold:th,apAccountId:st.f.ap},{btn:el,success:t('fi_saved'),invalidate:['finance.'],close:true})},
- fi_close_dlg:()=>{st.err={};st.ctx={kind:'lock'};const n=new Date();st.f={date:isoD(new Date(n.getFullYear(),n.getMonth(),0))};
+ fi_close_dlg:open=>{if(open!==false){st.err={};st.ctx={kind:'lock'};const n=new Date();st.f={date:isoD(new Date(n.getFullYear(),n.getMonth(),0))}}
   openDlg(head(t('fi_close_period'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><p class="t-body-m muted" style="margin:0">${t('fi_close_dlg_help')}</p>${tf('date',t('fi_close_through'),{type:'date'})}</div></div>${foot(t('fi_close_period'),'fi_close_save')}`)},
- fi_close_save:async(d,el)=>{if(!pD(st.f.date)){st.err={date:t('fi_e_date')};return A.fi_close_dlg()}if(st.f.date>today()){snack(t('fi_e_future_close'),'error');return}
+ fi_close_save:async(d,el)=>{if(!pD(st.f.date)){st.err={date:t('fi_e_date')};return A.fi_close_dlg(false)}if(st.f.date>today()){snack(t('fi_e_future_close'),'error');return}
   await MH.mutate('FiClosePeriod',{lockedThrough:st.f.date},{btn:el,success:t('fi_closed_ok',{d:fD(st.f.date)}),invalidate:['finance.'],close:true})},
  fi_reopen_all:async(d,el)=>{await MH.mutate('FiReopenAll',{},{btn:el,success:t('fi_reopened_ok'),invalidate:['finance.']})},
  fi_fswitch:(d,el)=>{st.f[d.k]=!st.f[d.k];el.classList.toggle('on',!!st.f[d.k]);el.setAttribute('aria-checked',!!st.f[d.k])},
@@ -647,7 +647,7 @@ const A={
   if(st.ctx.pay)await MH.mutate('FiVoidPayment',{id:b.id,payEntryId:b.payEntry,txnDate:st.f.date},{btn:el,success:t('fi_pay_voided'),invalidate:['finance.'],close:true});
   else await MH.mutate('FiVoidApprovedBill',{id:b.id,entryId:b.entry,txnDate:st.f.date},{btn:el,success:t('fi_bill_voided'),invalidate:['finance.'],close:true})},
  /* banking */
- fi_recon_new:d=>reconStart(d.a),
+ fi_recon_new:d=>reconStart(d.a,true),
  fi_recon_start:async(d,el)=>{st.err={};const v=cents(st.f.stmt,true);if(!pD(st.f.date))st.err.date=t('fi_e_date');if(isNaN(v))st.err.stmt=t('fi_e_stmt');if(Object.keys(st.err).length)return reconStart(st.ctx.a);
   const r=await MH.mutate('FiStartRecon',{accountId:st.ctx.a,statementDate:st.f.date,beginBalance:st.ctx.begin,statementBalance:v},{btn:el,success:t('fi_recon_started'),invalidate:['finance.'],close:true});
   if(r){st.reconId=r.fiRecon_insert.id;st.page='recon';st.rchip='all';render()}},
