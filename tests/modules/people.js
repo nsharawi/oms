@@ -304,6 +304,9 @@ module.exports = async function (t) {
     await t.waitText(/2 selected/);
     await click('#main [data-act="pp_bt"]');
     await dlgOpen('[data-act="pp_bt_tag"]');
+    // the tag used in the import is remembered for this session; clicking it again clears the choice
+    await dlgOpen('[data-act="pp_bt_tag"][data-v="newcomer"][aria-pressed="true"]');
+    await click('#dlg [data-act="pp_bt_tag"][data-v="newcomer"]');
     await click('#dlg [data-act="pp_bt_save"]');
     await waitDlg(/Choose a tag first/);
     await click('#dlg [data-act="pp_bt_tag"][data-v="donor"]');

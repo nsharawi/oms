@@ -718,7 +718,7 @@ register({
   pp_sel_all:()=>{if(!st.sel)return;const all=(st.shown||[]).every(id=>st.sel.has(id));(st.shown||[]).forEach(id=>all?st.sel.delete(id):st.sel.add(id));render()},
   pp_bt:()=>{if(!st.sel||!st.sel.size)return;st.bt={mode:'add',tag:LAST.tag||'',err:''};bulkTagDlg()},
   pp_bt_mode:d=>{st.bt.mode=d.v;bulkTagDlg()},
-  pp_bt_tag:d=>{st.bt.tag=d.v;st.bt.err='';bulkTagDlg()},
+  pp_bt_tag:d=>{st.bt.tag=st.bt.tag===d.v?'':d.v;st.bt.err='';bulkTagDlg()},
   pp_bt_save:async(d,el)=>{const b=st.bt;if(!b.tag){b.err=T('bt_err');bulkTagDlg();return}LAST.tag=b.tag;const g=MH.dlgGen();el.disabled=true;let n=0,bad=0;
    for(const p of PE.filter(x=>st.sel.has(x.id))){const has=p.tags.includes(b.tag);if(b.mode==='add'?has:!has)continue;const tg=b.mode==='add'?[...p.tags,b.tag]:p.tags.filter(k=>k!==b.tag);
     try{await MH.db.m('PpSetTags',{id:p.id,tags:TAGS.filter(k=>tg.includes(k)).join(',')||null});n++}catch(e){bad++}}
