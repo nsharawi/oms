@@ -385,3 +385,116 @@ type FnVehicleLog @table(plural: "fnVehicleLogs") {
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
 }
+
+# ---------- Wave 5 (field feedback) ----------
+# Per-case EDRS readiness and staff-only certificate facts. The SSN itself is NEVER stored: only its status
+# (verified | none | unknown). Certifier = the doctor or nurse practitioner who signs the medical section; address is
+# the facility's, never a home address. edrsSignedAt locks the VS 11 worksheet (enforced in FnSaveCertWorksheet).
+type FnCaseExtra @table(key: ["funeralCase"], plural: "fnCaseExtras") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  ssnStatus: String! @default(value: "")
+  certName: String
+  certFacility: String
+  certAddress: String
+  certPhone: String
+  backupName: String
+  backupPhone: String
+  holdCoroner: Boolean! @default(value: false)
+  holdWaitFor: String
+  flags: Any
+  guideAt: Timestamp
+  declAt: Timestamp
+  namesOkAt: Timestamp
+  namesOkBy: String
+  edrsReadyAt: Timestamp
+  edrsSignedAt: Timestamp
+  edrsSignedBy: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Corrections after the certificate was signed in EDRS. The worksheet stays locked; each amendment is its own row.
+type FnAmendment @table(plural: "fnAmendments") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  item: String!
+  oldValue: String!
+  newValue: String!
+  reason: String!
+  byEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Hospitals, care homes and hospices the masjid deals with. Choosing one fills the place of death and the certifier address.
+type FnFacility @table(plural: "fnFacilities") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  address: String!
+  phone: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Fetal death under 20 weeks: a light record, not a full case (no fetal death registration under HSC §102950;
+# HSC §7054.3 governs disposition). disposition: burial | hospital | undecided. status: open | closed.
+type FnFetal @table(plural: "fnFetals") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  parentName: String!
+  phone: String!
+  weeks: Int!
+  deliveredOn: Date!
+  facility: String
+  disposition: String!
+  notes: String
+  status: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Optional per-masjid targets shown next to the legal deadlines (0 = none).
+type FnSetting @table(key: ["org"], plural: "fnSettings") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  targetRegDays: Int! @default(value: 0)
+  targetRetDays: Int! @default(value: 0)
+  targetMedHours: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Secure family link: the token is shown once to staff; only its SHA-256 hash is stored. The family form writes
+# only `answers` (JSON text of family-known fields) and the typed-name attestation. signMethod "typed" today;
+# an e-signature provider can set its own method and envelope id later.
+type FnFamilyLink @table(plural: "fnFamilyLinks") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  tokenHash: String!
+  expiresAt: Timestamp!
+  revoked: Boolean! @default(value: false)
+  locked: Boolean! @default(value: false)
+  answers: String
+  signName: String
+  signMethod: String
+  signRef: String
+  confirmedAt: Timestamp
+  appliedAt: Timestamp
+  lastOpenedAt: Timestamp
+  lastSavedAt: Timestamp
+  createdByEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}

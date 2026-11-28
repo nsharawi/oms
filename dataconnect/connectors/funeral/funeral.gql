@@ -441,7 +441,7 @@ mutation FnAddCustody($orgId: UUID!, $caseId: UUID!, $at: Timestamp!, $fromParty
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "custody.add", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnSaveDocument($orgId: UUID!, $caseId: UUID!, $doc: String!, $status: String!, $values: Any) @auth(expr: "vars.doc in ['vs11', 'vs9', 'rtc', 'sgs', 'auth'] && vars.status in ['ns', 'ip', 'cp', 'fd']") @transaction {
+mutation FnSaveDocument($orgId: UUID!, $caseId: UUID!, $doc: String!, $status: String!, $values: Any) @auth(expr: "vars.doc in ['vs9', 'rtc', 'sgs', 'auth'] && vars.status in ['ns', 'ip', 'cp', 'fd']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -455,14 +455,14 @@ mutation FnSaveDocument($orgId: UUID!, $caseId: UUID!, $doc: String!, $status: S
 
 # Demo organizations only: fictional sample records. Requires organization admin (manage) and isDemo.
 # First call: opens the case and stores the intake answers in one transaction
-mutation FnFirstCall($orgId: UUID!, $name: String!, $gender: String!, $age: Int, $diedAt: Timestamp!, $placeType: String!, $placeName: String, $releaseStatus: String!, $coronerStatus: String!, $receivedAt: Timestamp!, $takenBy: String!, $callerName: String!, $callerPhone: String!, $callerRelation: String, $pronouncedBy: String, $hospice: Boolean!, $facilityContact: String, $facilityPhone: String, $pickupAddress: String, $readyAt: Timestamp, $weightLbs: Int, $stairs: Boolean!, $priceAsked: Boolean!, $notes: String) @auth(expr: "vars.gender in ['m', 'f'] && vars.placeType in ['hosp', 'home', 'care', 'other'] && vars.releaseStatus in ['pending', 'released', 'coroner'] && vars.coronerStatus in ['unknown', 'no', 'yes'] && vars.name.size() > 0 && vars.callerName.size() > 0 && vars.callerPhone.size() > 0 && vars.takenBy.size() > 0 && (!has(vars.weightLbs) || vars.weightLbs == null || (vars.weightLbs > 0 && vars.weightLbs < 1500))") @transaction {
+mutation FnFirstCall($orgId: UUID!, $name: String!, $gender: String!, $age: Int, $birthDate: Date, $diedAt: Timestamp!, $placeType: String!, $placeName: String, $releaseStatus: String!, $coronerStatus: String!, $receivedAt: Timestamp!, $takenBy: String!, $callerName: String!, $callerPhone: String!, $callerRelation: String, $pronouncedBy: String, $hospice: Boolean!, $facilityContact: String, $facilityPhone: String, $pickupAddress: String, $readyAt: Timestamp, $weightLbs: Int, $stairs: Boolean!, $priceAsked: Boolean!, $notes: String) @auth(expr: "vars.gender in ['m', 'f'] && vars.placeType in ['hosp', 'home', 'care', 'other'] && vars.releaseStatus in ['pending', 'released', 'coroner'] && vars.coronerStatus in ['unknown', 'no', 'yes'] && vars.name.size() > 0 && vars.callerName.size() > 0 && vars.callerPhone.size() > 0 && vars.takenBy.size() > 0 && (!has(vars.weightLbs) || vars.weightLbs == null || (vars.weightLbs > 0 && vars.weightLbs < 1500))") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
     }
   }
-  fnCase_insert(data: {orgId: $orgId, name: $name, gender: $gender, age: $age, diedAt: $diedAt, placeType: $placeType, placeName: $placeName, releaseStatus: $releaseStatus, coronerStatus: $coronerStatus, nokName: $callerName, nokRelation: $callerRelation, nokPhone: $callerPhone})
+  fnCase_insert(data: {orgId: $orgId, name: $name, gender: $gender, age: $age, birthDate: $birthDate, diedAt: $diedAt, placeType: $placeType, placeName: $placeName, releaseStatus: $releaseStatus, coronerStatus: $coronerStatus, nokName: $callerName, nokRelation: $callerRelation, nokPhone: $callerPhone})
   fnFirstCall_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.fnCase_insert.id", receivedAt: $receivedAt, takenBy: $takenBy, callerName: $callerName, callerPhone: $callerPhone, callerRelation: $callerRelation, pronouncedBy: $pronouncedBy, hospice: $hospice, facilityContact: $facilityContact, facilityPhone: $facilityPhone, pickupAddress: $pickupAddress, readyAt: $readyAt, weightLbs: $weightLbs, stairs: $stairs, priceAsked: $priceAsked, notes: $notes})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.firstcall", entity: "case", entityId_expr: "response.fnCase_insert.id", summary: "First call taken; case opened", actorEmail_expr: "auth.token.email"})
 }
@@ -709,4 +709,256 @@ mutation FnSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   vl1: fnVehicleLog_insert(data: {orgId: $orgId, vehicleId_expr: "response.v1.id", kind: "inspect", at_expr: "request.time - duration('2h')", miles: 61240, passed: true, staffName: "Khalid Mansour"})
   vl2: fnVehicleLog_insert(data: {orgId: $orgId, vehicleId_expr: "response.v3.id", kind: "inspect", at_expr: "request.time - duration('26h')", miles: 102300, passed: false, failed: "brakes", staffName: "Yusuf Ibrahim", note: "Brake noise; sent to the shop (sample)"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "seed.demo", entity: "org", summary: "Funeral sample data added", actorEmail_expr: "auth.token.email"})
+}
+
+# ================= Wave 5: EDRS readiness, amendments, facilities, fetal path, targets, family link =================
+query FnWave5($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Funeral services") { level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services") }
+  fnCaseExtras(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } ssnStatus certName certFacility certAddress certPhone backupName backupPhone holdCoroner holdWaitFor flags guideAt declAt namesOkAt namesOkBy edrsReadyAt edrsSignedAt edrsSignedBy }
+  fnAmendments(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id funeralCase { id } item oldValue newValue reason byEmail createdAt }
+  fnFacilities(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 2000) { id name kind address phone }
+  fnFetals(where: {orgId: {eq: $orgId}}, orderBy: [{deliveredOn: DESC}], limit: 2000) { id parentName phone weeks deliveredOn facility disposition notes status createdAt }
+  fnSettings(where: {orgId: {eq: $orgId}}, limit: 1) { targetRegDays targetRetDays targetMedHours }
+  fnFamilyLinks(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id funeralCase { id } expiresAt revoked locked answers signName signMethod confirmedAt appliedAt lastOpenedAt lastSavedAt createdByEmail createdAt }
+}
+
+# The VS 11 worksheet is saved only here, so the EDRS lock cannot be bypassed (FnSaveDocument refuses vs11).
+mutation FnSaveCertWorksheet($orgId: UUID!, $caseId: UUID!, $status: String!, $values: Any) @auth(expr: "vars.status in ['ns', 'ip', 'cp', 'fd']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+    lock: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsSignedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() == 0", message: "The death certificate was signed in EDRS, so this worksheet is locked. Record an amendment instead.") { id }
+  }
+  fnDocument_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, doc: "vs11", status: $status, values: $values, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "document.save", entity: "case", entityId_expr: "vars.caseId"summary: "vs11", actorEmail_expr: "auth.token.email"})
+}
+
+# SSN status only (never the number), certifier at the facility address, backup certifier. Locked once signed.
+mutation FnSaveCertInfo($orgId: UUID!, $caseId: UUID!, $ssnStatus: String!, $certName: String!, $certFacility: String!, $certAddress: String!, $certPhone: String!, $backupName: String!, $backupPhone: String!)
+  @auth(expr: "vars.ssnStatus in ['', 'verified', 'none', 'unknown'] && size(vars.certName) <= 120 && size(vars.certFacility) <= 160 && size(vars.certAddress) <= 240 && size(vars.certPhone) <= 40 && size(vars.backupName) <= 120 && size(vars.backupPhone) <= 40") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+    lock: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsSignedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() == 0", message: "The death certificate was signed in EDRS, so this worksheet is locked. Record an amendment instead.") { id }
+  }
+  fnCaseExtra_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, ssnStatus: $ssnStatus, certName: $certName, certFacility: $certFacility, certAddress: $certAddress, certPhone: $certPhone, backupName: $backupName, backupPhone: $backupPhone, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.certinfo", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+# Final review done: names read back letter by letter and confirmed. Needs an SSN status.
+mutation FnEdrsReady($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+    lock: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsSignedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() == 0", message: "The death certificate was signed in EDRS, so this worksheet is locked. Record an amendment instead.") { id }
+    ssn: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, ssnStatus: {in: ["verified", "none", "unknown"]}}, limit: 1) @check(expr: "this.size() > 0", message: "Record the Social Security number status first (verified, none, or unknown).") { id }
+  }
+  fnCaseExtra_update(first: {where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {namesOkAt_expr: "request.time", namesOkBy_expr: "auth.token.email", edrsReadyAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.edrs.ready", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+# Signed in EDRS: locks the worksheet for good. Only after the final review.
+mutation FnEdrsSigned($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+    lock: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsSignedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() == 0", message: "The death certificate was signed in EDRS, so this worksheet is locked. Record an amendment instead.") { id }
+    ready: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsReadyAt: {isNull: false}}, limit: 1) @check(expr: "this.size() > 0", message: "Finish the Ready to sign review before marking the certificate signed.") { id }
+  }
+  fnCaseExtra_update(first: {where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {edrsSignedAt_expr: "request.time", edrsSignedBy_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.edrs.signed", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnAddAmendment($orgId: UUID!, $caseId: UUID!, $item: String!, $oldValue: String!, $newValue: String!, $reason: String!)
+  @auth(expr: "size(vars.item) >= 1 && size(vars.item) <= 20 && size(vars.oldValue) <= 300 && size(vars.newValue) >= 1 && size(vars.newValue) <= 300 && size(vars.reason) >= 3 && size(vars.reason) <= 500") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+    signed: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsSignedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() > 0", message: "Amendments are for certificates already signed in EDRS. Correct the worksheet directly instead.") { id }
+  }
+  fnAmendment_insert(data: {orgId: $orgId, funeralCaseId: $caseId, item: $item, oldValue: $oldValue, newValue: $newValue, reason: $reason, byEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.amendment", entity: "case", entityId_expr: "vars.caseId"summary_expr: "vars.item + ': ' + vars.reason", actorEmail_expr: "auth.token.email"})
+}
+
+# Exception holds and quick toggles (coroner hold with what is awaited; other flags as {key: note})
+mutation FnSetHold($orgId: UUID!, $caseId: UUID!, $holdCoroner: Boolean!, $holdWaitFor: String!, $flags: Any) @auth(expr: "size(vars.holdWaitFor) <= 300") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnCaseExtra_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, holdCoroner: $holdCoroner, holdWaitFor: $holdWaitFor, flags: $flags, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.exceptions", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+# Consumer Guide (B&P §7685.5(c)) and declaration handed to the family
+mutation FnSetDeliveries($orgId: UUID!, $caseId: UUID!, $guideAt: Timestamp, $declAt: Timestamp) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnCaseExtra_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, guideAt: $guideAt, declAt: $declAt, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.deliveries", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnAddFacility($orgId: UUID!, $name: String!, $kind: String!, $address: String!, $phone: String!) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 160 && vars.kind in ['hosp', 'care', 'hospice', 'other'] && size(vars.address) >= 5 && size(vars.address) <= 240 && size(vars.phone) <= 40") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+  }
+  fnFacility_insert(data: {orgId: $orgId, name: $name, kind: $kind, address: $address, phone: $phone})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "facility.add", entity: "facility", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnDeleteFacility($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['manage']", message: "You need Manage access to Funeral services")
+    }
+    fnFacilities(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This facility was not found in your organization") { id }
+  }
+  fnFacility_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "facility.delete", entity: "facility", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnAddFetal($orgId: UUID!, $parentName: String!, $phone: String!, $weeks: Int!, $deliveredOn: Date!, $facility: String!, $disposition: String!, $notes: String!)
+  @auth(expr: "size(vars.parentName) >= 2 && size(vars.parentName) <= 120 && size(vars.phone) >= 7 && size(vars.phone) <= 40 && vars.weeks >= 1 && vars.weeks < 20 && size(vars.facility) <= 160 && vars.disposition in ['burial', 'hospital', 'undecided'] && size(vars.notes) <= 1000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+  }
+  fnFetal_insert(data: {orgId: $orgId, parentName: $parentName, phone: $phone, weeks: $weeks, deliveredOn: $deliveredOn, facility: $facility, disposition: $disposition, notes: $notes, status: "open"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "fetal.add", entity: "fetal", entityId_expr: "response.fnFetal_insert.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnCloseFetal($orgId: UUID!, $id: UUID!, $disposition: String!) @auth(expr: "vars.disposition in ['burial', 'hospital', 'undecided']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnFetals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}, limit: 1) @check(expr: "this.size() > 0", message: "This record was not found or is already closed") { id }
+  }
+  fnFetal_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "closed", disposition: $disposition, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "fetal.close", entity: "fetal", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnSaveTargets($orgId: UUID!, $targetRegDays: Int!, $targetRetDays: Int!, $targetMedHours: Int!) @auth(expr: "vars.targetRegDays >= 0 && vars.targetRegDays <= 8 && vars.targetRetDays >= 0 && vars.targetRetDays <= 10 && vars.targetMedHours >= 0 && vars.targetMedHours <= 15") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['manage']", message: "You need Manage access to Funeral services")
+    }
+  }
+  fnSetting_upsert(data: {orgId: $orgId, targetRegDays: $targetRegDays, targetRetDays: $targetRetDays, targetMedHours: $targetMedHours, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "settings.targets", entity: "settings", actorEmail_expr: "auth.token.email"})
+}
+
+# ---------- secure family link (staff side) ----------
+# The browser makes a random 128-bit token and sends only its SHA-256 hash (64 hex characters). Valid 1 to 14 days.
+mutation FnCreateFamilyLink($orgId: UUID!, $caseId: UUID!, $h: String!, $days: Int!) @auth(expr: "size(vars.h) == 64 && vars.h.matches('^[0-9a-f]+$') && vars.days >= 1 && vars.days <= 14") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnFamilyLink_insert(data: {orgId: $orgId, funeralCaseId: $caseId, tokenHash: $h, expiresAt_expr: "request.time + duration(string(vars.days * 86400) + 's')", createdByEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.link.create", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnRevokeFamilyLink($orgId: UUID!, $caseId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnFamilyLinks(where: {id: {eq: $id}, orgId: {eq: $orgId}, funeralCaseId: {eq: $caseId}}, limit: 1) @check(expr: "this.size() > 0", message: "This family link was not found in your organization") { id }
+  }
+  fnFamilyLink_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {revoked: true, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.link.revoke", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnLockFamilyLink($orgId: UUID!, $caseId: UUID!, $id: UUID!, $locked: Boolean!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnFamilyLinks(where: {id: {eq: $id}, orgId: {eq: $orgId}, funeralCaseId: {eq: $caseId}}, limit: 1) @check(expr: "this.size() > 0", message: "This family link was not found in your organization") { id }
+  }
+  fnFamilyLink_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {locked: $locked, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.link.lock", entity: "case", entityId_expr: "vars.caseId"summary_expr: "vars.locked ? 'locked' : 'unlocked'", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnFamilyApplied($orgId: UUID!, $caseId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnFamilyLinks(where: {id: {eq: $id}, orgId: {eq: $orgId}, funeralCaseId: {eq: $caseId}, confirmedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() > 0", message: "The family has not confirmed this form yet") { id }
+  }
+  fnFamilyLink_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {appliedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.link.apply", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+# ---------- secure family link (public side) ----------
+# Every operation is scoped by the token hash to one link (one case) in one organization, works only while the link is
+# not expired, revoked or locked, writes only the family answers and attestation, and returns only that form.
+query FnFamilyGet($h: String!) @auth(expr: "size(vars.h) == 64", insecureReason: "Family form: readable only with the secret link (hash lookup), only while valid, returns only this case's family answers") {
+  fnFamilyLinks(where: {tokenHash: {eq: $h}, revoked: {eq: false}, expiresAt: {gt_expr: "request.time"}}, limit: 1) {
+    org { id name } funeralCase { name gender diedAt } answers signName confirmedAt locked expiresAt
+  }
+}
+
+mutation FnFamilyOpened($orgId: UUID!, $h: String!) @auth(expr: "size(vars.h) == 64", insecureReason: "Family form: records that the secret link was opened (audit); touches only that link") @transaction {
+  query @redact {
+    fnFamilyLinks(where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, expiresAt: {gt_expr: "request.time"}}, limit: 1) @check(expr: "this.size() > 0", message: "This link has expired or was turned off. Ask the masjid for a new link.") { id }
+  }
+  fnFamilyLink_update(first: {where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}}}, data: {lastOpenedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.link.open", entity: "familylink", summary: "Family form opened", actorUid: "public"})
+}
+
+mutation FnFamilySave($orgId: UUID!, $h: String!, $answers: String!) @auth(expr: "size(vars.h) == 64 && size(vars.answers) >= 2 && size(vars.answers) <= 20000", insecureReason: "Family form: saves only the family answers of the one link the secret token belongs to, while valid and unlocked") @transaction {
+  query @redact {
+    fnFamilyLinks(where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}, limit: 1) @check(expr: "this.size() > 0", message: "This link has expired, was turned off, or the masjid has locked the form. Ask the masjid for a new link.") { id }
+  }
+  fnFamilyLink_update(first: {where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}}, data: {answers: $answers, lastSavedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.form.save", entity: "familylink", summary: "Family form saved", actorUid: "public"})
+}
+
+mutation FnFamilyConfirm($orgId: UUID!, $h: String!, $answers: String!, $signName: String!, $attest: Boolean!) @auth(expr: "size(vars.h) == 64 && size(vars.answers) >= 2 && size(vars.answers) <= 20000 && size(vars.signName) >= 2 && size(vars.signName) <= 120 && vars.attest == true", insecureReason: "Family form: typed-name attestation for the one link the secret token belongs to, while valid and unlocked") @transaction {
+  query @redact {
+    fnFamilyLinks(where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}, limit: 1) @check(expr: "this.size() > 0", message: "This link has expired, was turned off, or the masjid has locked the form. Ask the masjid for a new link.") { id }
+  }
+  fnFamilyLink_update(first: {where: {tokenHash: {eq: $h}, orgId: {eq: $orgId}, revoked: {eq: false}, locked: {eq: false}, expiresAt: {gt_expr: "request.time"}}}, data: {answers: $answers, signName: $signName, signMethod: "typed", confirmedAt_expr: "request.time", lastSavedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "family.form.confirm", entity: "familylink", summary_expr: "'Confirmed by ' + vars.signName", actorUid: "public"})
 }

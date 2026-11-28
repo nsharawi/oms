@@ -210,6 +210,15 @@ MH.register({key: 'facility', …, openRecord: (entity, entityId) => { st.open =
 ### Version notice
 `tools/build.py` stamps a build id into the page (`<meta name="mh-build">`, `MH.build`) and into `web/version.json` (served no-cache). An open tab checks it when it regains focus and every 4 minutes; when a newer build is published it shows "A new version of Masjid Hub is available" with **Reload**. Nothing to do in modules.
 
+## Public pages behind a secret link (`MH.pub`, core `src/core/public.js`)
+For a form a person outside the organization fills **without signing in**, scoped to one record (Funeral family form today; Dawah visits and school applications can adopt it).
+- **Route:** `#f/<prefix>.<token>` renders a signed-out page in `#main` (also when someone is signed in). Unknown prefixes or malformed links show "This link is not valid".
+- **API:** `MH.pub.route(prefix, {view(token) => html})`, `MH.pub.newToken(prefix)` (128-bit random, base64url), `await MH.pub.hash(token)` (SHA-256, 64 hex), `MH.pub.url(token)`, `MH.pub.current()`.
+- **Rules for the module's operations:** store **only the hash** (never the token); show the link to staff once. Public operations use `@auth(expr: "size(vars.h) == 64 ...", insecureReason: ...)`, look the link up by hash **and** `orgId`, require it to be unexpired, not revoked and (for writes) not locked, write only the outsider's own fields, return only that record's form, and write an `auditEvent` row with `actorUid: "public"` (opened, saved, confirmed). Expiry is set server-side from a bounded number of days. Staff create, lock, revoke and apply with normal Edit-level operations.
+- **Reads without an organization:** call `MH.db.q(op, vars, {org:false})` so `orgId` is not added; pass `orgId` explicitly to public mutations (from the public read).
+- **E-signature:** today a typed name plus an attestation checkbox with a server timestamp (`signMethod: "typed"`); a provider can later set its own `signMethod` and `signRef`.
+- Email and SMS are not connected: staff copy the link; say so on screen.
+
 ## Files: documents for any module (`MH.files`)
 Core service (Files team): `src/core/files.js`, `dataconnect/schema/files.gql` (`FlFile`), connector `files`, Cloud Function `files` (`functions/files.js`).
 

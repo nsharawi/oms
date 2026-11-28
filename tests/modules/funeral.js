@@ -7,6 +7,7 @@ module.exports = async function (t) {
   const dlgText = async () => (await page.textContent('#dlg')).replace(/\s+/g, ' ');
   const waitDlg = async (re) => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { if (re.test(await dlgText())) return; await page.waitForTimeout(200); } throw new Error('dialog never showed ' + re + ': ' + (await dlgText()).slice(0, 200)); };
   let caseId;
+  const until = async (fn, what, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const r = await fn(); if (r) return r; await page.waitForTimeout(200); } throw new Error('timed out: ' + what); };
 
   await t.step('ui: a new organization shows the empty case list', async () => {
     await t.go('funeral');
@@ -98,6 +99,19 @@ module.exports = async function (t) {
   });
 
 
+  await t.step('ui: facilities directory feeds intake (place of death, pickup address)', async () => {
+    await page.evaluate(() => { MH.state.funeral.caseId = null; MH.state.funeral.tab = 'fac'; MH.go('funeral'); });
+    await t.waitText(/No facilities yet/);
+    await click('#main [data-act="fn_facAdd"]');
+    await page.fill('#fn_faName', 'Test Valley Hospital');
+    await click('[data-act="fn_facSave"]');
+    if ((await page.$$('#dlg .tf.err')).length < 1) throw new Error('facility without an address was accepted');
+    await page.fill('#fn_faAddr', '100 Main St, San Jose, CA 95112');
+    await click('[data-act="fn_facSave"]');
+    await t.waitText(/Test Valley Hospital.*100 Main St/);
+    deny(await t.m('FnAddFacility', { orgId: t.orgId, name: 'X', kind: 'hosp', address: '1 Main', phone: '' }), 'facility with a too-short name');
+  });
+
   await t.step('ui: first call wizard validates each step, keeps a draft when closed, then opens the case', async () => {
     await page.evaluate(() => { MH.state.funeral.caseId = null; MH.state.funeral.tab = 'cases'; MH.go('funeral'); });
     await click('#main [data-act="fn_fc"]');
@@ -107,10 +121,12 @@ module.exports = async function (t) {
     if ((await page.$$('#dlg .tf.err')).length < 2) throw new Error('caller step did not flag the empty fields');
     await page.fill('#fn_wCn', 'Sara Karim');
     await page.fill('#fn_wCp', '4085550155');
-    await page.fill('#fn_wCr', 'Daughter');
+    await page.selectOption('#fn_wCr', 'Daughter');
     await click('#dlg [data-act="wzNext"]');
     await waitDlg(/Ask gently/);
     await page.fill('#fn_wName', 'Hassan Karim');
+    await page.fill('#fn_wDob', '1950-03-07');
+    await page.selectOption('#fn_wFac', { label: 'Test Valley Hospital' });
     // close by accident: the draft is kept and offered again
     await page.keyboard.press('Escape');
     await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
@@ -144,6 +160,7 @@ module.exports = async function (t) {
     if (!fc || fc.callerPhone !== '4085550155' || fc.weightLbs !== 180 || fc.takenBy !== 'Funeral home') throw new Error('first call not stored: ' + JSON.stringify(fc));
     const c = d.fnCases.find((x) => x.id === id);
     if (c.nokName !== 'Sara Karim') throw new Error('caller not stored as next of kin');
+    if (c.birthDate !== '1950-03-07' || c.placeName !== 'Test Valley Hospital' || !(c.age >= 75)) throw new Error('age, birth date or facility not filled: ' + JSON.stringify([c.birthDate, c.placeName, c.age]));
     await t.shot('first-call');
   });
 
@@ -247,6 +264,102 @@ module.exports = async function (t) {
     await t.waitText(/never type ID numbers/i);
     const lbl = await page.getAttribute('#main .fl-card', 'aria-label');
     if (lbl !== 'Case files') throw new Error('files card title: ' + lbl);
+  });
+
+  await t.step('ui+backend: EDRS check validates step by step, reads names back, then signing locks the worksheet (server)', async () => {
+    const p2 = (n) => String(n).padStart(2, '0'), now = new Date(), today = `${p2(now.getMonth() + 1)}/${p2(now.getDate())}/${now.getFullYear()}`;
+    const age = now.getFullYear() - 1950 - 0; // born 01/01/1950
+    const vals = { f1: 'Amina', f2: '', f3: 'Yusuf', f4: '01/01/1950', f5: String(age), f6: 'Female', f7: today, f9: 'Syria', f11: 'No', f12: 'Widowed', f13: 'High school', f14: 'No', f16: 'Arab', f17: 'Teacher', f18: 'Education', f19: '30',
+      f20: '1 Test St', f21: 'Santa Clara', f22: 'Santa Clara', f23: '95050', f24: '20', f25: 'California', f26: 'Omar Yusuf, Son', f27: '1 Test St, Santa Clara, CA', f28: '', f31: 'Ahmad Haddad', f34: 'Syria', f35: 'Fatima Saleh', f38: 'Syria',
+      f40: 'Test Cemetery', f41: 'Burial', f44: 'Test Funeral Services', f45: 'FD 1234', f101: 'Hospital', f104: 'Santa Clara', f105: 'Test Hospital', f106: 'Santa Clara' };
+    const bad = { ...vals, f4: '1950-01-01' };
+    must(await t.m('FnSaveCertWorksheet', { orgId: t.orgId, caseId, status: 'ip', values: bad }), 'FnSaveCertWorksheet');
+    deny(await t.m('FnSaveDocument', { orgId: t.orgId, caseId, doc: 'vs11', status: 'ip', values: {} }), 'vs11 through the generic document save');
+    deny(await t.m('FnEdrsReady', { orgId: t.orgId, caseId }), 'ready without an SSN status', /Social Security/);
+    deny(await t.m('FnEdrsSigned', { orgId: t.orgId, caseId }), 'signed before the review');
+    deny(await t.m('FnAddAmendment', { orgId: t.orgId, caseId, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'amendment before signing', /already signed/);
+    await page.evaluate((id) => { MH.invalidate('funeral.'); MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'docs'; MH.go('funeral'); }, caseId);
+    await t.waitText(/EDRS death certificate.*Not checked/);
+    await click('#main [data-act="fn_edrs"]');
+    await waitDlg(/Death certificate check.*Decedent/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Use MM\/DD\/YYYY/);
+    await page.fill('#fn_e_f4', '01/01/1950');
+    for (let i = 0; i < 6; i++) await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Spell the names/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Read back and confirm every name/);
+    for (const sw of await page.$$('#dlg [id^="fn_nk_"]')) await sw.click();
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/wrong number stops survivors/);
+    await page.selectOption('#fn_eSsn', 'verified');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Staff only/);
+    await page.fill('#fn_eCa', '100 Main St, San Jose, CA 95112');
+    await page.fill('#fn_eCn', 'Dr. Test Certifier');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Ready to sign.*A · m · i · n · a|Ready to sign.*Verified against/);
+    await click('#dlg [data-act="wzFinish"]');
+    await t.waitText(/Ready to sign.*Reviewed/);
+    await click('#main [data-act="fn_edrsSign"]');
+    await click('#dlg [data-act="fn_edrsSignGo"]');
+    await t.waitText(/Signed · locked/);
+    deny(await t.m('FnSaveCertWorksheet', { orgId: t.orgId, caseId, status: 'cp', values: vals }), 'worksheet change after signing', /locked/);
+    deny(await t.m('FnSaveCertInfo', { orgId: t.orgId, caseId, ssnStatus: 'none', certName: '', certFacility: '', certAddress: '', certPhone: '', backupName: '', backupPhone: '' }), 'certifier change after signing', /locked/);
+    await click('#main [data-act="fn_amend"]');
+    await page.selectOption('#fn_amItem', '3');
+    await page.fill('#fn_amNew', 'Yousef');
+    await click('[data-act="fn_amendSave"]');
+    if ((await page.$$('#dlg .tf.err')).length < 1) throw new Error('amendment without a reason was accepted');
+    await page.fill('#fn_amWhy', 'Last name misspelled; corrected from passport');
+    await click('[data-act="fn_amendSave"]');
+    await t.waitText(/Amendments.*Yousef/);
+    deny(await t.m('FnAddAmendment', { orgId: t.otherOrgId, caseId, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'cross-org amendment', /not found/);
+    const d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
+    const x = d.fnCaseExtras.find((r) => r.funeralCase.id === caseId);
+    if (!x || x.ssnStatus !== 'verified' || !x.edrsSignedAt || x.certAddress !== '100 Main St, San Jose, CA 95112') throw new Error('EDRS facts not stored: ' + JSON.stringify(x));
+    if (JSON.stringify(x).match(/\d{3}-?\d{2}-?\d{4}/)) throw new Error('something like an SSN was stored');
+    const am = d.fnAmendments.find((r) => r.funeralCase.id === caseId);
+    if (!am || am.newValue !== 'Yousef' || am.item !== '3' || !am.byEmail) throw new Error('amendment not stored: ' + JSON.stringify(am));
+    await click('#main [data-act="fn_doc"][data-id="vs11"]');
+    await waitDlg(/this worksheet is locked.*Amended/);
+    await page.keyboard.press('Escape');
+  });
+
+  await t.step('ui+backend: coroner hold, exceptions, deliveries, targets and the under-20-weeks path', async () => {
+    await page.evaluate((id) => { MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'over'; MH.go('funeral'); }, caseId);
+    await click('.fn-hero [data-act="fn_exc"]');
+    await click('#fn_xHold');
+    await page.fill('#fn_xWait', 'toxicology');
+    await click('#fn_xf_docWait');
+    await click('[data-act="fn_excSave"]');
+    await t.waitText(/Coroner hold · waiting for toxicology/);
+    await t.waitText(/Waiting for doctor's signature/);
+    deny(await t.m('FnSetHold', { orgId: t.otherOrgId, caseId, holdCoroner: false, holdWaitFor: '', flags: {} }), 'cross-org hold', /not found/);
+    must(await t.m('FnSetHold', { orgId: t.orgId, caseId, holdCoroner: false, holdWaitFor: '', flags: {} }), 'clear hold');
+    await click('[data-act="fn_ctab"][data-v="docs"]');
+    await click('#main [data-act="fn_deliver"][data-k="decl"]');
+    await t.waitText(/Declaration \(right to control disposition\)\s*Given/);
+    deny(await t.m('FnSaveTargets', { orgId: t.orgId, targetRegDays: 9, targetRetDays: 0, targetMedHours: 0 }), 'target beyond the legal limit');
+    must(await t.m('FnSaveTargets', { orgId: t.orgId, targetRegDays: 4, targetRetDays: 10, targetMedHours: 0 }), 'FnSaveTargets');
+    await page.evaluate(() => { MH.invalidate('funeral.'); MH.go('funeral'); });
+    await click('[data-act="fn_ctab"][data-v="comp"]');
+    await t.waitText(/Our target: 10 days/);
+    await page.evaluate(() => { MH.state.funeral.caseId = null; MH.state.funeral.tab = 'cases'; MH.go('funeral'); });
+    await click('#main [data-act="fn_fetalNew"]');
+    await waitDlg(/Under 20 weeks: burial or incineration/);
+    await page.fill('#fn_ftName', 'Test Parent');
+    await page.fill('#fn_ftPhone', '4085550111');
+    await page.fill('#fn_ftWeeks', '22');
+    await click('[data-act="fn_fetalSave"]');
+    await waitDlg(/From 20 weeks open a full case/);
+    await page.fill('#fn_ftWeeks', '12');
+    await click('[data-act="fn_fetalSave"]');
+    await t.waitText(/Under 20 weeks.*Test Parent.*12 weeks/);
+    deny(await t.m('FnAddFetal', { orgId: t.orgId, parentName: 'X Y', phone: '4085550100', weeks: 20, deliveredOn: '2026-01-01', facility: '', disposition: 'burial', notes: '' }), 'fetal record at 20 weeks');
+    const d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
+    const x = d.fnCaseExtras.find((r) => r.funeralCase.id === caseId);
+    if (!x.declAt || !x.flags || x.flags.docWait == null) throw new Error('exceptions or delivery not stored: ' + JSON.stringify(x));
   });
 
   await t.step('backend: arrangement, itemized statement, destination checklist and permit return', async () => {
@@ -354,6 +467,87 @@ module.exports = async function (t) {
     await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
   });
 
+  await t.step('family link: staff create it, the family fills and confirms signed out, staff apply; lock, revoke, scope and expiry rules', async () => {
+    let d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const hid = d.fnCases.find((x) => x.name === 'Hassan Karim').id;
+    await page.evaluate((id) => { MH.invalidate('funeral.'); MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'over'; MH.go('funeral'); }, hid);
+    await click('#main [data-act="fn_famNew"]');
+    await click('[data-act="fn_famCreate"]');
+    await waitDlg(/nothing was sent/);
+    const url = await page.inputValue('#fn_flUrl');
+    const token = url.split('#f/')[1];
+    if (!/^fn\.[A-Za-z0-9_-]{22}$/.test(token)) throw new Error('bad token: ' + token);
+    const h = await page.evaluate((tk) => MH.pub.hash(tk), token);
+    await page.keyboard.press('Escape');
+    d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
+    const link = d.fnFamilyLinks.find((x) => x.funeralCase.id === hid);
+    if (!link || JSON.stringify(link).includes(token) || JSON.stringify(link).includes(h)) throw new Error('token or hash exposed to staff list');
+    if (new Date(link.expiresAt) < new Date(Date.now() + 2.5 * 86400e3)) throw new Error('expiry not set server-side: ' + link.expiresAt);
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId: hid, h, days: 30 }), 'link valid longer than 14 days');
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.otherOrgId, caseId: hid, h, days: 3 }), 'cross-org link', /not found/);
+    // the family, signed out
+    await page.evaluate(async () => { const b = document.createElement('button'); b.dataset.act = 'signOut'; document.body.appendChild(b); b.click(); b.remove(); });
+    await t.waitText(/Sign in/);
+    await page.evaluate((tk) => { location.hash = '#f/' + tk; }, token);
+    await t.waitText(/Information for Hassan Karim/);
+    if (/Pronounced|Certifier|Social Security/.test(await t.text())) throw new Error('family form shows staff-only fields');
+    await page.fill('#fnp_f1', 'Hassan');
+    await page.fill('#fnp_f3', 'Karim');
+    await page.fill('#fnp_f9', 'Jordan');
+    await page.fill('#fnp_rn', 'Sara Karim');
+    await page.selectOption('#fnp_rc', '3');
+    await click('#main [data-act="fn_pSave"]');
+    await until(async () => /Saved\. You can come back/.test(await t.snackText()), 'save snack');
+    await page.reload();
+    await t.waitText(/Information for Hassan Karim/);
+    if ((await page.inputValue('#fnp_f9')) !== 'Jordan') throw new Error('saved answers not shown on return');
+    await click('#main [data-act="fn_pReview"]');
+    await t.waitText(/Check and confirm.*H.*a.*s.*s.*a.*n/);
+    await click('#main [data-act="fn_pConfirm"]');
+    await t.waitText(/Type your full name to confirm/);
+    await page.fill('#fnp_sign', 'Sara Karim');
+    await click('#main [data-act="fn_pAttest"]');
+    await click('#main [data-act="fn_pConfirm"]');
+    await t.waitText(/Confirmed .*correct answers until the masjid locks/);
+    // scope: wrong token, wrong org, oversize payload
+    const bogus = 'a'.repeat(64);
+    const g = must(await t.q('FnFamilyGet', { h: bogus }), 'FnFamilyGet bogus');
+    if (g.fnFamilyLinks.length) throw new Error('a made-up token returned data');
+    deny(await t.m('FnFamilySave', { orgId: t.orgId, h: bogus, answers: '{}' }), 'save with a made-up token', /expired|turned off/);
+    deny(await t.m('FnFamilySave', { orgId: t.otherOrgId, h, answers: '{}' }), 'save with the right token but another org');
+    deny(await t.m('FnFamilyConfirm', { orgId: t.orgId, h, answers: '{}', signName: 'S', attest: true }), 'confirm with a one-letter name');
+    deny(await t.q('FnWave5', { orgId: t.orgId }), 'staff data while signed out');
+    // staff again
+    await page.evaluate((id) => { location.hash = '#home'; try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId);
+    await t.signInAs(t.admin.email, t.admin.password);
+    await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId);
+    await page.reload(); await t.waitText(/Assalamu alaikum/);
+    await t.go('home');
+    await t.waitText(/Family form confirmed: Hassan Karim/);
+    await page.evaluate((id) => { MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'over'; MH.go('funeral'); }, hid);
+    await t.waitText(/Confirmed by the family/);
+    await click('#main [data-act="fn_famReview"]');
+    await waitDlg(/Confirmed by Sara Karim.*Jordan/);
+    await click('[data-act="fn_famApply"]');
+    await t.waitText(/Used in the case/);
+    d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const ws = d.fnDocuments.find((x) => x.doc === 'vs11' && x.funeralCase.id === hid);
+    const c = d.fnCases.find((x) => x.id === hid);
+    if (!ws || !ws.values || ws.values.f9 !== 'Jordan' || c.rtcName !== 'Sara Karim' || c.rtcCategory !== 3) throw new Error('family answers not applied: ' + JSON.stringify(ws) + ' ' + c.rtcName);
+    await click('#main [data-act="fn_famLock"]');
+    await t.waitText(/Locked/);
+    deny(await t.m('FnFamilySave', { orgId: t.orgId, h, answers: '{"f9":"X"}' }), 'family save after lock', /locked/);
+    const lid = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5').fnFamilyLinks.find((x) => x.funeralCase.id === hid).id;
+    deny(await t.m('FnRevokeFamilyLink', { orgId: t.otherOrgId, caseId: hid, id: lid }), 'cross-org revoke', /not found/);
+    await click('#main [data-act="fn_famRevoke"]');
+    await t.waitText(/Turned off/);
+    const g2 = must(await t.q('FnFamilyGet', { h }), 'FnFamilyGet after revoke');
+    if (g2.fnFamilyLinks.length) throw new Error('revoked link still readable');
+    deny(await t.m('FnFamilyOpened', { orgId: t.orgId, h }), 'open after revoke');
+    const ar = await t.q('AuditLog', { orgId: t.orgId, limit: 500 }); const au = ar.ok ? (ar.data.auditEvents || []) : [];
+    if (au.length && !['family.link.open', 'family.form.confirm', 'family.link.revoke'].every((a) => au.some((e) => e.action === a))) throw new Error('family link access not audited');
+  });
+
   await t.step('backend: view user reads only announcements and cannot write', async () => {
     await t.signInAs(t.viewer.email, t.viewer.password);
     await t.waitText(/Assalamu alaikum/);
@@ -364,6 +558,9 @@ module.exports = async function (t) {
     deny(await t.m('FnSetRelease', { orgId: t.orgId, caseId, releaseStatus: 'pending' }), 'FnSetRelease as viewer', /Edit access/);
     deny(await t.m('FnAddPriceItem', { orgId: t.orgId, code: 'basic', name: 'X', priceCents: 1, unit: 'flat', descr: null }), 'FnAddPriceItem as viewer', /Manage access/);
     deny(await t.m('FnCheckItem', { orgId: t.orgId, caseId, listKey: 'rep', item: 'certs', note: null }), 'FnCheckItem as viewer', /Edit access/);
+    deny(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5 as viewer', /Edit access/);
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId, h: 'b'.repeat(64), days: 3 }), 'family link as viewer', /Edit access/);
+    deny(await t.m('FnAddAmendment', { orgId: t.orgId, caseId, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'amendment as viewer', /Edit access/);
     await t.go('funeral');
     await t.waitText(/Janazah announcements.*Amina Yusuf/);
     const main = await t.text();

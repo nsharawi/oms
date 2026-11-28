@@ -54,7 +54,7 @@ function hydrate(d){if(!d||st._src===d)return;st._src=d;
  st.vlogs=(d.fnVehicleLogs||[]).map(x=>({id:x.id,veh:x.vehicle.id,kind:x.kind,at:new Date(x.at),miles:x.miles,passed:x.passed,failed:x.failed?x.failed.split(','):[],cost:x.costCents/100,by:x.staffName,note:x.note||''}));
  st.trips=(d.fnTrips||[]).map(x=>({id:x.id,caseId:x.funeralCase.id,kind:x.kind,veh:x.vehicle.id,drv:x.driver.id,from:TP(x.fromPlace),to:TP(x.toPlace),at:new Date(x.startsAt),dur:x.durationMin,status:x.status,permit:x.permitOnBoard}));
  if(st.caseId&&!st.cases.find(c=>c.id===st.caseId))st.caseId=null}
-const ready=()=>{if(!canE())return false;const l=wsLoad();if(l.data)hydrate(l.data);return !!l.data};
+const ready=()=>{if(!canE())return false;const l=wsLoad();if(l.data)hydrate(l.data);hydrate5();return !!l.data};
 const mut=(name,vars,opt={})=>MH.mutate(name,vars,{refresh:['funeral.'],...opt});
 const orgName=()=>MH.org?(MH.lang==='ar'&&MH.org.nameAr?MH.org.nameAr:MH.org.name):'';
 
@@ -93,9 +93,9 @@ function caseRow(c){const n=doneN(c),k=nextK(c);
  const od=overdue(c);const tag=od?`<span class="tag bad">${ms('schedule','sm')}${t('fn_odTag')}</span>`:isDone(c)?`<span class="tag neutral">${ms('check')}${t('fn_fDone')}</span>`:c.rel!=='released'?relTag(c.rel):c.announced?`<span class="tag info">${t('fn_announced')}</span>`:`<span class="tag warn">${t('fn_notAnn')}</span>`;
  const sub=isDone(c)?t('fn_buried',{d:fDay(c.steps.burial.at)}):t('fn_next',{s:t('fn_s_'+k)})+' · '+t('fn_stepOf',{a:n,b:7});
  return `<button class="li st" data-act="fn_open" data-id="${c.id}"><span class="avatar">${esc(initials(L(c.name)))}</span><span class="grow"><div class="t-body-l">${esc(L(c.name))}</div><div class="t-body-m muted">${esc(sub)}</div><div class="bar" style="margin-top:6px;max-width:240px"><i style="width:${n/7*100}%"></i></div></span>${tag}</button>`}
-function casesTab(){if(!st.cases.length)return MH.emptyView('mosque',t('fn_emptyCases'),t('fn_emptyCasesSub'),`<div class="btn-row" style="justify-content:center"><button class="btn filled has-icon st" data-act="fn_fc">${ms('phone_in_talk')}${t('fn_fcBtn')}</button><button class="btn tonal has-icon st" data-act="fn_new">${ms('add')}${t('fn_newCase')}</button></div>`)+MH.onboardingCard('funeral');const f=st.filter;const list=st.cases.filter(c=>f==='all'||(f==='done')===isDone(c)).sort((a,b)=>isDone(a)-isDone(b)||b.dod-a.dod);
- return `<div class="chips" role="group">${['active','done','all'].map(k=>`<button class="chip st ${f===k?'on':''}" data-act="fn_filter" data-v="${k}" aria-pressed="${f===k}">${f===k?ms('check'):''}${t('fn_f'+k[0].toUpperCase()+k.slice(1))}</button>`).join('')}</div>
- <div class="list" style="margin-top:12px">${list.map(caseRow).join('')||`<div class="empty">${t('fn_noCases')}</div>`}</div>`}
+function casesTab(){if(!st.cases.length)return MH.emptyView('mosque',t('fn_emptyCases'),t('fn_emptyCasesSub'),`<div class="btn-row" style="justify-content:center"><button class="btn filled has-icon st" data-act="fn_fc">${ms('phone_in_talk')}${t('fn_fcBtn')}</button><button class="btn tonal has-icon st" data-act="fn_new">${ms('add')}${t('fn_newCase')}</button></div>`)+MH.onboardingCard('funeral')+`<div class="btn-row" style="justify-content:center"><button class="btn text has-icon st" data-act="fn_fetalNew">${ms('child_care')}${t('fn_fetalNew')}</button></div>`+fetalSection();const f=st.filter;const list=st.cases.filter(c=>f==='all'||(f==='done')===isDone(c)).sort((a,b)=>isDone(a)-isDone(b)||b.dod-a.dod);
+ return `<div class="section-h" style="margin:0 0 8px"><span></span><button class="btn text has-icon st" data-act="fn_fetalNew">${ms('child_care')}${t('fn_fetalNew')}</button></div><div class="chips" role="group">${['active','done','all'].map(k=>`<button class="chip st ${f===k?'on':''}" data-act="fn_filter" data-v="${k}" aria-pressed="${f===k}">${f===k?ms('check'):''}${t('fn_f'+k[0].toUpperCase()+k.slice(1))}</button>`).join('')}</div>
+ <div class="list" style="margin-top:12px">${list.map(caseRow).join('')||`<div class="empty">${t('fn_noCases')}</div>`}</div>${fetalSection()}`}
 function teamCard(g){const ms_=st.members.filter(m=>m.g===g);const busy=new Set(active().flatMap(c=>c.team));
  return `<div class="card outlined"><div class="section-h"><div class="t-title-m">${teamName(g)}</div><span class="tag ok num">${t('fn_onCallN',{n:ms_.filter(m=>m.on).length})}</span></div>
  ${ms_.length?'':`<div class="t-body-m muted">${t('fn_noMembers')}</div>`}${ms_.map(m=>`<div class="fn-mem"><span class="avatar">${esc(initials(L(m.n)))}</span><div class="grow"><div class="t-body-l">${esc(L(m.n))}</div><div class="t-body-s muted num" dir="ltr" style="text-align:start">${esc(m.phone)}</div><div class="fn-tags">${m.lead?`<span class="tag info">${t('fn_lead')}</span>`:''}${busy.has(m.id)?`<span class="tag warn">${t('fn_busy')}</span>`:''}</div></div><button type="button" class="switch ${m.on?'on':''}" role="switch" aria-checked="${m.on}" aria-label="${esc(t('fn_onCall')+': '+L(m.n))}" data-act="fn_onc" data-id="${m.id}"></button></div>`).join('')}</div>`}
@@ -118,8 +118,8 @@ function fundTab(){const raised=st.fund.entries.filter(g=>g.kind==='gift').reduc
  <div class="mini-stats" style="margin:0"><div><b class="num">${money(raised)}</b><span>${t('fn_raised')}</span></div><div><b class="num">${money(out)}</b><span>${t('fn_paidOut')}</span></div><div><b class="num">${st.cases.filter(c=>c.fund>0).length}</b><span>${t('fn_helped')}</span></div></div></div>
  <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_caseCosts')}</div></div><div class="list">${st.cases.map(c=>`<button class="li st" data-act="fn_cost" data-id="${c.id}"><span class="lead sq lo">${ms('receipt_long')}</span><span class="grow"><div class="t-body-l">${esc(L(c.name))}</div><div class="t-body-m muted num">${t('fn_total')} ${money(total(c))} · ${t('fn_fundCovers')} ${money(c.fund)}</div></span>${c.paid||!famPays(c)?`<span class="tag ok">${t('fn_paid')}</span>`:`<span class="tag warn num">${esc(t('fn_due',{a:money(famPays(c))}))}</span>`}</button>`).join('')||`<div class="empty">${t('fn_noCases')}</div>`}</div></section>
  <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_activity')}</div></div><div class="list">${led.map(x=>`<div class="li"><span class="lead ${x.tone}">${ms(x.ic)}</span><span class="grow"><div class="t-body-l">${esc(x.ti)}</div><div class="t-body-m muted">${esc(fDay(x.d))}</div></span><span class="t-label-l num">${x.amt}</span></div>`).join('')||MH.emptyView('savings',t('fn_emptyFund'),t('fn_emptyFundSub'),`<button class="btn tonal has-icon st" data-act="fn_gift">${ms('add')}${t('fn_gift')}</button>`)}</div></section>`}
-function listView(){const tabs=[['cases',active().length],['teams',st.members.filter(m=>m.on).length],['dispatch',st.trips.filter(x=>!['deliv','cancel'].includes(x.status)).length],['plots',avail().length],['dir',null],['fund',null],['prices',null],['rules',null]];
- const body=st.tab==='teams'?teamsTab():st.tab==='plots'?plotsTab():st.tab==='fund'?fundTab():st.tab==='dispatch'?dispatchTab():st.tab==='dir'?dirTab():st.tab==='rules'?rulesTab():st.tab==='prices'?pricesTab():casesTab();
+function listView(){const tabs=[['cases',active().length],['teams',st.members.filter(m=>m.on).length],['dispatch',st.trips.filter(x=>!['deliv','cancel'].includes(x.status)).length],['plots',avail().length],['dir',null],['fund',null],['prices',null],['fac',null],['rules',null]];
+ const body=st.tab==='teams'?teamsTab():st.tab==='plots'?plotsTab():st.tab==='fund'?fundTab():st.tab==='dispatch'?dispatchTab():st.tab==='dir'?dirTab():st.tab==='rules'?rulesTab():st.tab==='prices'?pricesTab():st.tab==='fac'?facTab():casesTab();
  return deptHead(t('mod_funeral'),'go','departments',`<button class="btn tonal has-icon st desk-only" data-act="fn_fc">${ms('phone_in_talk')}${t('fn_fcBtn')}</button><button class="btn filled has-icon st desk-only" data-act="fn_new">${ms('add')}${t('fn_newCase')}</button>`)+
  MH.tiles([['assignment',active().length,t('fn_tActive')],['landscape',avail().length,t('fn_tPlots')],['volunteer_activism',st.members.filter(m=>m.on).length,t('fn_tOnCall')],['savings',money(bal()),t('fn_tFund')]])+
  `<div class="tabs section" role="tablist">${tabs.map(([k,n])=>`<button class="tab st ${st.tab===k?'on':''}" role="tab" aria-selected="${st.tab===k}" data-act="fn_tab" data-v="${k}">${t('fn_'+k)}${n!=null?`<span class="count num">${n}</span>`:''}</button>`).join('')}</div>${body}`}
@@ -144,12 +144,12 @@ function caseView(){const c=cur();if(!c){if(wsLoad().refreshing)return MH.loadin
  return deptHead(t('fn_caseFile'),'fn_back','')+`
  <div class="card outlined fn-card fn-hero"><div class="t-body-m muted">${t('fn_inna')}</div><div class="t-headline">${esc(L(c.name))}</div>
   <div class="t-body-m muted">${[c.age!=null?t('fn_ageN',{n:c.age}):'',t(c.g==='m'?'fn_male':'fn_female'),t('fn_died',{d:fDay(c.dod)})].filter(Boolean).join(' · ')}</div>
-  <div class="fn-tags">${relTag(c.rel)}<span class="tag neutral">${ms('group','sm')}${teamName(c.g)}</span>${c.jan?`<span class="tag ${c.announced?'info':'warn'}">${t(c.announced?'fn_announced':'fn_notAnn')}</span>`:''}</div>
+  ${holdBanner(c)}<div class="fn-tags">${relTag(c.rel)}${exTags(c)}<span class="tag neutral">${ms('group','sm')}${teamName(c.g)}</span>${c.jan?`<span class="tag ${c.announced?'info':'warn'}">${t(c.announced?'fn_announced':'fn_notAnn')}</span>`:''}</div>
   <div><div class="bar thick"><i style="width:${n/7*100}%"></i></div><div class="t-body-s muted num" style="margin-top:4px">${t('fn_stepOf',{a:n,b:7})}</div></div>
   ${guideBanner(c)}${next}
-  <div class="btn-row"><button class="btn tonal has-icon st" data-act="fn_jan">${ms('event')}${t('fn_schedule')}</button><button class="btn tonal has-icon st" data-act="fn_ann">${ms('campaign')}${t('fn_announce')}</button><button class="btn outlined has-icon st" data-act="fn_sheet">${ms('article')}${t('fn_sheet')}</button></div></div>
+  <div class="btn-row"><button class="btn tonal has-icon st" data-act="fn_jan">${ms('event')}${t('fn_schedule')}</button><button class="btn tonal has-icon st" data-act="fn_ann">${ms('campaign')}${t('fn_announce')}</button><button class="btn outlined has-icon st" data-act="fn_sheet">${ms('article')}${t('fn_sheet')}</button><button class="btn outlined has-icon st" data-act="fn_exc">${ms('report')}${t('fn_excBtn')}</button></div></div>
  <div class="tabs section" role="tablist">${[['over',null],['comp',compBad(c)],['docs',FORMS.filter(f=>!['cp','fd'].includes(c.docs[f.id])).length],...(c.dest.kind!=='local'?[['rep',repOpen(c)]]:[]),['cust',c.custody.length]].map(([k,n])=>`<button class="tab st ${st.ctab===k?'on':''}" role="tab" aria-selected="${st.ctab===k}" data-act="fn_ctab" data-v="${k}">${t('fn_ct_'+k)}${n?`<span class="count num">${n}</span>`:''}</button>`).join('')}</div>
- ${st.ctab==='comp'?compTab(c):st.ctab==='docs'?docsTab(c)+caseFiles(c):st.ctab==='cust'?custodyTab(c):st.ctab==='rep'&&c.dest.kind!=='local'?repTab(c):overview(c)}`}
+ ${st.ctab==='comp'?compTab(c):st.ctab==='docs'?edrsCard(c)+deliveryCard(c)+docsTab(c)+caseFiles(c):st.ctab==='cust'?custodyTab(c):st.ctab==='rep'&&c.dest.kind!=='local'?repTab(c):overview(c)}`}
 function overview(c){const done=isDone(c),tm=c.team.map(mOf).filter(Boolean);
  const plot=c.cem?`<div class="t-body-l">${esc(c.cem.kind==='own'?((c.plot?secOf(pOf(c.plot).secId):st.sections[0])||{cemetery:''}).cemetery:c.cem.name)}</div><div class="t-body-m muted">${esc(c.cem.kind==='own'?(c.plot?plotLbl(c.plot):t('fn_noPlot')):[c.cem.city,c.cem.state].filter(Boolean).join(', '))}</div>`:`<div class="t-body-m muted">${t('fn_noCemYet')}</div>`;
  const contacts=[{...c.nok,nok:true},...c.contacts].map(x=>`<div class="fn-mem"><span class="avatar">${esc(initials(L(x.name)))}</span><div class="grow"><div class="t-body-l">${esc(L(x.name))}</div><div class="t-body-s muted">${esc(L(x.rel))} · <span dir="ltr">${esc(x.phone)}</span></div></div>${x.nok?`<span class="tag info">${t('fn_nok')}</span>`:''}</div>`).join('');
@@ -163,6 +163,7 @@ function overview(c){const done=isDone(c),tm=c.team.map(mOf).filter(Boolean);
    ${arrCard(c)}
    ${sideCard('payments',t('fn_costs'),`<div class="fn-amt"><span>${t('fn_total')}</span><b class="num">${money(total(c))}</b></div><div class="fn-amt"><span>${t('fn_fundCovers')}</span><b class="num">${money(c.fund)}</b></div><div class="fn-amt"><span>${t('fn_famPays')}</span><span>${c.paid||!famPays(c)?`<span class="tag ok">${t('fn_paid')}</span>`:`<b class="num">${money(famPays(c))}</b>`}</span></div><div class="btn-row">${tbtn('fn_stmt',t('fn_stmtBtn'),'receipt_long')}${tbtn('fn_cost',t('fn_fundBtn'),'savings')}</div>`)}
    ${fcCard(c)}
+   ${famCard(c)}
    ${sideCard('family_restroom',t('fn_family'),contacts,tbtn('fn_contact',t('fn_addContact'),'person_add'))}
    ${destCard(c)}
    ${sideCard('info',t('fn_details'),`${kv('location_on',t('fn_place'),esc(t('fn_pt_'+c.pt)+' · '+L(c.place)))}${kv('badge',t('fn_coord'),esc(who(c.coord)))}<div style="margin-top:8px">${sel('fn_rel',t('fn_relLbl'),['released','pending','coroner'].map(r=>[r,t('fn_rel_'+r)]),c.rel)}</div>`)}
@@ -170,6 +171,7 @@ function overview(c){const done=isDone(c),tm=c.team.map(mOf).filter(Boolean);
 
 /* ---------- dialogs ---------- */
 function gate(c,k){const s=c.steps;
+ if(['transport','ghusl','kafan'].includes(k)&&X(c).holdCoroner)return t('fn_err_hold');
  if(['transport','ghusl','kafan'].includes(k)&&c.rel!=='released')return t('fn_err_rel');
  if(k==='ghusl'&&c.team.length<2)return t('fn_err_team');
  if(k==='salah'&&!c.jan)return t('fn_err_jan');
@@ -263,7 +265,7 @@ function newDlg(err={},v={}){v={dod:isoDay(new Date()),pt:'hosp',rel:'pending',.
  ${sel('fn_nRel',t('fn_relLbl'),['pending','released','coroner'].map(x=>[x,t('fn_rel_'+x)]),v.rel)}
  <div class="t-title-s" style="margin-top:4px">${t('fn_nok')}</div>
  ${inp('fn_nNok',t('fn_nokName'),v.nok,err.nok,'autocomplete="off"')}
- <div class="row2">${inp('fn_nNokRel',t('fn_relation'),v.nokRel,'','',t('fn_relHelp'))}${inp('fn_nPhone',t('fn_phone'),v.phone,err.phone,'type="tel" dir="ltr"')}</div></div></div>
+ <div class="row2">${sel('fn_nNokRel',t('fn_relation'),kinOpts(v.nokRel),v.nokRel)}${inp('fn_nPhone',t('fn_phone'),v.phone,err.phone,'type="tel" dir="ltr"')}</div></div></div>
  ${foot(`<button class="btn filled st" data-act="fn_newSave">${t('fn_open')}</button>`)}`)}
 const newVals=()=>({name:val('fn_nName'),age:val('fn_nAge'),dod:val('fn_nDod'),pt:val('fn_nPt'),place:val('fn_nPlace'),rel:val('fn_nRel'),nok:val('fn_nNok'),nokRel:val('fn_nNokRel'),phone:val('fn_nPhone')});
 function giftDlg(err={},v={}){
@@ -404,7 +406,7 @@ const citeLinks=r=>`<span class="fn-cite"><a href="${esc(r.url)}" target="_blank
 const disclaimer=()=>`<div class="fn-warn" role="note">${ms('gavel')}<span>${t('fn_disclaimer')}</span></div>`;
 function datesCard(c){const now=nowD();
  return `<div class="card outlined fn-card"><div class="t-title-s">${t('fn_keyDates')}</div><div class="list">${DUE(c).map(x=>{const late=!x.na&&!x.done&&x.due&&now>x.due;
-  return `<div class="li fn-due"><span class="lead ${x.done?'pri':late?'hi':'lo'}">${ms(x.done?'check':late?'alarm':'schedule')}</span><span class="grow"><div class="t-body-l">${t('fn_due_'+x.k)}</div><div class="t-body-m muted num">${esc(x.done?t('fn_c_doneOn',{d:fDay(x.done)}):x.na?t(x.k==='ret'?'fn_c_retAfter':'fn_c_medCor'):x.due?t(late?'fn_c_overdue':'fn_c_due',{d:fDay(x.due)+(x.k==='med'?' '+fTime(x.due):'')}):t('fn_c_beforeBurial'))}</div></span>${late?`<span class="tag bad">${t('fn_odTag')}</span>`:''}</div>`}).join('')}</div></div>`}
+  return `<div class="li fn-due"><span class="lead ${x.done?'pri':late?'hi':'lo'}">${ms(x.done?'check':late?'alarm':'schedule')}</span><span class="grow"><div class="t-body-l">${t('fn_due_'+x.k)}</div>${tgLine(x.k)}<div class="t-body-m muted num">${esc(x.done?t('fn_c_doneOn',{d:fDay(x.done)}):x.na?t(x.k==='ret'?'fn_c_retAfter':'fn_c_medCor'):x.due?t(late?'fn_c_overdue':'fn_c_due',{d:fDay(x.due)+(x.k==='med'?' '+fTime(x.due):'')}):t('fn_c_beforeBurial'))}</div></span>${late?`<span class="tag bad">${t('fn_odTag')}</span>`:''}</div>`}).join('')}</div></div>`}
 function compTab(c){const A=comp(c),ap=A.filter(x=>!x.na),ok=ap.filter(x=>x.ok).length;
  return `${disclaimer()}${datesCard(c)}<div class="section-h section"><div><div class="t-title-m">${t('fn_compT')}</div><div class="t-body-m muted num">${t('fn_compN',{a:ok,b:ap.length})}</div></div><div class="btn-row"><button class="btn tonal has-icon st" data-act="fn_paperWz">${ms('checklist')}${t('fn_wpBtn')}</button><button class="btn outlined has-icon st" data-act="fn_comp">${ms('edit')}${t('fn_compEdit')}</button></div></div>
  <div class="bar thick" style="margin-bottom:12px"><i style="width:${ap.length?ok/ap.length*100:100}%"></i></div>
@@ -546,7 +548,7 @@ function dirTab(){load('cem');load('zip');const ds=dataState();
  <p class="t-body-s muted">${t('fn_dirScope')}</p>`}
 
 /* ---------- rules page ---------- */
-function rulesTab(){return `${disclaimer()}<div class="section-h"><div class="t-title-m">${t('fn_rulesT')}</div></div><div class="list">${RULES.map(r=>`<div class="li"><span class="lead sq lo">${ms('gavel')}</span><span class="grow"><div class="t-body-l">${esc(L(r.t))}</div><div class="t-body-m">${esc(L(r.m))}</div>${citeLinks(r)}<div class="t-body-s muted"><a href="${esc(r.chk)}" target="_blank" rel="noopener">${t('fn_checkedAt')}</a></div></span></div>`).join('')}</div>
+function rulesTab(){return `${disclaimer()}${targetsCard()}<div class="section-h"><div class="t-title-m">${t('fn_rulesT')}</div></div><div class="list">${RULES.map(r=>`<div class="li"><span class="lead sq lo">${ms('gavel')}</span><span class="grow"><div class="t-body-l">${esc(L(r.t))}</div><div class="t-body-m">${esc(L(r.m))}</div>${citeLinks(r)}<div class="t-body-s muted"><a href="${esc(r.chk)}" target="_blank" rel="noopener">${t('fn_checkedAt')}</a></div></span></div>`).join('')}</div>
  <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_formsT')}</div></div><div class="list">${FORMS.map(f=>`<div class="li"><span class="lead sq ter">${ms('description')}</span><span class="grow"><div class="t-body-l">${esc(L(f.t))}</div><div class="t-body-m muted">${esc([f.no||t('fn_noNumber'),f.rev||t('fn_revUnknown')].join(' · '))}</div><div class="t-body-s"><a href="${esc(f.src)}" target="_blank" rel="noopener">${esc(L(f.srcT))}</a></div></span></div>`).join('')}</div></section>`}
 
 /* ================= wave 2: first call, arrangement, prices and statement, repatriation, deeds, fleet log ================= */
@@ -756,7 +758,7 @@ const A3={
   if(m==='edit')return mut('FnSaveFirstCall',{caseId:cur().id,...fcv},{btn:el,close:'own',success:t('fn_fcSaved')});
   let died=v.tod?new Date(v.dod+'T'+v.tod):v.dod===isoDay(nowD())?nowD():new Date(v.dod+'T12:00');if(died>nowD())died=nowD();
   const rel=v.cor==='yes'&&v.rel==='pending'?'coroner':v.rel;
-  const r=await mut('FnFirstCall',{name:v.name,gender:v.g,age:v.age===''?null:+v.age,diedAt:died.toISOString(),placeType:v.pt,placeName:v.place||null,releaseStatus:rel,coronerStatus:v.cor,...fcv},{btn:el,close:'own',success:t('fn_fcOpened'),icon:'phone_in_talk'});
+  const r=await mut('FnFirstCall',{name:v.name,gender:v.g,age:v.age===''?null:+v.age,birthDate:v.dob||null,diedAt:died.toISOString(),placeType:v.pt,placeName:v.place||null,releaseStatus:rel,coronerStatus:v.cor,...fcv},{btn:el,close:'own',success:t('fn_fcOpened'),icon:'phone_in_talk'});
   if(r&&r.fnCase_insert){st.caseId=r.fnCase_insert.id;st.ctab='over';go('funeral')}},
  fn_arr:()=>arrWizard().open(),
  fn_dest:()=>repWizard().open(),
@@ -799,12 +801,12 @@ const A2={
   if(v.rn&&!v.rc)e.rc=t('fn_err_cat');if(Object.values(e).some(Boolean))return compDlg(e,v);
   const c=cur();await mut('FnSaveCompliance',{caseId:c.id,coronerStatus:v.cor,medicalCertifiedAt:v.med?new Date(v.med).toISOString():null,birthDate:v.dob||null,refrigerated:!!v.refrig,gplGiven:!!v.gpl,containerRule:v.box,
    feName:v.fe||null,feLicense:v.fel||null,feAddress:c.fe.addr||null,fdName:v.fd||null,fdLicense:v.fdl||null,rtcName:v.rn||null,rtcRelation:v.rr||null,rtcCategory:v.rc||0},{btn:el,close:'own',success:t('fn_compSaved')})},
- fn_doc:d=>docDlg(d.id),
+ fn_doc:d=>{const c=cur();if(d.id==='vs11'&&c&&signed(c))return lockedWsDlg();docDlg(d.id)},
  fn_docSave:async(d,el)=>{const c=cur(),id=st.docId,f=FORMS.find(x=>x.id===id);let values=null;
   if(f.kind==='ws'){values={};const list=id==='vs11'?VS11:VS9;for(const [,k] of list){if(NOSTORE.has(k))continue;const i=$('#fn_w_'+k);if(!i)continue;const v=i.value.trim();c.v[k]=v;if(v!==prefill(c,k))values[k]=v}}
   let s_=val('fn_dSt');const list=id==='vs11'?VS11:id==='vs9'?VS9:null;
   if(list&&['cp','fd'].includes(s_)&&missing(c,list)){c.docs[id]='ip';docDlg(id);snack(t('fn_cantComplete'),'error');return}
-  if(list&&s_==='ns')s_='ip';await mut('FnSaveDocument',{caseId:c.id,doc:id,status:s_,values},{btn:el,close:'own',success:t('fn_docSaved')})},
+  if(list&&s_==='ns')s_='ip';await mut(id==='vs11'?'FnSaveCertWorksheet':'FnSaveDocument',id==='vs11'?{caseId:c.id,status:s_,values}:{caseId:c.id,doc:id,status:s_,values},{btn:el,close:'own',success:t('fn_docSaved')})},
  fn_print:()=>{document.body.classList.add('fn-printing');try{window.print()}finally{setTimeout(()=>document.body.classList.remove('fn-printing'),300)}},
  fn_cust:()=>custDlg(),
  fn_custSave:async(d,el)=>{const v={at:val('fn_hAt'),from:val('fn_hFrom'),to:val('fn_hTo'),by:val('fn_hBy'),note:val('fn_hNote')},e={};
@@ -1218,32 +1220,33 @@ const future=v=>v&&new Date(v)>new Date(+nowD()+6e4);
 
 /* --- 1. First call: the on-call script as a guided intake that opens the case --- */
 function fcWizard(){return MH.wizard({id:'funeral.fc',title:t('fn_fcT'),finishLabel:t('fn_fcOpen'),
- initial:{cn:'',cp:'',cr:'',price:false,name:'',g:'m',dod:isoDay(nowD()),tod:'',age:'',pt:'hosp',place:'',pron:'',hospice:false,cor:'unknown',rel:'pending',addr:'',fcon:'',fph:'',ready:'',lbs:'',stairs:false,notes:'',by:st.lastBy||'',at:loc16(nowD())},
+ initial:{cn:'',cp:'',cr:'',price:false,name:'',g:'m',dob:'',fac:'',dod:isoDay(nowD()),tod:'',age:'',pt:'hosp',place:'',pron:'',hospice:false,cor:'unknown',rel:'pending',addr:'',fcon:'',fph:'',ready:'',lbs:'',stairs:false,notes:'',by:st.lastBy||'',at:loc16(nowD())},
  steps:[
- {id:'caller',title:t('fn_wsCaller'),sub:t('fn_fcPriceRule'),
+ {id:'caller',title:t('fn_wsKin'),sub:t('fn_fcPriceRule'),
   render:(v,e)=>say(1,t('fn_fcS1',{org:orgName()}))+F({id:'fn_wCn',label:t('fn_fcCaller'),value:v.cn,err:e.cn,autofocus:true,attrs:'autocomplete="off"'})
-   +`<div class="row2">${F({id:'fn_wCp',label:t('fn_phone'),kind:'tel',value:v.cp,err:e.cp,dir:'ltr',help:t('fn_wPhoneHelp')})}${F({id:'fn_wCr',label:t('fn_relation'),value:v.cr,help:t('fn_relHelp'),optional:true})}</div>`
+   +`<div class="row2">${F({id:'fn_wCp',label:t('fn_phone'),kind:'tel',value:v.cp,err:e.cp,dir:'ltr',help:t('fn_wPhoneHelp')})}${F({id:'fn_wCr',label:t('fn_relation'),kind:'select',options:kinOpts(v.cr),value:v.cr,err:e.cr})}</div>`
    +sw('fn_wPrice',v.price,t('fn_fcPriceQ'),t('fn_fcPriceHelp')),
   read:()=>({cn:V('fn_wCn'),cp:V('fn_wCp'),cr:V('fn_wCr'),price:V('fn_wPrice')}),
-  validate:v=>{const e={};if(!v.cn)e.cn=t('fn_err_name');if(digits(v.cp)<10)e.cp=t('fn_err_phone');return e},
+  validate:v=>{const e={};if(!v.cn)e.cn=t('fn_err_name');if(!v.cr)e.cr=t('fn_e_rel');if(digits(v.cp)<10)e.cp=t('fn_err_phone');return e},
   summary:v=>[[t('fn_fcCaller'),E(v.cn)+(v.cr?' · '+E(v.cr):'')],[t('fn_phone'),`<span dir="ltr">${E(v.cp)}</span>`],[t('fn_fcPriceQ'),yn(v.price)]]},
  {id:'dec',title:t('fn_wsDeceased'),sub:t('fn_wsDeceasedSub'),
   render:(v,e)=>say(2,t('fn_fcS2'))+F({id:'fn_wName',label:t('fn_fullName'),value:v.name,err:e.name,autofocus:true,attrs:'autocomplete="off"'})
    +seg('fn_wG',t('fn_gender'),[['m',t('fn_male')],['f',t('fn_female')]],v.g)
    +`<div class="row2">${F({id:'fn_wDod',label:t('fn_dod'),kind:'date',value:v.dod,err:e.dod,attrs:`max="${isoDay(nowD())}"`})}${F({id:'fn_wTod',label:t('fn_tod'),kind:'time',value:v.tod,help:t('fn_todHelp'),optional:true})}</div>
-   <div class="row2">${F({id:'fn_wAge',label:t('fn_age'),kind:'number',value:v.age,err:e.age,optional:true,attrs:'min="0" max="120" inputmode="numeric"'})}${F({id:'fn_wPt',label:t('fn_placeType'),kind:'select',options:PT(),value:v.pt})}</div>`
-   +F({id:'fn_wPlace',label:t('fn_placeName'),value:v.place,optional:true}),
-  read:()=>({name:V('fn_wName'),g:V('fn_wG')||'m',dod:V('fn_wDod'),tod:V('fn_wTod'),age:V('fn_wAge'),pt:V('fn_wPt'),place:V('fn_wPlace')}),
-  validate:v=>{const e={};if(!v.name)e.name=t('fn_err_name');if(v.age!==''&&(!(+v.age>=0&&+v.age<=120)||!Number.isInteger(+v.age)))e.age=t('fn_err_age');if(!v.dod||v.dod>isoDay(nowD()))e.dod=t('fn_err_dod');return e},
-  summary:v=>[[t('fn_fullName'),E(v.name)],[t('fn_gender'),t(v.g==='f'?'fn_female':'fn_male')+' · '+esc(teamName(v.g))],[t('fn_dod'),E(v.dod)+(v.tod?' '+E(v.tod):'')],[t('fn_age'),E(v.age)],[t('fn_placeType'),optL(PT(),v.pt)+(v.place?' · '+E(v.place):'')]]},
+   <div class="row2">${F({id:'fn_wDob',label:t('fn_dob'),kind:'date',value:v.dob,optional:true,attrs:`max="${isoDay(nowD())}"`})}${F({id:'fn_wAge',label:t('fn_age'),kind:'number',value:v.age,err:e.age,optional:true,help:t('fn_dobAge'),attrs:'min="0" max="120" inputmode="numeric"'})}</div>`
+   +F({id:'fn_wFac',label:t('fn_wFac'),kind:'select',options:[['',t('fn_choose')],...W5.fac.map(f=>[f.id,f.name])],value:v.fac,optional:true,help:t('fn_wFacHelp')})
+   +`<div class="row2">${F({id:'fn_wPt',label:t('fn_placeType'),kind:'select',options:PT(),value:v.pt})}${F({id:'fn_wPlace',label:t('fn_placeName'),value:v.place,optional:true})}</div>`,
+  read:()=>{const r={name:V('fn_wName'),g:V('fn_wG')||'m',dob:V('fn_wDob'),fac:V('fn_wFac'),dod:V('fn_wDod'),tod:V('fn_wTod'),age:V('fn_wAge'),pt:V('fn_wPt'),place:V('fn_wPlace')};const a=ageFrom(r.dob,r.dod);if(a)r.age=a;const f=facOf(r.fac);if(f&&!r.place)r.place=f.name;return r},
+  validate:v=>{const e={};if(!v.name)e.name=t('fn_err_name');if(v.dob&&v.dod&&v.dob>v.dod)e.dob=t('fn_err_date');if(v.age!==''&&(!(+v.age>=0&&+v.age<=120)||!Number.isInteger(+v.age)))e.age=t('fn_err_age');if(!v.dod||v.dod>isoDay(nowD()))e.dod=t('fn_err_dod');return e},
+  summary:v=>[[t('fn_fullName'),E(v.name)],[t('fn_gender'),t(v.g==='f'?'fn_female':'fn_male')+' · '+esc(teamName(v.g))],[t('fn_dod'),E(v.dod)+(v.tod?' '+E(v.tod):'')],[t('fn_dob'),E(v.dob)],[t('fn_age'),E(v.age)],[t('fn_placeType'),optL(PT(),v.pt)+(v.place?' · '+E(v.place):'')]]},
  {id:'rel',title:t('fn_wsRelease'),sub:t('fn_wsReleaseSub'),
   render:v=>say(3,t('fn_fcS3'))+F({id:'fn_wPron',label:t('fn_fcPron'),value:v.pron,help:t('fn_fcPronHelp'),optional:true})+sw('fn_wHospice',v.hospice,t('fn_fcHospiceQ'))
    +F({id:'fn_wCor',label:t('fn_corQ'),kind:'select',options:COR(),value:v.cor,help:ruleHelp('r_cor')})+F({id:'fn_wRel',label:t('fn_relLbl'),kind:'select',options:RELS(),value:v.rel,help:t('fn_wRelHelp')}),
   read:()=>({pron:V('fn_wPron'),hospice:V('fn_wHospice'),cor:V('fn_wCor'),rel:V('fn_wRel')}),
   summary:v=>[[t('fn_fcPron'),E(v.pron)],[t('fn_fcHospiceQ'),yn(v.hospice)],[t('fn_corQ'),optL(COR(),v.cor)],[t('fn_relLbl'),optL(RELS(),v.cor==='yes'&&v.rel==='pending'?'coroner':v.rel)]]},
  {id:'pick',title:t('fn_wsPickup'),sub:t('fn_wsPickupSub'),
-  render:(v,e)=>say(4,t('fn_fcS4'))+F({id:'fn_wAddr',label:t('fn_fcAddr'),value:v.addr,help:t('fn_fcAddrHelp'),optional:true})
-   +`<div class="row2">${F({id:'fn_wFcon',label:t('fn_fcFcon'),value:v.fcon,optional:true})}${F({id:'fn_wFph',label:t('fn_fcFph'),kind:'tel',value:v.fph,dir:'ltr',optional:true})}</div>
+  render:(v,e)=>say(4,t('fn_fcS4'))+F({id:'fn_wAddr',label:t('fn_fcAddr'),value:v.addr||(facOf(v.fac)||{}).address||'',help:t('fn_fcAddrHelp'),optional:true})
+   +`<div class="row2">${F({id:'fn_wFcon',label:t('fn_fcFcon'),value:v.fcon,optional:true})}${F({id:'fn_wFph',label:t('fn_fcFph'),kind:'tel',value:v.fph||(facOf(v.fac)||{}).phone||'',dir:'ltr',optional:true})}</div>
    <div class="row2">${F({id:'fn_wReady',label:t('fn_fcReady'),kind:'datetime-local',value:v.ready,optional:true})}${F({id:'fn_wLbs',label:t('fn_fcLbs'),kind:'number',value:v.lbs,err:e.lbs,help:t('fn_fcLbsHelp'),optional:true,attrs:'min="1" max="1499" inputmode="numeric"'})}</div>`
    +sw('fn_wStairs',v.stairs,t('fn_fcStairsQ')),
   read:()=>({addr:V('fn_wAddr'),fcon:V('fn_wFcon'),fph:V('fn_wFph'),ready:V('fn_wReady'),lbs:V('fn_wLbs'),stairs:V('fn_wStairs')}),
@@ -1398,7 +1401,7 @@ const A4={
   else if(d.v==='plots'){st.tab='plots';go('funeral');if(need())secDlg()}}
 };
 const S4={
-fn_wYes:['Yes','نعم'],fn_wNo:['No','لا'],fn_wPhoneHelp:['So the team can call back','ليتمكّن الفريق من معاودة الاتصال'],
+fn_wYes:['Yes','نعم'],fn_e_rel:['Choose how the caller is related.','اختر صلة قرابة المتصل.'],fn_wNo:['No','لا'],fn_wPhoneHelp:['So the team can call back','ليتمكّن الفريق من معاودة الاتصال'],
 fn_wsCaller:['Caller','المتصل'],fn_wsDeceased:['The deceased','المتوفى'],fn_wsDeceasedSub:['Ask gently. Leave empty what the family does not know yet.','اسأل بلطف، واترك فارغًا ما لا تعرفه العائلة بعد.'],
 fn_wsRelease:['Release','تسليم الجثمان'],fn_wsReleaseSub:['Find out whether the body can be released now, or whether the coroner must be told first.','تحقّق مما إذا كان يمكن تسليم الجثمان الآن، أو يجب إبلاغ الطبيب الشرعي أولًا.'],
 fn_wRelHelp:['If the coroner was told, choose "Held by coroner" until the coroner releases the body.','إن أُبلغ الطبيب الشرعي فاختر «لدى الطبيب الشرعي» حتى يُسلَّم الجثمان.'],
@@ -1437,9 +1440,274 @@ fn_deedFiles:['Deed copies','نسخ السند'],fn_wrN:['{a} of {b} done','أُ
 };
 const EN4={},AR4={};for(const k in S4){EN4[k]=S4[k][0];AR4[k]=S4[k][1]}
 
+/* ================= wave 5: field feedback (EDRS accuracy, exceptions, family form, facilities, targets) ================= */
+const w5Load=()=>MH.loader('funeral.w5',()=>MH.db.q('FnWave5',{}));
+const W5={src:null,x:{},am:{},fac:[],fetal:[],tg:{reg:0,ret:0,med:0},links:{}};
+function hydrate5(){const l=canE()?w5Load():null;const d=l&&l.data;if(!d||W5.src===d)return !!d;W5.src=d;
+ W5.x={};for(const r of d.fnCaseExtras||[])W5.x[r.funeralCase.id]={...r,flags:r.flags&&typeof r.flags==='object'?r.flags:{}};
+ W5.am={};for(const r of d.fnAmendments||[])(W5.am[r.funeralCase.id]=W5.am[r.funeralCase.id]||[]).push(r);
+ W5.fac=d.fnFacilities||[];W5.fetal=d.fnFetals||[];const s=(d.fnSettings||[])[0];W5.tg=s?{reg:s.targetRegDays,ret:s.targetRetDays,med:s.targetMedHours}:{reg:0,ret:0,med:0};
+ W5.links={};for(const r of d.fnFamilyLinks||[])(W5.links[r.funeralCase.id]=W5.links[r.funeralCase.id]||[]).push(r);return true}
+const X=c=>W5.x[c.id]||{ssnStatus:'',flags:{},holdCoroner:false};
+const signed=c=>!!X(c).edrsSignedAt;
+const facOf=id=>W5.fac.find(f=>f.id===id);
+const ageFrom=(dob,dod)=>{if(!dob||!dod)return '';const b=new Date(dob+'T12:00'),d=new Date(dod+'T12:00');if(isNaN(b)||isNaN(d)||b>d)return '';let a=d.getFullYear()-b.getFullYear();if(d.getMonth()<b.getMonth()||(d.getMonth()===b.getMonth()&&d.getDate()<b.getDate()))a--;return String(a)};
+const kinOpts=v=>{const o=['spouse','son','daughter','father','mother','brother','sister','relative','friend','staff'].map(k=>[EN5['fn_kin_'+k],t('fn_kin_'+k)]);if(v&&!o.some(x=>x[0]===v))o.push([v,v]);return [['',t('fn_choose')],...o]};
+const FLAGS=['docWait','rtcDispute','outArea','indigent','noKin'];
+const exTags=c=>{const x=X(c),out=[];if(x.holdCoroner)out.push(`<span class="tag bad">${ms('pan_tool','sm')}${t('fn_holdTag')}</span>`);for(const k of FLAGS)if(x.flags[k]!=null)out.push(`<span class="tag warn">${t('fn_fl_'+k)}</span>`);return out.join('')};
+
+RULES.push(
+ {id:'r_fet1',cite:'Cal. Health & Safety Code §102950',url:LEG(['HSC','102950']),chk:'https://california.public.law/codes/health_and_safety_code_section_102950',
+  t:P('Fetal death registration starts at 20 weeks','تسجيل وفاة الجنين يبدأ من 20 أسبوعًا'),m:P('A fetal death at or beyond the 20th week of gestation must be registered within 8 calendar days and before disposition. Under 20 weeks this registration does not apply.','يجب تسجيل وفاة الجنين عند الأسبوع العشرين من الحمل أو بعده خلال 8 أيام تقويمية وقبل التصرّف فيه. ولا ينطبق هذا التسجيل قبل 20 أسبوعًا.')},
+ {id:'r_fet2',cite:'Cal. Health & Safety Code §7054.3',url:LEG(['HSC','7054.3']),chk:'https://codes.findlaw.com/ca/health-and-safety-code/hsc-sect-7054-3/',verify:true,
+  t:P('Under 20 weeks: burial or incineration','قبل 20 أسبوعًا: الدفن أو الحرق'),m:P('A recognizable fetus under 20 weeks that is not buried must be incinerated. Ask the local registrar and the cemetery what paperwork they need for a burial.','الجنين المميَّز قبل 20 أسبوعًا إن لم يُدفن وجب حرقه. اسأل المسجّل المحلي والمقبرة عن الأوراق المطلوبة للدفن.')});
+/* ---- facilities directory ---- */
+function facTab(){const add=`<button class="btn tonal has-icon st" data-act="fn_facAdd">${ms('add_business')}${t('fn_facAdd')}</button>`;
+ if(!W5.fac.length)return MH.emptyView('local_hospital',t('fn_facEmpty'),t('fn_facEmptySub'),add);
+ return `<div class="section-h"><div class="t-body-m muted">${t('fn_facHelp')}</div>${add}</div><div class="list">${W5.fac.map(f=>`<div class="li"><span class="lead sq lo">${ms(f.kind==='hosp'?'local_hospital':f.kind==='hospice'?'healing':'apartment')}</span><span class="grow"><div class="t-body-l">${esc(f.name)}</div><div class="t-body-m muted">${esc([t('fn_fk_'+f.kind),f.address,f.phone].filter(Boolean).join(' · '))}</div></span>${canM()?`<button class="icon-btn st" data-act="fn_facDel" data-id="${f.id}" aria-label="${esc(t('fn_delete')+': '+f.name)}">${ms('delete')}</button>`:''}</div>`).join('')}</div>`}
+function facDlg(err={},v={kind:'hosp'}){openDlg(head(t('fn_facAdd'))+`<div class="dlg-body"><div class="form">${F({id:'fn_faName',label:t('fn_facName'),value:v.name,err:err.name,autofocus:true})}${F({id:'fn_faKind',label:t('fn_facKind'),kind:'select',options:['hosp','care','hospice','other'].map(k=>[k,t('fn_fk_'+k)]),value:v.kind})}${F({id:'fn_faAddr',label:t('fn_facAddr'),value:v.addr,err:err.addr,help:t('fn_facAddrHelp')})}${F({id:'fn_faPhone',label:t('fn_phone'),kind:'tel',value:v.phone,dir:'ltr',optional:true})}</div></div>${foot(`<button class="btn filled st" data-act="fn_facSave">${t('fn_save')}</button>`)}`)}
+
+/* ---- EDRS: step-by-step worksheet check, name read-back, SSN status, certifier, ready to sign ---- */
+const OPT5=new Set(['f2','f28','f39']);
+const NAMEK=['f1','f2','f3','f26','f28','f31','f35'];
+const MDY=/^(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\/\d{4}$/;
+function wsErr(k,v,all){if(!v)return OPT5.has(k)?'':t('fn_missing');
+ if(['f4','f7','f39'].includes(k)&&!MDY.test(v))return t('fn_e_mdy');
+ if(k==='f8'&&!/^([01]\d|2[0-3])[0-5]\d$/.test(v))return t('fn_e_hour');
+ if(['f1','f2','f3'].includes(k)&&!/^[A-Za-z][A-Za-z' .-]*$/.test(v))return t('fn_e_latin');
+ if(k==='f23'&&!/^\d{5}(-\d{4})?$/.test(v))return t('fn_e_zip');
+ if(k==='f5'){if(!/^\d{1,3}$/.test(v))return t('fn_err_age');const iso=s=>MDY.test(s||'')?s.slice(6)+'-'+s.slice(0,2)+'-'+s.slice(3,5):'';const a=ageFrom(iso(all.f4),iso(all.f7));if(a&&a!==v)return t('fn_e_ageCalc',{a})}
+ return ''}
+const letters=s=>`<span class="fn-spell" dir="ltr">${[...String(s)].map(ch=>ch===' '?'<i class="fn-sp">␣</i>':`<b>${esc(ch)}</b>`).join('')}</span>`;
+function edrsWizard(){const c=cur(),x=X(c);const init={};for(const [,k] of VS11)if(!NOSTORE.has(k))init[k]=String(fval(c,k)||'');
+ const fac=W5.fac.find(f=>c.place&&f.name===c.place.en)||null;
+ Object.assign(init,{ssn:x.ssnStatus||'',cn:x.certName||'',cf:x.certFacility||(fac?fac.name:(c.pt==='hosp'||c.pt==='care'?(c.place.en==='—'?'':c.place.en):'')),ca:x.certAddress||(fac?fac.address:''),cp:x.certPhone||'',bn:x.backupName||'',bp:x.backupPhone||''});
+ const lbl=k=>{const r=VS11.find(y=>y[1]===k);return r?r[0]+' · '+(MH.lang==='ar'?r[3]:r[2]):k};
+ const groupStep=([g,a,b])=>{const keys=VS11.slice(a,b).map(r=>r[1]).filter(k=>!NOSTORE.has(k));
+  return {id:g,title:()=>t(g),sub:t('fn_edrsGroupSub'),
+   render:(v,e)=>keys.map((k,i)=>F({id:'fn_e_'+k,label:lbl(k),value:v[k],err:e[k],optional:OPT5.has(k),dir:'ltr',autofocus:i===0,help:['f4','f7','f39'].includes(k)?'MM/DD/YYYY':''})).join('')+(g==='fn_g_stat'?`<div class="fn-warn" role="note">${ms('badge')}<span>${t('fn_ssnInWs')}</span></div>`:''),
+   read:()=>Object.fromEntries(keys.map(k=>[k,V('fn_e_'+k)])),
+   validate:v=>{const e={};for(const k of keys){const m=wsErr(k,v[k],v);if(m)e[k]=m}return e},
+   summary:v=>keys.filter(k=>v[k]).map(k=>[lbl(k),`<span dir="ltr">${esc(v[k])}</span>`])}};
+ return MH.wizard({id:'funeral.edrs.'+c.id,title:t('fn_edrsT'),finishLabel:t('fn_edrsFinish'),initial:init,steps:[...VS11G.map(groupStep),
+  {id:'names',title:t('fn_namesT'),sub:t('fn_namesSub'),
+   render:(v,e)=>errBox(e._)+NAMEK.filter(k=>v[k]).map(k=>`<div class="fn-namecheck"><div class="t-label-l muted">${esc(lbl(k))}</div>${letters(v[k])}${sw('fn_nk_'+k,!!v['ok_'+k],t('fn_spellOk'))}</div>`).join(''),
+   read:v=>Object.fromEntries(NAMEK.filter(k=>v[k]).map(k=>['ok_'+k,V('fn_nk_'+k)])),
+   validate:v=>NAMEK.some(k=>v[k]&&!v['ok_'+k])?{_:t('fn_e_spell')}:null,
+   summary:v=>NAMEK.filter(k=>v[k]).map(k=>[lbl(k),letters(v[k])])},
+  {id:'ssn',title:t('fn_ssnT'),sub:t('fn_ssnSub'),
+   render:(v,e)=>`<div class="fn-err" role="note">${ms('warning')}<span>${t('fn_ssnWarn')}</span></div>`+F({id:'fn_eSsn',label:t('fn_ssnQ'),kind:'select',options:[['',t('fn_choose')],...['verified','none','unknown'].map(k=>[k,t('fn_ssn_'+k)])],value:v.ssn,err:e.ssn,autofocus:true}),
+   read:()=>({ssn:V('fn_eSsn')}),validate:v=>v.ssn?null:{ssn:t('fn_e_ssn')},
+   summary:v=>[[t('fn_ssnQ'),v.ssn?esc(t('fn_ssn_'+v.ssn)):'']]},
+  {id:'cert',title:t('fn_certT'),sub:t('fn_certSub'),
+   render:(v,e)=>F({id:'fn_eCn',label:t('fn_certName'),value:v.cn,optional:true,autofocus:true})+F({id:'fn_eCf',label:t('fn_certFac'),value:v.cf,optional:true})+F({id:'fn_eCa',label:t('fn_certAddr'),value:v.ca,err:e.ca,help:t('fn_certAddrHelp')})+F({id:'fn_eCp',label:t('fn_phone'),kind:'tel',value:v.cp,dir:'ltr',optional:true})
+    +`<div class="t-title-s">${t('fn_backupT')}</div><div class="row2">${F({id:'fn_eBn',label:t('fn_certName'),value:v.bn,optional:true})}${F({id:'fn_eBp',label:t('fn_phone'),kind:'tel',value:v.bp,dir:'ltr',optional:true})}</div>`,
+   read:()=>({cn:V('fn_eCn'),cf:V('fn_eCf'),ca:V('fn_eCa'),cp:V('fn_eCp'),bn:V('fn_eBn'),bp:V('fn_eBp')}),
+   validate:v=>v.ca?null:{ca:t('fn_e_certAddr')},
+   summary:v=>[[t('fn_certName'),E(v.cn)],[t('fn_certFac'),E(v.cf)],[t('fn_certAddr'),E(v.ca)],[t('fn_backupT'),E([v.bn,v.bp].filter(Boolean).join(' · '))]]}],
+  review:{title:t('fn_readyT'),render:()=>`<div class="fn-warn" role="note">${ms('gavel')}<span>${t('fn_readyNote')}</span></div>`},
+  onFinish:async(v,btn)=>{const values={};for(const [,k] of VS11){if(NOSTORE.has(k))continue;const nv=v[k]||'';if(nv!==String(prefill(c,k)||''))values[k]=nv}
+   if(!v.ws){if(!await MH.mutate('FnSaveCertWorksheet',{caseId:c.id,status:'cp',values},{btn}))return null;v.ws=true}
+   if(!v.ci){if(!await MH.mutate('FnSaveCertInfo',{caseId:c.id,ssnStatus:v.ssn,certName:v.cn,certFacility:v.cf,certAddress:v.ca,certPhone:v.cp,backupName:v.bn,backupPhone:v.bp},{btn}))return null;v.ci=true}
+   return mut('FnEdrsReady',{caseId:c.id},{btn,success:t('fn_readySaved'),icon:'task_alt'})}})}
+function edrsCard(c){const x=X(c),am=W5.am[c.id]||[];
+ const state=x.edrsSignedAt?`<span class="tag ok">${ms('lock','sm')}${t('fn_edrsSigned')}</span>`:x.edrsReadyAt?`<span class="tag info">${t('fn_edrsReady')}</span>`:`<span class="tag warn">${t('fn_edrsNot')}</span>`;
+ const sub=x.edrsSignedAt?t('fn_edrsSignedSub',{d:dt(new Date(x.edrsSignedAt)),n:x.edrsSignedBy||''}):x.edrsReadyAt?t('fn_edrsReadySub',{d:dt(new Date(x.edrsReadyAt)),n:x.namesOkBy||''}):t('fn_edrsNotSub');
+ const btns=x.edrsSignedAt?`<button class="btn tonal has-icon st" data-act="fn_amend">${ms('edit_note')}${t('fn_amendAdd')}</button>`:`<button class="btn tonal has-icon st" data-act="fn_edrs">${ms('spellcheck')}${t('fn_edrsCheck')}</button>${x.edrsReadyAt?`<button class="btn filled has-icon st" data-act="fn_edrsSign">${ms('lock')}${t('fn_edrsSignBtn')}</button>`:''}`;
+ return `<div class="card outlined fn-card"><div class="section-h" style="margin:0"><div class="t-title-m">${t('fn_edrsCardT')}</div>${state}</div><div class="t-body-m muted">${esc(sub)}</div>
+  ${x.ssnStatus?kv('badge',t('fn_ssnQ'),esc(t('fn_ssn_'+x.ssnStatus))):''}${x.certAddress?kv('stethoscope',t('fn_certT'),esc([x.certName,x.certFacility,x.certAddress].filter(Boolean).join(' · '))):''}
+  ${am.length?`<div class="t-title-s">${t('fn_amendT')}</div><div class="list">${am.map(a=>`<div class="li"><span class="lead sq lo">${ms('edit_note')}</span><span class="grow"><div class="t-body-l">${esc(a.item)}: <s>${esc(a.oldValue)}</s> → ${esc(a.newValue)}</div><div class="t-body-s muted">${esc(a.reason+' · '+dt(new Date(a.createdAt))+' · '+(a.byEmail||''))}</div></span></div>`).join('')}</div>`:''}
+  <div class="btn-row">${btns}</div></div>`}
+function lockedWsDlg(){const c=cur(),am=W5.am[c.id]||[];const amended={};for(const a of am)amended[a.item]=a.newValue;
+ openDlg(head(L(FORMS[0].t))+`<div class="dlg-body"><div class="fn-warn" role="note">${ms('lock')}<span>${t('fn_wsLocked')}</span></div><div class="list">${VS11.filter(([,k])=>!NOSTORE.has(k)).map(([no,k,en,ar])=>{const itm=VS11.find(r=>r[1]===k)[0];const v=fval(c,k),a=amended[itm];return `<div class="li"><span class="fn-no num">${esc(no)}</span><span class="grow"><div class="t-body-s muted">${esc(MH.lang==='ar'?ar:en)}</div><div class="t-body-l" dir="ltr">${a!=null?`<s>${esc(v)}</s> ${esc(a)} <span class="tag info">${t('fn_amended')}</span>`:esc(v||'—')}</div></span></div>`}).join('')}</div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('fn_close')}</button><button class="btn tonal st" data-act="fn_amend">${t('fn_amendAdd')}</button></div>`)}
+function amendDlg(err={},v={}){const c=cur();const opts=[['',t('fn_choose')],...VS11.filter(([,k])=>!NOSTORE.has(k)).map(([no,k,en,ar])=>[no,no+' · '+(MH.lang==='ar'?ar:en)])];
+ openDlg(head(t('fn_amendAdd'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_amendHelp')}</p><div class="form">${F({id:'fn_amItem',label:t('fn_amItem'),kind:'select',options:opts,value:v.item,err:err.item})}${F({id:'fn_amNew',label:t('fn_amNew'),value:v.nv,err:err.nv,dir:'ltr'})}${F({id:'fn_amWhy',label:t('fn_amWhy'),kind:'textarea',value:v.why,err:err.why,help:t('fn_amWhyHelp')})}</div></div>${foot(`<button class="btn filled st" data-act="fn_amendSave">${t('fn_save')}</button>`)}`)}
+
+/* ---- exceptions ---- */
+function excDlg(){const c=cur(),x=X(c);st.exc={hold:!!x.holdCoroner,wait:x.holdWaitFor||'',flags:{...x.flags}};
+ openDlg(head(t('fn_excT'))+`<div class="dlg-body"><div class="form">${sw('fn_xHold',st.exc.hold,t('fn_holdQ'),t('fn_holdHelp'))}${F({id:'fn_xWait',label:t('fn_holdWait'),value:st.exc.wait,optional:true,help:t('fn_holdWaitHelp')})}
+  <div class="t-title-s">${t('fn_flagsT')}</div>${FLAGS.map(k=>sw('fn_xf_'+k,st.exc.flags[k]!=null,t('fn_fl_'+k))+F({id:'fn_xn_'+k,label:t('fn_flagNote'),value:st.exc.flags[k]||'',optional:true})).join('')}</div></div>${foot(`<button class="btn filled st" data-act="fn_excSave">${t('fn_save')}</button>`)}`)}
+const holdBanner=c=>{const x=X(c);return x.holdCoroner?`<div class="fn-err" role="status">${ms('pan_tool')}<span><b>${t('fn_holdTag')}</b>${x.holdWaitFor?' · '+esc(t('fn_holdFor',{w:x.holdWaitFor})):''}</span></div>`:''};
+
+/* ---- fetal death under 20 weeks: a light record ---- */
+function fetalSection(){const open=W5.fetal.filter(f=>f.status==='open');if(!W5.fetal.length)return '';
+ return `<section class="section"><div class="section-h"><div class="t-title-m">${t('fn_fetalT')}</div></div><div class="list">${W5.fetal.map(f=>`<div class="li"><span class="lead sq ${f.status==='open'?'md':'lo'}">${ms('child_care')}</span><span class="grow"><div class="t-body-l">${esc(f.parentName)}</div><div class="t-body-m muted">${esc([t('fn_weeksN',{n:f.weeks}),fDay(new Date(f.deliveredOn+'T12:00')),t('fn_disp_'+f.disposition),f.facility].filter(Boolean).join(' · '))}</div></span>${f.status==='open'?`<button class="btn text st" data-act="fn_fetalClose" data-id="${f.id}">${t('fn_fetalClose')}</button>`:`<span class="tag neutral">${t('fn_fDone')}</span>`}</div>`).join('')}</div>${open.length?'':''}</section>`}
+function fetalDlg(err={},v={disp:'undecided',on:isoDay(nowD())}){const r1=RULE('r_fet1'),r2=RULE('r_fet2');
+ openDlg(head(t('fn_fetalNew'))+`<div class="dlg-body"><div class="phone-note">${ms('info')}<div class="t-body-m">${esc(L(r1.m))} ${esc(L(r2.m))}</div></div>${citeLinks(r1)}${citeLinks(r2)}<div class="form" style="margin-top:12px">
+  ${F({id:'fn_ftName',label:t('fn_fetalParent'),value:v.name,err:err.name,autofocus:true})}${F({id:'fn_ftPhone',label:t('fn_phone'),kind:'tel',value:v.phone,err:err.phone,dir:'ltr'})}
+  <div class="row2">${F({id:'fn_ftWeeks',label:t('fn_fetalWeeks'),kind:'number',value:v.weeks,err:err.weeks,attrs:'min="1" max="19" inputmode="numeric"'})}${F({id:'fn_ftOn',label:t('fn_fetalOn'),kind:'date',value:v.on,err:err.on,attrs:`max="${isoDay(nowD())}"`})}</div>
+  ${F({id:'fn_ftFac',label:t('fn_facName'),kind:'select',options:[['',t('fn_choose')],...W5.fac.map(f=>[f.name,f.name])],value:v.fac,optional:true})}
+  ${F({id:'fn_ftDisp',label:t('fn_fetalDisp'),kind:'select',options:['burial','hospital','undecided'].map(k=>[k,t('fn_disp_'+k)]),value:v.disp})}
+  ${F({id:'fn_ftNotes',label:t('fn_noteOpt'),kind:'textarea',value:v.notes,optional:true})}</div></div>${foot(`<button class="btn filled st" data-act="fn_fetalSave">${t('fn_save')}</button>`)}`)}
+
+/* ---- targets next to legal deadlines ---- */
+const tgLine=k=>{const n=k==='reg'?W5.tg.reg:k==='ret'?W5.tg.ret:k==='med'?W5.tg.med:0;return n?`<div class="t-body-s fn-target">${ms('flag','sm')}${esc(t(k==='med'?'fn_tgHours':'fn_tgDays',{n}))}</div>`:''};
+function targetsCard(){const g=W5.tg;return `<div class="card outlined fn-card"><div class="section-h" style="margin:0"><div class="t-title-m">${t('fn_tgT')}</div>${canM()?tbtn('fn_targets',t('fn_edit')):''}</div><div class="t-body-m muted">${t('fn_tgHelp')}</div>
+ ${kv('description',t('fn_due_reg'),esc(g.reg?t('fn_tgDays',{n:g.reg}):t('fn_tgNone')))}${kv('stethoscope',t('fn_due_med'),esc(g.med?t('fn_tgHours',{n:g.med}):t('fn_tgNone')))}${kv('assignment_return',t('fn_due_ret'),esc(g.ret?t('fn_tgDays',{n:g.ret}):t('fn_tgNone')))}</div>`}
+function targetsDlg(err={}){const g=W5.tg;openDlg(head(t('fn_tgT'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_tgHelp')}</p><div class="form">
+ ${F({id:'fn_tgReg',label:t('fn_tgRegL'),kind:'number',value:g.reg||'',err:err.reg,help:t('fn_tgRegH'),optional:true,attrs:'min="0" max="8"'})}${F({id:'fn_tgMed',label:t('fn_tgMedL'),kind:'number',value:g.med||'',err:err.med,help:t('fn_tgMedH'),optional:true,attrs:'min="0" max="15"'})}${F({id:'fn_tgRet',label:t('fn_tgRetL'),kind:'number',value:g.ret||'',err:err.ret,help:t('fn_tgRetH'),optional:true,attrs:'min="0" max="10"'})}</div></div>${foot(`<button class="btn filled st" data-act="fn_tgSave">${t('fn_save')}</button>`)}`)}
+
+/* ---- deliveries and audit-ready forms ---- */
+function deliveryCard(c){const x=X(c),guide=x.guideAt||(c.arr&&c.arr.guideAt);
+ const row=(k,at)=>`<div class="switch-row"><div><div class="t-body-l">${t('fn_dl_'+k)}</div><div class="t-body-s muted">${at?esc(t('fn_c_givenAt',{d:dt(new Date(at))})):t('fn_dlNot')}</div></div><button type="button" class="switch ${at?'on':''}" role="switch" aria-checked="${!!at}" aria-label="${esc(t('fn_dl_'+k))}" data-act="fn_deliver" data-k="${k}"></button></div>`;
+ return `<div class="card outlined fn-card"><div class="t-title-m">${t('fn_dlT')}</div>${row('guide',guide)}${row('decl',x.declAt)}<div class="t-body-s muted">${t('fn_formsList')}</div></div>`}
+
+/* ---- secure family link (staff) ---- */
+const linkState=l=>l.revoked?['neutral','fn_ls_revoked']:new Date(l.expiresAt)<nowD()?['neutral','fn_ls_expired']:l.locked?['info','fn_ls_locked']:l.confirmedAt?(l.appliedAt?['ok','fn_ls_applied']:['ok','fn_ls_confirmed']):l.lastOpenedAt?['warn','fn_ls_opened']:['warn','fn_ls_sent'];
+function famCard(c){const ls=W5.links[c.id]||[];const l=ls[0];
+ const body=l?`<div class="fn-tags"><span class="tag ${linkState(l)[0]}">${t(linkState(l)[1])}</span></div><div class="t-body-m muted">${esc(t('fn_linkExp',{d:dt(new Date(l.expiresAt))}))}</div>${l.confirmedAt?`<div class="t-body-m">${esc(t('fn_linkConf',{n:l.signName||'',d:dt(new Date(l.confirmedAt))}))}</div>`:''}
+  <div class="btn-row">${l.answers?tbtn('fn_famReview',t('fn_famReview'),'rate_review'):''}${!l.revoked?tbtn('fn_famLock',t(l.locked?'fn_famUnlock':'fn_famLockB'),l.locked?'lock_open':'lock'):''}${!l.revoked?`<button class="btn text has-icon st" data-act="fn_famRevoke" data-id="${l.id}">${ms('link_off')}${t('fn_famRevoke')}</button>`:''}</div>`:`<div class="t-body-m muted">${t('fn_famNone')}</div>`;
+ return sideCard('family_restroom',t('fn_famT'),body,tbtn('fn_famNew',t('fn_famNew'),'add_link'))}
+function famNewDlg(){openDlg(head(t('fn_famNew'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_famNewHelp')}</p><div class="form">${F({id:'fn_flDays',label:t('fn_famDays'),kind:'select',options:[[1,t('fn_daysN',{n:1})],[3,t('fn_daysN',{n:3})],[7,t('fn_daysN',{n:7})],[14,t('fn_daysN',{n:14})]],value:3})}</div></div>${foot(`<button class="btn filled st" data-act="fn_famCreate">${t('fn_famCreate')}</button>`)}`)}
+function famLinkShown(url){openDlg(head(t('fn_famReadyT'))+`<div class="dlg-body"><div class="form">${F({id:'fn_flUrl',label:t('fn_famUrl'),value:url,dir:'ltr',attrs:'readonly'})}</div><div class="fn-warn" role="note">${ms('info')}<span>${t('fn_famSendNote')}</span></div><div class="t-body-s muted">${t('fn_famOnce')}</div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('fn_close')}</button><button class="btn filled has-icon st" data-act="fn_famCopy">${ms('content_copy')}${t('fn_famCopy')}</button></div>`)}
+const FAMK=['f1','f2','f3','f4','f9','f11','f12','f13','f14','f16','f17','f18','f19','f20','f21','f22','f23','f24','f25','f26','f27','f28','f31','f34','f35','f38'];
+function famAnswers(l){try{const a=JSON.parse(l.answers||'{}');return a&&typeof a==='object'?a:{}}catch(e){return {}}}
+function famReviewDlg(){const c=cur(),l=(W5.links[c.id]||[])[0];if(!l)return;const a=famAnswers(l);const lk=signed(c);
+ const rows=FAMK.filter(k=>a[k]).map(k=>{const r=VS11.find(y=>y[1]===k),old=String(fval(c,k)||'');return `<div class="li"><span class="fn-no num">${esc(r[0])}</span><span class="grow"><div class="t-body-s muted">${esc(MH.lang==='ar'?r[3]:r[2])}</div><div class="t-body-l" dir="ltr">${esc(a[k])}${old&&old!==a[k]?` <span class="t-body-s muted">(${esc(t('fn_famWas',{v:old}))})</span>`:''}</div></span></div>`}).join('');
+ const rtc=a.rn?kv('gavel',t('fn_g_rtc'),esc([a.rn,a.rr,a.rc?a.rc+'. '+t('fn_rtc'+a.rc):''].filter(Boolean).join(' · '))):'';
+ openDlg(head(t('fn_famReview'))+`<div class="dlg-body">${l.confirmedAt?`<div class="phone-note">${ms('verified')}<div class="t-body-m">${esc(t('fn_linkConf',{n:l.signName||'',d:dt(new Date(l.confirmedAt))}))}</div></div>`:`<div class="fn-warn">${ms('pending')}<span>${t('fn_famNotConf')}</span></div>`}${lk?`<div class="fn-warn">${ms('lock')}<span>${t('fn_famWsLocked')}</span></div>`:''}${rtc}<div class="list">${rows||`<div class="empty">${t('fn_famNoAns')}</div>`}</div></div>
+ <div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('fn_close')}</button>${l.confirmedAt&&!lk?`<button class="btn filled has-icon st" data-act="fn_famApply">${ms('input')}${t('fn_famApply')}</button>`:''}</div>`)}
+
+/* ---- secure family link (public page at #f/fn.<token>) ---- */
+const PS={token:null,h:'',status:'idle',d:null,ans:{},mode:'form',attest:false,sign:'',err:'',busy:false};
+async function psLoad(token){Object.assign(PS,{token,status:'loading',d:null,ans:{},mode:'form',attest:false,sign:'',err:''});
+ try{PS.h=await MH.pub.hash(token);const r=await MH.db.q('FnFamilyGet',{h:PS.h},{org:false});const l=r.fnFamilyLinks[0];
+  if(!l){PS.status='gone'}else{PS.d=l;PS.ans=famAnswers(l);PS.sign=l.signName||'';PS.status='ok';MH.db.m('FnFamilyOpened',{orgId:l.org.id,h:PS.h},{org:false}).catch(()=>{})}}
+ catch(e){PS.status='err';PS.err=e.message||''}render()}
+const PF=[['about',['f1','f2','f3','f4','f9','f11','f12','f13','f14','f16','f17','f18','f19']],['home',['f20','f21','f22','f23','f24','f25']],['family',['f28','f31','f34','f35','f38']],['you',['f26','f27']]];
+const pLbl=k=>{const r=VS11.find(y=>y[1]===k);return MH.lang==='ar'?r[3]:r[2]};
+function pField(k){const v=PS.ans[k]||'',ro=PS.d&&PS.d.locked;const id='fnp_'+k;
+ if(k==='f12')return F({id,label:pLbl(k),kind:'select',options:[['',t('fn_choose')],...['Never married','Married','Divorced','Widowed','Unknown'].map(x=>[x,x])],value:v,attrs:ro?'disabled':''});
+ if(k==='f11'||k==='f14')return F({id,label:pLbl(k),kind:'select',options:[['',t('fn_choose')],['Yes','Yes'],['No','No'],['Unknown','Unknown']],value:v,attrs:ro?'disabled':''});
+ if(k==='f4')return F({id,label:pLbl(k),value:v,help:'MM/DD/YYYY',dir:'ltr',attrs:'inputmode="numeric"'+(ro?' disabled':'')});
+ return F({id,label:pLbl(k),value:v,dir:'auto',help:['f1','f2','f3','f28','f31','f35'].includes(k)?t('fn_pLatin'):k==='f26'?t('fn_pInfHelp'):'',attrs:ro?'disabled':''})}
+function psView(token){if(PS.token!==token){psLoad(token);return MH.loadingView()}
+ if(PS.status==='loading')return MH.loadingView();
+ if(PS.status==='gone')return MH.emptyView('link_off',t('fn_pGone'),t('fn_pGoneSub'));
+ if(PS.status==='err')return MH.errorView({message:PS.err||t('fn_pErr')});
+ const d=PS.d,nm=d.funeralCase.name,ro=d.locked;
+ const head_=`<div class="card outlined fn-card"><div class="t-body-m muted">${esc(d.org.name)}</div><div class="t-headline">${esc(t('fn_pTitle',{n:nm}))}</div><div class="t-body-m">${t('fn_pIntro')}</div>${d.confirmedAt?`<div class="phone-note">${ms('verified')}<div class="t-body-m">${esc(t('fn_pConfirmed',{d:dt(new Date(d.confirmedAt))}))}</div></div>`:''}${ro?`<div class="fn-warn">${ms('lock')}<span>${t('fn_pLocked')}</span></div>`:''}${PS.err?errBox(PS.err):''}</div>`;
+ if(PS.mode==='review'){const names=['f1','f2','f3','f28','f31','f35'].filter(k=>PS.ans[k]);
+  return head_+`<div class="card outlined fn-card"><div class="t-title-m">${t('fn_pReviewT')}</div><div class="t-body-m muted">${t('fn_pReviewSub')}</div>${names.map(k=>`<div class="fn-namecheck"><div class="t-label-l muted">${esc(pLbl(k))}</div>${letters(PS.ans[k])}</div>`).join('')}
+   <div class="list">${PF.flatMap(([,ks])=>ks).filter(k=>PS.ans[k]&&!names.includes(k)).map(k=>`<div class="li"><span class="grow"><div class="t-body-s muted">${esc(pLbl(k))}</div><div class="t-body-l">${esc(PS.ans[k])}</div></span></div>`).join('')}</div>
+   ${PS.ans.rn?kv('gavel',t('fn_g_rtc'),esc([PS.ans.rn,PS.ans.rr].filter(Boolean).join(' · '))):''}
+   ${F({id:'fnp_sign',label:t('fn_pSignName'),value:PS.sign,autofocus:true,help:t('fn_pSignHelp')})}
+   <button type="button" class="check-row st" role="checkbox" aria-checked="${PS.attest}" data-act="fn_pAttest"><span class="cb ${PS.attest?'on':''}">${PS.attest?ms('check'):''}</span><span class="t-body-m" style="flex:1">${t('fn_pAttest')}</span></button>
+   <div class="btn-row"><button class="btn text st" data-act="fn_pBack">${t('fn_pBack')}</button><button class="btn filled has-icon st" data-act="fn_pConfirm">${ms('verified')}${t('fn_pConfirm')}</button></div></div>`}
+ return head_+PF.map(([g,ks])=>`<div class="card outlined fn-card"><div class="t-title-m">${t('fn_pg_'+g)}</div><div class="form">${ks.map(pField).join('')}</div></div>`).join('')
+  +`<div class="card outlined fn-card"><div class="t-title-m">${t('fn_g_rtc')}</div><div class="t-body-m">${t('fn_pRtcHelp')}</div><ol class="t-body-m fn-ul">${[1,2,3,4,5,6,7,8,9].map(i=>`<li>${t('fn_rtc'+i)}</li>`).join('')}</ol>
+   <div class="form">${F({id:'fnp_rn',label:t('fn_rtcName'),value:PS.ans.rn||'',attrs:ro?'disabled':''})}${F({id:'fnp_rr',label:t('fn_relation'),value:PS.ans.rr||'',attrs:ro?'disabled':''})}${F({id:'fnp_rc',label:t('fn_rtcCat'),kind:'select',options:RTC(),value:PS.ans.rc||0,attrs:ro?'disabled':''})}</div></div>`
+  +(ro?'':`<div class="btn-row"><button class="btn tonal st" data-act="fn_pSave">${t('fn_pSave')}</button><button class="btn filled st" data-act="fn_pReview">${t('fn_pReviewBtn')}</button></div>`)}
+document.addEventListener('input',e=>{const id=e.target&&e.target.id||'';if(id.startsWith('fnp_')&&PS.d){if(id==='fnp_sign')PS.sign=e.target.value;else PS.ans[id.slice(4)]=e.target.value}});
+document.addEventListener('change',e=>{const id=e.target&&e.target.id||'';if(id.startsWith('fnp_')&&PS.d&&id!=='fnp_sign')PS.ans[id.slice(4)]=e.target.value});
+const psAnswers=()=>{const a={};for(const [k,v] of Object.entries(PS.ans))if(v!==''&&v!=null&&v!=='0')a[k]=String(v).trim().slice(0,300);return JSON.stringify(a)};
+async function psCall(op,vars,el,ok){if(PS.busy)return;PS.busy=true;if(el)el.disabled=true;PS.err='';
+ try{await MH.db.m(op,{orgId:PS.d.org.id,h:PS.h,...vars},{org:false});ok&&ok()}catch(e){PS.err=e.message||t('fn_pErr')}finally{PS.busy=false;render()}}
+MH.pub.route('fn',{view:psView});
+
+const A5={
+ fn_facAdd:()=>facDlg(),
+ fn_facSave:async(d,el)=>{const v={name:V('fn_faName'),kind:V('fn_faKind'),addr:V('fn_faAddr'),phone:V('fn_faPhone')},e={};if(v.name.length<2)e.name=t('fn_err_name');if(v.addr.length<5)e.addr=t('fn_err_addr');if(e.name||e.addr)return facDlg(e,v);
+  await mut('FnAddFacility',{name:v.name,kind:v.kind,address:v.addr,phone:v.phone},{btn:el,close:'own',success:t('fn_facSaved'),icon:'local_hospital'})},
+ fn_facDel:async(d,el)=>{const f=facOf(d.id);if(f)await mut('FnDeleteFacility',{id:f.id},{btn:el,success:t('fn_facDeleted')})},
+ fn_edrs:()=>{const c=cur();if(!c)return;if(signed(c))return snack(t('fn_wsLocked'),'lock');edrsWizard().open()},
+ fn_edrsSign:()=>{openDlg(head(t('fn_edrsSignBtn'))+`<div class="dlg-body"><p class="t-body-m" style="margin:0">${t('fn_edrsSignQ')}</p></div>${foot(`<button class="btn filled has-icon st" data-act="fn_edrsSignGo">${ms('lock')}${t('fn_edrsSignBtn')}</button>`)}`)},
+ fn_edrsSignGo:async(d,el)=>{await mut('FnEdrsSigned',{caseId:cur().id},{btn:el,close:'own',success:t('fn_edrsSignedSnack'),icon:'lock'})},
+ fn_amend:()=>amendDlg(),
+ fn_amendSave:async(d,el)=>{const c=cur(),v={item:V('fn_amItem'),nv:V('fn_amNew'),why:V('fn_amWhy')},e={};if(!v.item)e.item=t('fn_err_pick');if(!v.nv)e.nv=t('fn_e_amNew');if(v.why.length<3)e.why=t('fn_e_amWhy');if(Object.keys(e).length)return amendDlg(e,v);
+  const k=VS11.find(r=>r[0]===v.item)[1];const prev=(W5.am[c.id]||[]).filter(a=>a.item===v.item).pop();
+  await mut('FnAddAmendment',{caseId:c.id,item:v.item,oldValue:String(prev?prev.newValue:(fval(c,k)||'')).slice(0,300),newValue:v.nv,reason:v.why},{btn:el,close:'own',success:t('fn_amendSaved'),icon:'edit_note'})},
+ fn_exc:()=>excDlg(),
+ fn_excSave:async(d,el)=>{const flags={};for(const k of FLAGS)if(V('fn_xf_'+k))flags[k]=V('fn_xn_'+k)||'';
+  await mut('FnSetHold',{caseId:cur().id,holdCoroner:!!V('fn_xHold'),holdWaitFor:V('fn_xWait')||'',flags},{btn:el,close:'own',success:t('fn_excSaved')})},
+ fn_fetalNew:()=>fetalDlg(),
+ fn_fetalSave:async(d,el)=>{const v={name:V('fn_ftName'),phone:V('fn_ftPhone'),weeks:V('fn_ftWeeks'),on:V('fn_ftOn'),fac:V('fn_ftFac'),disp:V('fn_ftDisp'),notes:V('fn_ftNotes')},e={};
+  if(v.name.length<2)e.name=t('fn_err_name');if(digits(v.phone)<10)e.phone=t('fn_err_phone');if(!(Number.isInteger(+v.weeks)&&+v.weeks>=1&&+v.weeks<20))e.weeks=t('fn_e_weeks');if(!v.on||v.on>isoDay(nowD()))e.on=t('fn_err_date');
+  if(Object.keys(e).length)return fetalDlg(e,v);
+  await mut('FnAddFetal',{parentName:v.name,phone:v.phone,weeks:+v.weeks,deliveredOn:v.on,facility:v.fac||'',disposition:v.disp,notes:v.notes||''},{btn:el,close:'own',success:t('fn_fetalSaved'),icon:'child_care'})},
+ fn_fetalClose:async(d,el)=>{const f=W5.fetal.find(x=>x.id===d.id);if(f)await mut('FnCloseFetal',{id:f.id,disposition:f.disposition},{btn:el,success:t('fn_fetalClosed')})},
+ fn_targets:()=>{if(!canM())return snack(t('fn_needManage'),'lock');targetsDlg()},
+ fn_tgSave:async(d,el)=>{const n=(id,max)=>{const v=V(id);return v===''?0:+v},v={reg:n('fn_tgReg'),med:n('fn_tgMed'),ret:n('fn_tgRet')},e={};
+  if(!(Number.isInteger(v.reg)&&v.reg>=0&&v.reg<=8))e.reg=t('fn_e_tgReg');if(!(Number.isInteger(v.med)&&v.med>=0&&v.med<=15))e.med=t('fn_e_tgMed');if(!(Number.isInteger(v.ret)&&v.ret>=0&&v.ret<=10))e.ret=t('fn_e_tgRet');if(Object.keys(e).length)return targetsDlg(e);
+  await mut('FnSaveTargets',{targetRegDays:v.reg,targetRetDays:v.ret,targetMedHours:v.med},{btn:el,close:'own',success:t('fn_tgSaved')})},
+ fn_deliver:async(d,el)=>{const c=cur(),x=X(c),guide=x.guideAt||(c.arr&&c.arr.guideAt)||null;const now=nowD().toISOString();
+  const g=d.k==='guide'?(guide?null:now):(guide?new Date(guide).toISOString():null),dc=d.k==='decl'?(x.declAt?null:now):(x.declAt||null);
+  await mut('FnSetDeliveries',{caseId:c.id,guideAt:g,declAt:dc},{btn:el,success:t('fn_dlSaved')})},
+ fn_famNew:()=>famNewDlg(),
+ fn_famCreate:async(d,el)=>{const c=cur(),days=+V('fn_flDays')||3,token=MH.pub.newToken('fn'),h=await MH.pub.hash(token);
+  const r=await mut('FnCreateFamilyLink',{caseId:c.id,h,days},{btn:el,success:t('fn_famCreated'),icon:'add_link'});if(r){st.famUrl=MH.pub.url(token);famLinkShown(st.famUrl)}},
+ fn_famCopy:async()=>{try{await navigator.clipboard.writeText(st.famUrl||V('fn_flUrl'));snack(t('fn_famCopied'),'content_copy')}catch(e){const i=document.getElementById('fn_flUrl');if(i){i.select();snack(t('fn_famCopyManual'),'content_copy')}}},
+ fn_famLock:async(d,el)=>{const c=cur(),l=(W5.links[c.id]||[])[0];if(l)await mut('FnLockFamilyLink',{caseId:c.id,id:l.id,locked:!l.locked},{btn:el,success:t(l.locked?'fn_famUnlocked':'fn_famLocked')})},
+ fn_famRevoke:async(d,el)=>{const c=cur();await mut('FnRevokeFamilyLink',{caseId:c.id,id:d.id},{btn:el,success:t('fn_famRevoked'),icon:'link_off'})},
+ fn_famReview:()=>famReviewDlg(),
+ fn_famApply:async(d,el)=>{const c=cur(),l=(W5.links[c.id]||[])[0];if(!l)return;const a=famAnswers(l);
+  const values={...c.v};for(const k of FAMK)if(a[k])values[k]=a[k];for(const k in values){if(NOSTORE.has(k)||values[k]===String(prefill(c,k)||''))delete values[k]}
+  if(!await MH.mutate('FnSaveCertWorksheet',{caseId:c.id,status:['cp','fd'].includes(c.docs.vs11)?c.docs.vs11:'ip',values},{btn:el}))return;
+  if(a.rn&&+a.rc){if(!await MH.mutate('FnSaveCompliance',{caseId:c.id,coronerStatus:c.cor||'unknown',medicalCertifiedAt:c.medAt?c.medAt.toISOString():null,birthDate:c.dob?isoDay(c.dob):null,refrigerated:!!c.refrig,gplGiven:!!c.gpl,containerRule:c.box,
+   feName:c.fe.name||null,feLicense:c.fe.lic||null,feAddress:c.fe.addr||null,fdName:c.fd.name||null,fdLicense:c.fd.lic||null,rtcName:a.rn,rtcRelation:a.rr||null,rtcCategory:+a.rc},{btn:el}))return}
+  await mut('FnFamilyApplied',{caseId:c.id,id:l.id},{btn:el,close:'own',success:t('fn_famApplied'),icon:'input'})},
+ fn_pAttest:(d,el)=>{PS.attest=!PS.attest;el.setAttribute('aria-checked',PS.attest);const b=el.querySelector('.cb');b.classList.toggle('on',PS.attest);b.innerHTML=PS.attest?ms('check'):''},
+ fn_pSave:(d,el)=>psCall('FnFamilySave',{answers:psAnswers()},el,()=>{snack(t('fn_pSaved'),'save')}),
+ fn_pReview:()=>{PS.mode='review';PS.err='';render();window.scrollTo(0,0)},
+ fn_pBack:()=>{PS.mode='form';render()},
+ fn_pConfirm:(d,el)=>{PS.sign=V('fnp_sign')||PS.sign;if(PS.sign.trim().length<2){PS.err=t('fn_pSignErr');return render()}if(!PS.attest){PS.err=t('fn_pAttestErr');return render()}
+  psCall('FnFamilyConfirm',{answers:psAnswers(),signName:PS.sign.trim(),attest:true},el,()=>{PS.d={...PS.d,confirmedAt:new Date().toISOString(),signName:PS.sign.trim()};PS.mode='form';snack(t('fn_pThanks'),'verified')})}
+};
+const S5={
+fn_kin_spouse:['Spouse','الزوج أو الزوجة'],fn_kin_son:['Son','الابن'],fn_kin_daughter:['Daughter','الابنة'],fn_kin_father:['Father','الأب'],fn_kin_mother:['Mother','الأم'],fn_kin_brother:['Brother','الأخ'],fn_kin_sister:['Sister','الأخت'],fn_kin_relative:['Other relative','قريب آخر'],fn_kin_friend:['Friend','صديق'],fn_kin_staff:['Hospital or facility staff','موظف في المستشفى أو المنشأة'],
+fn_wsKin:['Next of kin','أقرب الأقارب'],fn_dobAge:['Age is worked out from the dates','يُحسب العمر من التاريخين'],fn_wFac:['Hospital or facility','المستشفى أو المنشأة'],fn_wFacHelp:['Choosing one fills the place of death. Add places on the Facilities tab.','اختيار منشأة يملأ مكان الوفاة. أضف المنشآت في تبويب المنشآت.'],
+fn_fac:['Facilities','المنشآت'],fn_facAdd:['Add facility','إضافة منشأة'],fn_facEmpty:['No facilities yet','لا توجد منشآت بعد'],fn_facEmptySub:['Add the hospitals, care homes and hospices you work with. Intake and the certifier address use them.','أضف المستشفيات ودور الرعاية ومراكز الرعاية التلطيفية التي تتعاملون معها، ويستخدمها الاستقبال وعنوان المصدِّق.'],
+fn_facHelp:['The certifier address defaults to the facility address, never a home address.','يكون عنوان المصدِّق افتراضيًا عنوانَ المنشأة، وليس عنوان سكن أبدًا.'],fn_facName:['Facility name','اسم المنشأة'],fn_facKind:['Type','النوع'],fn_facAddr:['Street address, city','العنوان والمدينة'],fn_facAddrHelp:['The address on file with the state for this facility','عنوان المنشأة المسجّل لدى الولاية'],
+fn_fk_hosp:['Hospital','مستشفى'],fn_fk_care:['Care home','دار رعاية'],fn_fk_hospice:['Hospice','رعاية تلطيفية'],fn_fk_other:['Other','أخرى'],fn_facSaved:['Facility added','أُضيفت المنشأة'],fn_facDeleted:['Facility removed','حُذفت المنشأة'],fn_delete:['Delete','حذف'],fn_err_addr:['Enter the street address and city.','أدخل العنوان والمدينة.'],
+fn_edrsT:['Death certificate check','مراجعة شهادة الوفاة'],fn_edrsFinish:['Ready to sign in EDRS','جاهزة للتوقيع في EDRS'],fn_edrsGroupSub:['Check every item against the family\'s documents. Once signed in EDRS, a mistake needs a state amendment.','طابق كل بند مع وثائق العائلة. بعد التوقيع في EDRS يحتاج أي خطأ إلى تعديل رسمي من الولاية.'],
+fn_ssnInWs:['Item 10 (Social Security number) is never stored here. Type it only in EDRS.','البند 10 (رقم الضمان الاجتماعي) لا يُحفظ هنا أبدًا، اكتبه في EDRS فقط.'],
+fn_e_mdy:['Use MM/DD/YYYY, for example 03/07/1950.','استخدم الصيغة MM/DD/YYYY، مثل 03/07/1950.'],fn_e_hour:['Use 24-hour time with four digits, for example 1430.','استخدم نظام 24 ساعة بأربعة أرقام، مثل 1430.'],fn_e_latin:['Use English letters as on the ID (A–Z, space, hyphen, apostrophe).','استخدم الحروف الإنجليزية كما في الهوية (A–Z والمسافة والشرطة والفاصلة العليا).'],fn_e_zip:['Enter a 5-digit ZIP code.','أدخل رمزًا بريديًا من 5 أرقام.'],fn_e_ageCalc:['From the dates the age is {a}. Check the dates or the age.','العمر بحسب التاريخين {a}. راجع التاريخين أو العمر.'],
+fn_namesT:['Spell the names','تهجئة الأسماء'],fn_namesSub:['Read each name letter by letter with the family, then switch it on.','اقرأ كل اسم حرفًا حرفًا مع العائلة، ثم فعّل التأكيد.'],fn_spellOk:['Spelling confirmed','تم تأكيد التهجئة'],fn_e_spell:['Read back and confirm every name before continuing.','اقرأ كل اسم وأكّده قبل المتابعة.'],
+fn_ssnT:['Social Security number','رقم الضمان الاجتماعي'],fn_ssnSub:['Record only whether it was checked. The number itself is typed only in EDRS.','سجّل فقط حالة التحقق منه، أما الرقم نفسه فيُكتب في EDRS فقط.'],fn_ssnWarn:['A wrong number stops survivors\' benefits. Check it against the family\'s card or document.','الرقم الخاطئ يوقف استحقاقات الورثة. طابقه مع بطاقة العائلة أو وثيقتها.'],
+fn_ssnQ:['SSN status','حالة رقم الضمان الاجتماعي'],fn_ssn_verified:['Verified against the family\'s document','تم التحقق منه من وثيقة العائلة'],fn_ssn_none:['No SSN (non-US)','لا يوجد رقم (غير أمريكي)'],fn_ssn_unknown:['Unknown — follow up','غير معروف، تجب المتابعة'],fn_e_ssn:['Choose the SSN status.','اختر حالة رقم الضمان الاجتماعي.'],
+fn_certT:['Certifier','المصدِّق'],fn_certSub:['Staff only: details come from hospital staff, never from the family.','للموظفين فقط: تُؤخذ البيانات من موظفي المستشفى، لا من العائلة.'],fn_certName:['Doctor or nurse practitioner','الطبيب أو الممرض الممارس'],fn_certFac:['Facility','المنشأة'],fn_certAddr:['Certifier address (facility)','عنوان المصدِّق (المنشأة)'],
+fn_certAddrHelp:['EDRS may pull the address on the license, which can be a home. Use the facility address.','قد يجلب EDRS العنوان المسجّل في الترخيص وقد يكون عنوان سكن، فاستخدم عنوان المنشأة.'],fn_e_certAddr:['Enter the facility address for the certifier.','أدخل عنوان المنشأة للمصدِّق.'],fn_backupT:['Backup or covering doctor','الطبيب البديل أو المناوب'],
+fn_readyT:['Ready to sign','جاهزة للتوقيع'],fn_readyNote:['After signing in EDRS, mark it signed here. The worksheet then locks and later changes are recorded as amendments.','بعد التوقيع في EDRS علّمها موقّعة هنا، فتُقفل ورقة العمل وتُسجَّل أي تغييرات لاحقة كتعديلات.'],fn_readySaved:['Ready to sign in EDRS','جاهزة للتوقيع في EDRS'],
+fn_edrsCardT:['EDRS death certificate','شهادة الوفاة في EDRS'],fn_edrsSigned:['Signed · locked','موقّعة · مقفلة'],fn_edrsReady:['Ready to sign','جاهزة للتوقيع'],fn_edrsNot:['Not checked','لم تُراجع'],fn_edrsNotSub:['Check the worksheet step by step and read the names back before signing.','راجع ورقة العمل خطوة بخطوة واقرأ الأسماء قبل التوقيع.'],
+fn_edrsReadySub:['Reviewed {d} by {n}','رُوجعت {d} بواسطة {n}'],fn_edrsSignedSub:['Signed {d} by {n}','وُقّعت {d} بواسطة {n}'],fn_edrsCheck:['Check and get ready','المراجعة والتجهيز'],fn_edrsSignBtn:['Mark signed in EDRS','تعليمها موقّعة في EDRS'],
+fn_edrsSignQ:['Mark this certificate as signed in EDRS? The worksheet locks for good; corrections become amendments.','هل تريد تعليم الشهادة موقّعة في EDRS؟ ستُقفل ورقة العمل نهائيًا، وتصبح التصحيحات تعديلات.'],fn_edrsSignedSnack:['Signed. The worksheet is locked.','وُقّعت، وأُقفلت ورقة العمل.'],
+fn_wsLocked:['Signed in EDRS: this worksheet is locked. Record an amendment for any correction.','موقّعة في EDRS: ورقة العمل مقفلة. سجّل تعديلًا لأي تصحيح.'],fn_amended:['Amended','معدَّل'],
+fn_amendT:['Amendments','التعديلات'],fn_amendAdd:['Record an amendment','تسجيل تعديل'],fn_amendHelp:['A signed certificate is corrected through a state amendment. Record what changed and why.','تُصحَّح الشهادة الموقّعة بتعديل رسمي من الولاية. سجّل ما تغيّر وسببه.'],fn_amItem:['Item','البند'],fn_amNew:['Correct value','القيمة الصحيحة'],fn_amWhy:['Reason','السبب'],fn_amWhyHelp:['For example: middle name misspelled; corrected from passport','مثلًا: خطأ في الاسم الأوسط، صُحّح من جواز السفر'],
+fn_e_amNew:['Enter the correct value.','أدخل القيمة الصحيحة.'],fn_e_amWhy:['Say why it changed.','اذكر سبب التغيير.'],fn_amendSaved:['Amendment recorded','سُجّل التعديل'],
+fn_excT:['Exceptions','الحالات الاستثنائية'],fn_excBtn:['Exceptions','الاستثناءات'],fn_holdQ:['Coroner case — body not released yet','حالة طب شرعي: لم يُسلَّم الجثمان بعد'],fn_holdHelp:['Pauses ghusl and transfer until released.','يوقف الغُسل والنقل حتى التسليم.'],fn_holdWait:['Waiting for','بانتظار'],fn_holdWaitHelp:['For example: autopsy, toxicology, investigator call','مثلًا: التشريح، أو التحاليل، أو اتصال المحقّق'],
+fn_holdTag:['Coroner hold','احتجاز لدى الطب الشرعي'],fn_holdFor:['waiting for {w}','بانتظار {w}'],fn_flagsT:['Other exceptions','استثناءات أخرى'],fn_flagNote:['Note','ملاحظة'],fn_excSaved:['Exceptions saved','حُفظت الاستثناءات'],
+fn_fl_docWait:['Waiting for doctor\'s signature','بانتظار توقيع الطبيب'],fn_fl_rtcDispute:['Family disagrees on who decides','خلاف عائلي حول صاحب القرار'],fn_fl_outArea:['Death outside our county','وفاة خارج مقاطعتنا'],fn_fl_indigent:['Family cannot pay','العائلة لا تستطيع الدفع'],fn_fl_noKin:['No next of kin found','لم يُعثر على أقارب'],
+fn_err_hold:['The coroner has not released the body yet. Clear the hold under Exceptions first.','لم يسلّم الطبيب الشرعي الجثمان بعد. أزل الاحتجاز من الاستثناءات أولًا.'],
+fn_fetalT:['Under 20 weeks','أقل من 20 أسبوعًا'],fn_fetalNew:['Fetal loss under 20 weeks','فقدان جنين قبل 20 أسبوعًا'],fn_fetalParent:['Parent\'s name','اسم الوالد أو الوالدة'],fn_fetalWeeks:['Weeks of pregnancy','أسابيع الحمل'],fn_fetalOn:['Date','التاريخ'],fn_fetalDisp:['Disposition','التصرّف'],
+fn_disp_burial:['Burial','الدفن'],fn_disp_hospital:['Left with the hospital','تُرك للمستشفى'],fn_disp_undecided:['Not decided','لم يُقرَّر'],fn_e_weeks:['Enter 1 to 19 weeks. From 20 weeks open a full case.','أدخل من 1 إلى 19 أسبوعًا. من 20 أسبوعًا افتح حالة كاملة.'],
+fn_fetalSaved:['Record saved','حُفظ السجل'],fn_fetalClose:['Close','إغلاق'],fn_fetalClosed:['Record closed','أُغلق السجل'],fn_weeksN:['{n} weeks','{n} أسابيع'],
+fn_tgT:['Our targets','أهدافنا'],fn_tgHelp:['Optional. Shown next to the legal deadline; the law still decides.','اختياري. يظهر بجانب الموعد القانوني، والقانون هو الحاكم.'],fn_tgDays:['Our target: {n} days','هدفنا: {n} أيام'],fn_tgHours:['Our target: {n} hours','هدفنا: {n} ساعات'],fn_tgNone:['No target','لا هدف'],
+fn_tgRegL:['Register the death within (days)','تسجيل الوفاة خلال (أيام)'],fn_tgRegH:['Legal limit 8 days (HSC §102775)','الحد القانوني 8 أيام (المادة 102775)'],fn_tgMedL:['Medical certification within (hours)','التصديق الطبي خلال (ساعات)'],fn_tgMedH:['Legal limit 15 hours (HSC §102800)','الحد القانوني 15 ساعة (المادة 102800)'],
+fn_tgRetL:['Return the permit within (days after burial)','إعادة التصريح خلال (أيام بعد الدفن)'],fn_tgRetH:['Legal limit 10 days (HSC §103080)','الحد القانوني 10 أيام (المادة 103080)'],fn_e_tgReg:['Enter 0 to 8.','أدخل من 0 إلى 8.'],fn_e_tgMed:['Enter 0 to 15.','أدخل من 0 إلى 15.'],fn_e_tgRet:['Enter 0 to 10.','أدخل من 0 إلى 10.'],fn_tgSaved:['Targets saved','حُفظت الأهداف'],
+fn_dlT:['Given to the family','ما سُلّم للعائلة'],fn_dl_guide:['Bureau Consumer Guide','دليل المستهلك الصادر عن المكتب'],fn_dl_decl:['Declaration (right to control disposition)','إقرار حق التصرّف في الجثمان'],fn_dlNot:['Not recorded','لم يُسجَّل'],fn_dlSaved:['Saved','حُفظ'],
+fn_formsList:['Keep signed copies in the case files below: release authorization, embalming accept/decline, preneed disclosure, death certificate worksheet, contract, General Price List, Consumer Guide and declaration.','احفظ النسخ الموقّعة في ملفات الحالة أدناه: تفويض الاستلام، وقبول التحنيط أو رفضه، وإفصاح الترتيب المسبق، وورقة عمل شهادة الوفاة، والعقد، وقائمة الأسعار العامة، ودليل المستهلك، والإقرار.'],
+fn_famT:['Family form','نموذج العائلة'],fn_famNone:['Send the family a secure link to fill in what they know.','أرسل للعائلة رابطًا آمنًا لتملأ ما تعرفه.'],fn_famNew:['New link','رابط جديد'],fn_famNewHelp:['Anyone with the link can fill this case\'s family form until it expires, is turned off, or you lock it. It never shows other cases.','يستطيع من لديه الرابط ملء نموذج العائلة لهذه الحالة حتى تنتهي صلاحيته أو يُعطَّل أو تقفله. ولا يعرض أي حالة أخرى.'],
+fn_famDays:['Valid for','صالح لمدة'],fn_daysN:['{n} days','{n} أيام'],fn_famCreate:['Create link','إنشاء الرابط'],fn_famCreated:['Link created','أُنشئ الرابط'],fn_famReadyT:['Copy the family link','نسخ رابط العائلة'],fn_famUrl:['Family link','رابط العائلة'],
+fn_famSendNote:['Email and text messages are not connected yet, so nothing was sent. Copy the link and send it to the family yourself.','البريد الإلكتروني والرسائل النصية غير متصلة بعد، فلم يُرسل شيء. انسخ الرابط وأرسله للعائلة بنفسك.'],fn_famOnce:['For security the link is shown only now. If it is lost, create a new one.','لأسباب أمنية يظهر الرابط الآن فقط، وإن ضاع فأنشئ رابطًا جديدًا.'],
+fn_famCopy:['Copy link','نسخ الرابط'],fn_famCopied:['Link copied','نُسخ الرابط'],fn_famCopyManual:['Link selected. Copy it with your keyboard.','حُدّد الرابط، انسخه بلوحة المفاتيح.'],fn_famReview:['Review answers','مراجعة الإجابات'],fn_famLockB:['Lock','قفل'],fn_famUnlock:['Unlock','فتح القفل'],fn_famRevoke:['Turn off','تعطيل'],
+fn_famLocked:['Form locked. The family can no longer change it.','أُقفل النموذج، ولم يعد بإمكان العائلة تغييره.'],fn_famUnlocked:['Form unlocked','فُتح قفل النموذج'],fn_famRevoked:['Link turned off','عُطّل الرابط'],fn_famNotConf:['The family has not confirmed yet.','لم تؤكّد العائلة بعد.'],fn_famNoAns:['No answers yet.','لا إجابات بعد.'],
+fn_famWas:['was {v}','كان {v}'],fn_famApply:['Use in the case','استخدامها في الحالة'],fn_famApplied:['Family answers added to the worksheet','أُضيفت إجابات العائلة إلى ورقة العمل'],fn_famWsLocked:['The worksheet is signed and locked; record differences as amendments.','ورقة العمل موقّعة ومقفلة، فسجّل الفروق كتعديلات.'],
+fn_linkExp:['Expires {d}','تنتهي {d}'],fn_linkConf:['Confirmed by {n} on {d}','أكّدها {n} في {d}'],fn_ls_revoked:['Turned off','معطّل'],fn_ls_expired:['Expired','منتهي الصلاحية'],fn_ls_locked:['Locked','مقفل'],fn_ls_applied:['Used in the case','استُخدم في الحالة'],fn_ls_confirmed:['Confirmed by the family','أكّدته العائلة'],fn_ls_opened:['Opened','فُتح'],fn_ls_sent:['Not opened yet','لم يُفتح بعد'],
+fn_famHome:['Family form confirmed: {n}','أكّدت العائلة النموذج: {n}'],fn_famHomeSub:['Review the answers and use them in the case','راجع الإجابات واستخدمها في الحالة'],
+fn_pTitle:['Information for {n}','بيانات {n}'],fn_pIntro:['Please fill in what you know. These answers go on the death certificate, so spell names exactly as on official documents. Leave anything you do not know empty.','يُرجى ملء ما تعرفونه. تُستخدم هذه الإجابات في شهادة الوفاة، فاكتبوا الأسماء تمامًا كما في الوثائق الرسمية، واتركوا فارغًا ما لا تعرفونه.'],
+fn_pg_about:['About your loved one','عن الفقيد'],fn_pg_home:['Home address','عنوان السكن'],fn_pg_family:['Spouse and parents','الزوج والوالدان'],fn_pg_you:['About you','عنك'],fn_pLatin:['English letters, exactly as on the ID or passport','بالحروف الإنجليزية تمامًا كما في الهوية أو الجواز'],fn_pInfHelp:['Your name and how you are related','اسمك وصلة قرابتك'],
+fn_pRtcHelp:['California law says who makes the decisions about the burial, in this order, unless the deceased left written directions. Tell us who that is in your family.','يحدّد قانون كاليفورنيا من يتخذ قرارات الدفن بهذا الترتيب، ما لم يترك المتوفى تعليمات مكتوبة. أخبرونا من هو في عائلتكم.'],
+fn_pSave:['Save for later','الحفظ للمتابعة لاحقًا'],fn_pSaved:['Saved. You can come back with the same link.','حُفظ. يمكنكم العودة بالرابط نفسه.'],fn_pReviewBtn:['Review and confirm','المراجعة والتأكيد'],fn_pReviewT:['Check and confirm','المراجعة والتأكيد'],fn_pReviewSub:['Read each name letter by letter. A spelling mistake on a death certificate needs a government amendment to fix.','اقرأوا كل اسم حرفًا حرفًا، فخطأ التهجئة في شهادة الوفاة يحتاج إلى تعديل حكومي لتصحيحه.'],
+fn_pSignName:['Type your full name','اكتب اسمك الكامل'],fn_pSignHelp:['This is your electronic confirmation','هذا تأكيدك الإلكتروني'],fn_pAttest:['I confirm this information is true and correct to the best of my knowledge.','أؤكد أن هذه المعلومات صحيحة ودقيقة على حدّ علمي.'],fn_pBack:['Back to the form','العودة إلى النموذج'],fn_pConfirm:['Confirm','تأكيد'],
+fn_pSignErr:['Type your full name to confirm.','اكتب اسمك الكامل للتأكيد.'],fn_pAttestErr:['Tick the confirmation box to continue.','ضع علامة في مربع التأكيد للمتابعة.'],fn_pThanks:['Thank you. Your answers were sent to the masjid.','شكرًا لكم، أُرسلت إجاباتكم إلى المسجد.'],
+fn_pConfirmed:['Confirmed {d}. You can still correct answers until the masjid locks the form.','أُكّد في {d}. ما زال بإمكانكم تصحيح الإجابات حتى يقفل المسجد النموذج.'],fn_pLocked:['The masjid has locked this form. Call them to change anything.','أقفل المسجد هذا النموذج، فاتصلوا به لتغيير أي شيء.'],
+fn_pGone:['This link has expired or was turned off','انتهت صلاحية هذا الرابط أو عُطّل'],fn_pGoneSub:['Ask the masjid to send you a new link.','اطلبوا من المسجد إرسال رابط جديد.'],fn_pErr:['Something went wrong. Try again in a moment.','حدث خطأ، حاولوا مرة أخرى بعد قليل.']
+};
+const EN5={},AR5={};for(const k in S5){EN5[k]=S5[k][0];AR5[k]=S5[k][1]}
+
 /* ---------- register ---------- */
 register({
- key:'funeral',icon:'mosque',core:false,defaultOn:true,order:80,i18n:{en:{...EN,...EN2,...EN3,...EN4},ar:{...AR,...AR2,...AR3,...AR4}},onboarding,openRecord:(entity,id)=>{if(entity==='case'){st.caseId=id;st.ctab='over';st.tab='cases'}go('funeral')},
+ key:'funeral',icon:'mosque',core:false,defaultOn:true,order:80,i18n:{en:{...EN,...EN2,...EN3,...EN4,...EN5},ar:{...AR,...AR2,...AR3,...AR4,...AR5}},onboarding,openRecord:(entity,id)=>{if(entity==='case'){st.caseId=id;st.ctab='over';st.tab='cases'}go('funeral')},
  css:`.fn-page,.fn-dlg{font-variant-numeric:tabular-nums}.fn-card{--dlg-bg:var(--panel);display:grid;gap:8px}
 .fn-hero{gap:10px}
 .fn-tags{display:flex;gap:6px;flex-wrap:wrap}
@@ -1492,7 +1760,8 @@ register({
 .fn-pickban{display:flex;gap:12px;align-items:center;border-radius:16px;background:var(--primary-container);color:var(--on-primary-container);padding-block:8px;padding-inline:16px 8px;margin-block-end:12px}.fn-pickban .grow{flex:1;min-width:0}
 a.btn{text-decoration:none}
 .fn-guide{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-radius:16px;background:var(--tertiary-container);color:var(--on-tertiary-container);padding:12px 16px}.fn-guide .grow{flex:1;min-width:160px}
-.seg button:not(.on) .fn-segck{display:none}.fn-fhelp{margin:0 0 8px}
+.seg button:not(.on) .fn-segck{display:none}
+.fn-spell{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}.fn-spell b,.fn-spell i{min-width:28px;height:32px;display:grid;place-items:center;border-radius:6px;background:var(--surface-high);font-weight:700;font-size:16px;font-style:normal;padding:0 4px}.fn-spell i{color:var(--on-surface-variant)}.fn-namecheck{border-bottom:1px solid var(--outline-variant);padding-bottom:8px}.fn-target{display:flex;gap:4px;align-items:center;color:var(--primary)}.fn-fhelp{margin:0 0 8px}
 .fn-say{display:flex;gap:12px;align-items:flex-start;border-radius:12px;background:var(--surface-c);padding:10px 12px}.fn-sayn{width:24px;height:24px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
 .fn-addrow{display:grid;grid-template-columns:minmax(0,1fr) 96px auto;gap:8px;align-items:start}.fn-addrow .btn{margin-block-start:8px}
 @media(max-width:599px){.fn-addrow{grid-template-columns:minmax(0,1fr) 80px}.fn-addrow .btn{grid-column:1/-1;justify-self:start;margin:0}}
@@ -1508,7 +1777,7 @@ body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing
   const A=active(),sched=A.filter(c=>c.jan);
   return{banners,tiles:[{icon:'mosque',value:A.length,label:t('fn_tActive'),act:'go',data:{v:'funeral'},alert:A.some(c=>c.rel!=='released')}],
    upcoming:sched.map(c=>({date:janDate(c),title:t('fn_janFor',{n:L(c.name)}),sub:fTime(janDate(c))+' · '+t(c.jan.place==='yard'?'fn_yard':'fn_hall'),act:'fn_open',data:{id:c.id}})),
-   attention:A.map(c=>({icon:'mosque',tone:c.rel==='coroner'?'hi':c.rel==='pending'?'md':'pri',title:L(c.name),sub:t('fn_next',{s:t('fn_s_'+nextK(c))})+' · '+(compBad(c)?t('fn_compBad',{n:compBad(c)}):t('fn_stepOf',{a:doneN(c),b:7})),tag:{tone:c.rel==='released'?'info':c.rel==='coroner'?'bad':'warn',label:t('fn_rel_'+c.rel)},act:'fn_open',data:{id:c.id}}))}},
+   attention:[...A.flatMap(c=>(W5.links[c.id]||[]).filter(l=>l.confirmedAt&&!l.appliedAt&&!l.revoked).slice(0,1).map(()=>({icon:'family_restroom',tone:'hi',title:t('fn_famHome',{n:L(c.name)}),sub:t('fn_famHomeSub'),act:'fn_open',data:{id:c.id}}))),...A.map(c=>({icon:'mosque',tone:c.rel==='coroner'?'hi':c.rel==='pending'?'md':'pri',title:L(c.name),sub:t('fn_next',{s:t('fn_s_'+nextK(c))})+' · '+(compBad(c)?t('fn_compBad',{n:compBad(c)}):t('fn_stepOf',{a:doneN(c),b:7})),tag:{tone:c.rel==='released'?'info':c.rel==='coroner'?'bad':'warn',label:t('fn_rel_'+c.rel)},act:'fn_open',data:{id:c.id}}))]}},
  search(q){const R=[];if(!ready())return R;const m=o=>(o.en+' '+o.ar).toLowerCase().includes(q);
   st.cases.forEach(c=>m(c.name)&&R.push({icon:'mosque',title:L(c.name),sub:t('fn_tCase')+' · '+(isDone(c)?t('fn_fDone'):t('fn_next',{s:t('fn_s_'+nextK(c))})),act:'fn_open',data:{id:c.id}}));
   st.members.forEach(x=>m(x.n)&&R.push({icon:'volunteer_activism',title:L(x.n),sub:t('fn_tVol')+' · '+teamName(x.g),act:'fn_tab',data:{v:'teams'}}));
@@ -1595,16 +1864,19 @@ body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing
   fn_memSave:async(d,el)=>{const v=memVals(d.g),e={};if(!v.name)e.name=t('fn_err_name');if(digits(v.phone)<10)e.phone=t('fn_err_phone');if(e.name||e.phone)return memDlg(e,v);
    const r=await mut('FnAddTeamMember',{name:v.name,gender:v.g,phone:v.phone},{btn:el,close:'own',success:t('fn_memSaved',{n:v.name,t:teamName(v.g)}),icon:'person_add'});
    if(r){st.tab='teams';st.caseId=null;go('funeral')}}
- },A2,A3,A4),
+ },A2,A3,A4,A5),
  onInput(e){const id=e.target.id||'';
+  if(id==='fn_wDob'||id==='fn_wDod'){const a=ageFrom(V('fn_wDob'),V('fn_wDod')),g=document.getElementById('fn_wAge');if(a&&g)g.value=a;return true}
   if(id==='fn_aNote'){st.note=e.target.value.trim();const p=$('#fn_prev');if(p)p.innerHTML=preview();return true}
   if(id.startsWith('fn_c_')||id==='fn_cFund'){const s=$('#fn_cSum');if(s)s.innerHTML=costSum(costVals());return true}
   return id.startsWith('fn_')},
  onChange(e){const id=e.target.id||'';
+  if(id==='fn_wFac'){const f=facOf(e.target.value),p=document.getElementById('fn_wPlace'),pt=document.getElementById('fn_wPt');if(f&&p)p.value=f.name;if(f&&pt)pt.value=f.kind==='hosp'?'hosp':f.kind==='other'?'other':'care';return true}
+  if(id==='fn_wDob'||id==='fn_wDod'){const a=ageFrom(V('fn_wDob'),V('fn_wDod')),g=document.getElementById('fn_wAge');if(a&&g)g.value=a;return true}
   if(id==='fn_rel'){const c=cur();if(c)mut('FnSetRelease',{caseId:c.id,releaseStatus:e.target.value},{success:t('fn_relSaved')});return true}
   if(id==='fn_dState'||id==='fn_dType'){st.dir[id==='fn_dState'?'state':'type']=e.target.value;st.dir.q=val('fn_dq');render();return true}
   if(id==='fn_tKind'){const v=tripVals(),c=cOf(v.caseId);if(c){if(v.kind==='first'){v.from=L(c.place)==='—'?'':L(c.place);v.to=PLACES.masjid()}else if(v.kind==='masjid'){v.from=PLACES.masjid();v.to=PLACES.hall()}else{v.from=PLACES.hall();v.to=c.cem?burialName(c):''}}tripDlg('',v);return true}
   return id.startsWith('fn_')}
 });
-MH.onOrgChange(()=>{Object.assign(st,{tab:'cases',caseId:null,ctab:'over',pickCem:null,_src:null,sec:null,cases:[],members:[],plots:[],sections:[],fund:{entries:[]},vehicles:[],staff:[],trips:[],prices:[],gpl:null,deeds:[],vlogs:[],day:0})});
+MH.onOrgChange(()=>{W5.src=null;W5.x={};W5.links={};W5.fac=[];W5.fetal=[];W5.am={};Object.assign(st,{tab:'cases',caseId:null,ctab:'over',pickCem:null,_src:null,sec:null,cases:[],members:[],plots:[],sections:[],fund:{entries:[]},vehicles:[],staff:[],trips:[],prices:[],gpl:null,deeds:[],vlogs:[],day:0})});
 })();
