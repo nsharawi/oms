@@ -40,7 +40,7 @@ const sameDay=(a,b)=>iso(a)===iso(b);
 let BLDG=[],FLOORS=[],ROOMS=[],VEND=[],ASSETS=[],PARTS=[],POS=[],WOS=[],PMS=[],METERLOG=[],REQS=[],BK=[],SERIES=[],COMP=[];
 const TEAMS=['maint','jan','av','ops'];
 const PRAY={dhuhr:13*60+30,asr:15*60+15,maghrib:17*60+6,isha:19*60+30};
-const st=MH.state.facility={sec:'dash',woF:'active',woX:{},q:{},f:{},redraw:null,s:null,as:'',timers:{},floor:'',room:'',day:TODAY,bkTab:'day',pmView:'list',pmMonth:new Date(TODAY.getFullYear(),TODAY.getMonth(),1),astView:'tree',open:{},safeTab:'comp',invTab:'parts',reqTab:'new',vendF:'all',procs:{status:'idle',list:[]},cmErr:false,dlgRefresh:null,afterLoad:null};
+const st=MH.state.facility={sec:'dash',woF:'active',woX:{},q:{},f:{},redraw:null,s:null,as:'',timers:{},floor:'',room:'',day:TODAY,bkTab:'day',pmView:'list',pmMonth:new Date(TODAY.getFullYear(),TODAY.getMonth(),1),astView:'tree',open:{},safeTab:'comp',invTab:'parts',reqTab:'new',vendF:'all',procs:{status:'idle',list:[]},cmErr:false,dlgRefresh:null,afterLoad:null,last:{},sel:new Set(),fileN:{},wzWo:null};
 const canE=()=>MH.can('facility','edit'),canM=()=>MH.can('facility','manage');
 
 const room=id=>ROOMS.find(r=>r.id===id);
@@ -141,17 +141,20 @@ function woRow(w,mini){return`<button class="li st" data-act="fc_wo" data-id="${
 function woList(){const q=(st.q.wo||'').toLowerCase(),f=st.woF,x=st.woX;
  return WOS.filter(w=>(f==='all'||(f==='active'?isOpen(w):w.status===f))&&(!x.high||w.pri==='high')&&(!x.late||late(w))&&(!x.un||(!w.who&&!w.ven))&&(!x.ven||w.ven)&&(!x.type||w.type===x.type)&&match(q,w.title,code(w),room(w.room)&&room(w.room).n,asset(w.asset)&&asset(w.asset).name))
   .sort((a,b)=>(a.status==='done')-(b.status==='done')||(a.status==='done'?b.done-a.done:PRI_O[a.pri]-PRI_O[b.pri]||a.due-b.due))}
+/* Gmail-style selection: tick open work orders, then assign or change status together */
+const selRow=w=>{const on=st.sel.has(w.id);return`<div class="fc_selw">${isOpen(w)?`<button class="fc_cbb st" data-act="fc_selT" data-id="${w.id}" role="checkbox" aria-checked="${on}" aria-label="${esc(tt('selectWO',{c:code(w)}))}"><span class="cb ${on?'on':''}">${on?ms('check'):''}</span></button>`:'<span class="fc_cbb" aria-hidden="true"></span>'}${woRow(w)}</div>`};
+function bulkBar(){[...st.sel].forEach(id=>{if(!wo(id)||!isOpen(wo(id)))st.sel.delete(id)});if(!st.sel.size)return'';
+ return`<div class="fc_bulk" role="region" aria-label="${et('bulkL')}">${ibtn('fc_selClr','close',tt('clearSel'))}<span class="t-title-s grow num">${esc(tt('nSelected',{n:st.sel.size}))}</span>${btn('text','fc_selAll',tt('selAll'),'select_all')}${btn('text','fc_bulkWho',tt('assign'),'person_add')}${btn('text','fc_bulkSt',tt('s_hold'),'pause_circle',{s:'hold'})}${btn('tonal','fc_bulkSt',tt('start'),'construction',{s:'prog'})}</div>`}
 function vWO(){if(!WOS.length)return MH.emptyView('assignment',tt('emWoT'),tt('emWoS'),canE()?btn('filled','fc_woNew',tt('newWO'),'add'):'');const list=woList(),c=k=>WOS.filter(w=>k==='active'?isOpen(w):k==='all'||w.status===k).length,shown=list.slice(0,60);
  return`<div class="fc_bar">${searchBox(tt('searchWO'))}</div>
  <div class="chips">${['active','open','prog','hold','done','all'].map(k=>chip('fc_woF',k,st.woF===k,(k==='active'?tt('active'):k==='all'?tt('all'):tt('s_'+k))+' '+c(k))).join('')}</div>
  <div class="chips fc_chips2">${[['high','f_high','priority_high'],['late','f_late','schedule'],['un','f_un','person_off'],['ven','f_ven','storefront']].map(([k,l,ic])=>chip('fc_woX',k,!!st.woX[k],tt(l),ic)).join('')}${['repair','pm','setup','safety','project'].map(k=>chip('fc_woT',k,st.woX.type===k,tt('type_'+k),TYPE_IC[k])).join('')}</div>
- <div class="list">${shown.map(w=>woRow(w)).join('')||empty(tt('noWO'))}</div>${list.length>60?`<p class="t-body-s muted">${et('moreRows',{n:list.length-60})}</p>`:''}`}
+ ${canE()&&st.sel.size?bulkBar():''}<div class="list">${shown.map(w=>canE()?selRow(w):woRow(w)).join('')||empty(tt('noWO'))}</div>${list.length>60?`<p class="t-body-s muted">${et('moreRows',{n:list.length-60})}</p>`:''}`}
 
 function woDlg(id){const w=wo(id);if(!w)return;const a=asset(w.asset),done=w.steps.filter(s=>s.d).length,tm=st.timers[w.id];
  const nxt=w.status==='open'?['prog','construction','start']:w.status==='prog'?['done','task_alt','markDone']:w.status==='hold'?['prog','play_arrow','resume']:['open','replay','reopen'];
  const lab=w.labor.map((l,i)=>`<div class="fc_line"><span class="grow">${esc(whoN(l.u))} \u00b7 <span class="muted">${esc(fDay(l.at))}</span></span><span class="num">${esc(tt('mins',{n:l.mins}))}</span>${l.rate?`<span class="num muted">${m2(l.mins/60*l.rate)}</span>`:`<span class="muted t-body-s">${et('volunteer')}</span>`}</div>`).join('');
  const prt=w.parts.map(x=>{const p=part(x.p);return`<div class="fc_line"><span class="grow">${esc(p?tx(p.name):'\u2014')}</span><span class="num">\u00d7 ${x.q}</span><span class="num muted">${m2(x.q*(x.cost??(p?p.cost:0)))}</span></div>`}).join('');
- const ph=k=>`<button ${canE()?'':'disabled'} class="fc_ph st ${w.photos[k]?'on':''}" data-act="fc_photo" data-id="${w.id}" data-k="${k}" aria-pressed="${w.photos[k]}">${ms(w.photos[k]?'image':'add_a_photo')}<span>${et(k==='before'?'before':'after')}</span><small>${et(w.photos[k]?'photoOk':'addPhoto')}</small></button>`;
  st.dlgRefresh=()=>woDlg(id);openDlg(head(code(w))+`<div class="dlg-body fc_dlgb">
   <div class="seg full fc_seg ${canE()?'':'fc_ro'}" role="group" aria-label="${et('fStatus')}">${['open','hold','prog','done'].map(s=>`<button class="st ${w.status===s?'on':''}" data-act="fc_woSt" data-id="${w.id}" data-s="${s}" aria-pressed="${w.status===s}">${w.status===s?ms('check'):''}<span>${et('s_'+s)}</span></button>`).join('')}</div>
   <div class="t-title-l fc_wot">${esc(tx(w.title))}</div>
@@ -164,18 +167,19 @@ function woDlg(id){const w=wo(id);if(!w)return;const a=asset(w.asset),done=w.ste
   ${canE()?`<div class="fc_assign"><label class="tf"><input id="fc_wo_who" data-id="${w.id}" value="${esc(w.who)}" list="fc_people" maxlength="80" autocomplete="off">${peopleDL()}<span class="lbl">${et('who')}</span></label>${['team','ven'].map(k=>`<label class="tf"><select id="fc_wo_${k}" data-id="${w.id}">${(k==='team'?teamOpts():venOpts()).map(([v,l])=>`<option value="${esc(v)}"${String(w[k])===String(v)?' selected':''}>${esc(l)}</option>`).join('')}</select><span class="lbl">${et(k==='team'?'team':'vendor')}</span><span class="trail">${ms('arrow_drop_down')}</span></label>`).join('')}</div>`:kv('person',et('who'),esc(whoN(w.who))+' \u00b7 '+et('team_'+w.team)+(w.ven&&vend(w.ven)?' \u00b7 '+esc(vend(w.ven).name):''))}
   <div class="divider"></div>${sh(tt('checklist'),`<span class="fc_hrow">${w.steps.length?`<span class="t-label-m muted num">${et('ckOf',{a:done,b:w.steps.length})}</span>`:''}${btn('text','fc_procPick',tt('addProc'),'library_add',{id:w.id})}</span>`)}
   ${w.steps.length?`<div class="bar" style="margin-bottom:4px"><i style="width:${done/w.steps.length*100}%"></i></div>`+w.steps.map((s,i)=>`<button class="check-row st ${s.d?'done':''}" data-act="fc_ck" data-id="${w.id}" data-i="${i}" role="checkbox" aria-checked="${s.d}"><span class="cb ${s.d?'on':''}">${s.d?ms('check'):''}</span><span class="lbl">${esc(tx(s.t))}</span></button>`).join(''):`<p class="t-body-m muted">${et('noSteps')}</p>`}
-  <div class="divider"></div>${sh(tt('photos'))}<div class="fc_phs">${ph('before')}${ph('after')}</div>
+  ${filesCard('workorder',w.id,tt('photosDocs'))}
   <div class="divider"></div>${sh(tt('labor'),`<span class="t-label-m muted num">${esc(tt('hrs',{n:(laborMins(w)/60).toFixed(1)}))}</span>`)}
   ${lab||`<p class="t-body-m muted">${et('noLabor')}</p>`}
-  ${isOpen(w)&&canE()?`<div class="fc_inl">${tm?btn('filled','fc_tStop',tt('stopTimer'),'stop_circle',{id:w.id}):btn('tonal','fc_tStart',tt('startTimer'),'timer',{id:w.id})}<label class="tf fc_sm"><input id="fc_lab_u" value="${esc(w.who||st.as)}" list="fc_people" maxlength="80" autocomplete="off"><span class="lbl">${et('who')}</span></label><label class="tf fc_num"><input id="fc_lab_r" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"><span class="lbl">${et('rateL')}</span></label><label class="tf fc_num ${st.labErr?'err':''}"><input id="fc_lab_m" type="number" min="1" max="720" inputmode="numeric" placeholder="30"><span class="lbl">${et('minutes')}</span></label>${btn('text','fc_labAdd',tt('logTime'),'add',{id:w.id})}</div>${st.labErr?`<div class="fc_ferr" role="alert">${et('eMins')}</div>`:''}${tm?`<p class="t-body-s muted">${esc(tt('timerSince',{t:fTime(new Date(tm.start)),n:whoN(tm.u)}))}</p>`:''}`:''}
+  ${isOpen(w)&&canE()?`<div class="fc_inl">${tm?btn('filled','fc_tStop',tt('stopTimer'),'stop_circle',{id:w.id}):btn('tonal','fc_tStart',tt('startTimer'),'timer',{id:w.id})}<label class="tf fc_sm"><input id="fc_lab_u" data-keep value="${esc(w.who||st.as)}" list="fc_people" maxlength="80" autocomplete="off"><span class="lbl">${et('who')}</span></label><label class="tf fc_num"><input id="fc_lab_r" data-keep type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"><span class="lbl">${et('rateL')}</span></label><label class="tf fc_num ${st.labErr?'err':''}"><input id="fc_lab_m" data-keep type="number" min="1" max="720" inputmode="numeric" placeholder="30"><span class="lbl">${et('minutes')}</span></label>${btn('text','fc_labAdd',tt('logTime'),'add',{id:w.id})}</div>${st.labErr?`<div class="fc_ferr" role="alert">${et('eMins')}</div>`:''}${tm?`<p class="t-body-s muted">${esc(tt('timerSince',{t:fTime(new Date(tm.start)),n:whoN(tm.u)}))}</p>`:''}`:''}
   <div class="divider"></div>${sh(tt('partsUsed'))}${prt||`<p class="t-body-m muted">${et('noParts')}</p>`}
-  ${isOpen(w)&&canE()&&PARTS.length?`<div class="fc_inl"><label class="tf fc_grow"><select id="fc_pt_p">${PARTS.map(p=>`<option value="${p.id}">${esc(tx(p.name))} (${qtyOf(p)})</option>`).join('')}</select><span class="lbl">${et('part')}</span><span class="trail">${ms('arrow_drop_down')}</span></label><label class="tf fc_num ${st.ptErr?'err':''}"><input id="fc_pt_q" type="number" min="1" inputmode="numeric" value="1"><span class="lbl">${et('qty')}</span></label>${btn('text','fc_ptAdd',tt('usePart'),'add',{id:w.id})}</div>${st.ptErr?`<div class="fc_ferr" role="alert">${esc(st.ptErr)}</div>`:''}`:''}
+  ${isOpen(w)&&canE()&&PARTS.length?`<div class="fc_inl"><label class="tf fc_grow"><select id="fc_pt_p" data-keep>${PARTS.map(p=>`<option value="${p.id}">${esc(tx(p.name))} (${qtyOf(p)})</option>`).join('')}</select><span class="lbl">${et('part')}</span><span class="trail">${ms('arrow_drop_down')}</span></label><label class="tf fc_num ${st.ptErr?'err':''}"><input id="fc_pt_q" data-keep type="number" min="1" inputmode="numeric" value="1"><span class="lbl">${et('qty')}</span></label>${btn('text','fc_ptAdd',tt('usePart'),'add',{id:w.id})}</div>${st.ptErr?`<div class="fc_ferr" role="alert">${esc(st.ptErr)}</div>`:''}`:''}
   ${w.ven&&canE()?`<div class="fc_inl"><label class="tf fc_num"><input id="fc_vc" type="number" min="0" inputmode="decimal" value="${w.vcost||''}" data-id="${w.id}"><span class="lbl">${et('vendorCost')}</span></label></div>`:''}
   <div class="total-row fc_mt"><span class="t-title-s">${et('woCost')}</span><b class="num">${m2(woCost(w))}</b></div>
   ${w.sign?`<div class="fc_sign">${ms('verified')}<div><div class="t-title-s">${esc(tt('signed',{n:whoN(w.sign.by),d:fDay(w.sign.at)}))}</div>${w.sign.note?`<div class="t-body-m">${esc(tx(w.sign.note))}</div>`:''}</div></div>`:''}
+  ${wfBox({module:'facility',entity:'workorder',entityId:w.id,entityLabel:code(w)+' '+tx(w.title)})}
   <div class="divider"></div><div class="t-title-m">${et('activity')}</div>
   <div class="fc_log">${w.log.slice().reverse().map(g=>`<div class="fc_lg"><span class="lead ${g.k==='comment'?'pri':'lo'} fc_smic">${ms({create:'add_circle',status:'sync_alt',assign:'person',comment:'chat',merge:'merge',time:'timer',part:'build'}[g.k]||'info')}</span><div><div class="t-body-m"><b>${esc(byN(g.by))}</b> \u00b7 <span class="muted">${esc(fDT(g.at))}</span></div><div class="t-body-m${g.k==='comment'?'':' muted'}">${esc(logTxt(g))}</div></div></div>`).join('')}</div>
-  ${canE()?`<div class="fc_cmt"><label class="tf ${st.cmErr?'err':''}"><textarea id="fc_cm" rows="2" placeholder=" "></textarea><span class="lbl">${et('comment')}</span>${st.cmErr?`<span class="help">${et('eComment')}</span>`:''}</label>${btn('tonal','fc_cmt',tt('post'),'send',{id:w.id})}</div>`:''}
+  ${canE()?`<div class="fc_cmt"><label class="tf ${st.cmErr?'err':''}"><textarea id="fc_cm" data-keep rows="2" placeholder=" "></textarea><span class="lbl">${et('comment')}</span>${st.cmErr?`<span class="help">${et('eComment')}</span>`:''}</label>${btn('tonal','fc_cmt',tt('post'),'send',{id:w.id})}</div>`:''}
  </div><div class="dlg-foot">${btn('text','fc_woEdit',tt('edit'),'edit',{id:w.id})}${btn('filled','fc_woSt',tt(nxt[2]),nxt[1],{id:w.id,s:nxt[0]})}</div>`);st.cmErr=false;st.labErr=false;st.ptErr=''}
 function logTxt(g){if(g.k==='create')return tt('log_'+(g.src||'staff'));if(g.k==='status')return tt('log_status',{s:tt('s_'+g.s)});if(g.k==='assign')return g.u?tt('log_assign',{n:whoN(g.u)}):tt('log_unassign');
  if(g.k==='time')return tt('log_time',{n:g.mins});if(g.k==='part')return tt('log_part',{q:g.q,p:tx(part(g.p).name)});if(g.k==='merge')return tt('log_merge',{c:g.c});return tx(g.txt)}
@@ -183,7 +187,7 @@ async function setStatus(w,s,el){if(w.status===s)return;if(s==='done'){signDlg(w
  await seq(el,()=>dbm('FcSetWoStatus',{id:w.id,status:s,note:s}),tt('statusTo',{s:tt('s_'+s)}))}
 /* completion sign-off (MaintainX "signature" / FMX "complete" step) */
 function signDlg(id,e={}){const w=wo(id),left=w.steps.filter(x=>!x.d).length;st.dlgRefresh=null;st.redraw=x=>signDlg(id,x);if(!st.f||st.f.wo!==id)st.f={wo:id,by:w.who||st.as||meName(),note:'',ok:''};
- dlgForm(tt('signOff')+' \u00b7 '+code(w),`${left?`<div class="fc_errbox" role="alert">${ms('checklist')}<span>${et('finishFirst',{n:left})}</span></div>`:''}${!w.photos.after?`<div class="fc_warnbox">${ms('add_a_photo')}<span>${et('noAfter')}</span></div>`:''}
+ dlgForm(tt('signOff')+' \u00b7 '+code(w),`${left?`<div class="fc_errbox" role="alert">${ms('checklist')}<span>${et('finishFirst',{n:left})}</span></div>`:''}${st.fileN[w.id]===0?`<div class="fc_warnbox">${ms('add_a_photo')}<span>${et('noAfter')}</span></div>`:''}
   ${fld(tt('completedBy')+' *',whoInp('by'),e.by)}${fld(tt('closeNote'),ta('note',tt('phClose')))}${ckF('ok',tt('safeOk'),e.ok)}
   ${w.recur!=='none'?`<p class="t-body-m muted">${ms('repeat','sm')} ${et('recurNext',{d:fDay(nextRecur(w))})}</p>`:''}`,'fc_signSave',tt('complete'),e)}
 const nextRecur=w=>w.recur==='week'?add(w.due,7):addM(w.due,1);
@@ -204,7 +208,8 @@ function woForm(e={}){st.redraw=woForm;const f=st.f;
   r2(fld(tt('fWho'),whoInp('who')),fld(tt('team'),sel('team',teamOpts())))+
   r2(fld(tt('vendor'),sel('ven',venOpts())),fld(tt('fDue')+' *',inp('due','date'),e.due))+
   fld(tt('fSteps'),ta('steps',tt('phSteps')),null,tt('hSteps')),'fc_woSave',f.id?tt('save'):tt('create'),e)}
-function openWOForm(o={}){st.f={title:'',desc:'',type:'repair',recur:'none',pri:'med',room:'',asset:'',who:'',team:'maint',ven:'',due:iso(add(TODAY,3)),steps:'',...o};woForm()}
+/* new work orders use the guided flow (85-wizards.js); prefill comes from the record it was started from */
+function openWOForm(o){closeDlg();openWoWizard(o&&Object.keys(o).length?o:null)}
 
 /* ---------- procedure library (fetched from facility-data/procedures.json) ---------- */
 function loadProcs(cb){const P2=st.procs;if(P2.status==='ok'||P2.status==='loading'){cb&&cb();return}P2.status='loading';cb&&cb();
@@ -230,7 +235,7 @@ function vReq(){const n=REQS.filter(r=>r.status==='new'),done=REQS.filter(r=>r.s
   ${dup?`<div class="t-body-s fc_dupl">${ms('call_merge','sm')}<span>${esc(tt('maybeDup',{c:code(dup),t:tx(dup.title)}))}</span></div>`:''}
   ${r.status==='approved'&&r.wo&&wo(r.wo)?`<button class="fc_link st" data-act="fc_wo" data-id="${r.wo}">${code(wo(r.wo))} \u00b7 ${esc(tt('s_'+wo(r.wo).status))}</button>`:''}
   ${r.status==='declined'?`<div class="t-body-s muted">${esc(tt('declinedWhy',{r:tt('dr_'+r.reason)}))}${r.reasonNote?': '+esc(r.reasonNote):''}</div>`:''}${r.status==='merged'&&wo(r.wo)?`<div class="t-body-s muted">${esc(tt('mergedInto',{c:code(wo(r.wo))}))}</div>`:''}</div>
-  ${r.status==='new'?`<div class="btn-row fc_reqbtn">${btn('text','fc_rqNo',tt('decline'),'',{id:r.id})}${btn('text','fc_rqMerge',tt('merge'),'call_merge',{id:r.id})}${btn('tonal','fc_rqOk',tt('approve'),'',{id:r.id})}</div>`:''}</div>`}).join('')||empty(tt('noReq'))}</div>`}
+  ${r.status==='new'?`<div class="btn-row fc_reqbtn">${btn('text','fc_rqNo',tt('decline'),'',{id:r.id})}${btn('text','fc_rqMerge',tt('merge'),'call_merge',{id:r.id})}${btn('text','fc_rqEdit',tt('approveEdit'),'edit_note',{id:r.id})}${btn('tonal','fc_rqOk',tt('approve'),'',{id:r.id})}</div>`:''}</div>`}).join('')||empty(tt('noReq'))}</div>`}
 function mergeDlg(id,err){const r=REQS.find(x=>x.id===id);const cands=openWOs().sort((a,b)=>((b.asset&&b.asset===r.asset)*2+(b.room===r.room))-((a.asset&&a.asset===r.asset)*2+(a.room===r.room)));
  st.mergeFor=id;openDlg(head(et('mergeT'))+`<div class="dlg-body fc_dlgb"><p class="t-body-m muted">${esc(tt('mergeS',{t:reqTitle(r)}))}</p>${err?`<div class="fc_errbox" role="alert">${ms('error')}<span>${et('ePickWO')}</span></div>`:''}
   <div class="list">${cands.slice(0,8).map((w,i)=>`<label class="li st fc_radio"><input type="radio" name="fc_mg" value="${w.id}" ${i===0&&(w.room===r.room)?'checked':''}><span class="grow"><div class="t-body-l">${esc(tx(w.title))}</div><div class="t-body-m muted">${code(w)} \u00b7 ${esc(roomN(w.room))}${(w.asset&&w.asset===r.asset)||w.room===r.room?' \u00b7 '+et('sameLoc'):''}</div></span></label>`).join('')}</div></div>
@@ -362,7 +367,7 @@ function vLife(){const {Y,by}=forecast(),tot=Y.map(y=>sum(by[y].map(a=>a.repl)))
  return`<p class="t-body-m muted">${et('lifeIntro')}</p><div class="grid g2">${kpi('payments',money(all),tt('fiveYear'))}${kpi('warning',ASSETS.filter(a=>lifeLeft(a)<=0).length,tt('pastLife'),'','alert')}</div>
  <div class="card outlined fc_mt">${sh(tt('capForecast'))}<div class="fc_vbars">${Y.map((y,i)=>`<div class="fc_vb"><span class="num t-body-s">${tot[i]?money(Math.round(tot[i]/1000))+'k':'\u2014'}</span><div class="fc_vbt"><i style="height:${tot[i]/mx*100}%"></i></div><b class="num">${y}</b></div>`).join('')}</div></div>
  ${Y.map(y=>by[y].length?`<section class="section">${sh(String(y),`<span class="t-label-m num">${money(sum(by[y].map(a=>a.repl)))}</span>`)}<div class="list">${by[y].map(a=>row({icon:CAT_IC[a.cat],sq:1,tone:lifeLeft(a)<=0?'hi':'md',title:tx(a.name),sub:`${tt('boughtLife',{y:a.buy.getFullYear(),n:a.life})} \u00b7 ${tt('replCost')} ${money(a.repl)}`,act:'fc_asset',data:{id:a.id},trail:lifeTag(a)})).join('')}</div></section>`:'').join('')}`}
-function assetDlg(id){const a=asset(id),v=vend(a.ven),open=WOS.filter(w=>w.asset===a.id&&isOpen(w)),rep=WOS.filter(w=>w.asset===a.id&&w.status==='done');const spent=sum(rep.map(woCost))+sum(a.hist.filter(h=>!rep.some(w=>w.title===h.t)).map(h=>h.cost||0));
+function assetDlg(id){const a=asset(id);if(!a)return;const v=vend(a.ven),open=WOS.filter(w=>w.asset===a.id&&isOpen(w)),rep=WOS.filter(w=>w.asset===a.id&&w.status==='done');const spent=sum(rep.map(woCost))+sum(a.hist.filter(h=>!rep.some(w=>w.title===h.t)).map(h=>h.cost||0));
  openDlg(head(esc(tx(a.name)))+`<div class="dlg-body fc_dlgb"><div class="fc_qrbox">${MH.qr(a.tag,120)}<div><div class="t-label-m muted">${et('qrTag')}</div><div class="t-title-l num">${a.tag}</div><div class="t-body-m muted">${et('scanThis')}</div></div></div>
  ${kv('account_tree',et('locPath'),`<button class="fc_link st" data-act="fc_room" data-id="${a.room}">${esc(roomPath(a.room))}</button>`)}${kv('category',et('cat'),esc(tt('c_'+a.cat)))}${kv('health_and_safety',et('cond'),condTag(a.cond))}
  ${kv('storefront',et('vendor'),v?`<button class="fc_link st" data-act="fc_ven" data-id="${v.id}">${esc(v.name)}</button>`:'\u2014')}
@@ -370,7 +375,7 @@ function assetDlg(id){const a=asset(id),v=vend(a.ven),open=WOS.filter(w=>w.asset
  ${kv('shopping_bag',et('purchased'),esc(fFull(a.buy))+' \u00b7 '+money(a.cost))}
  ${kv('hourglass_bottom',et('lifecycle'),esc(tt('lifeLine',{n:a.life,y:endYear(a),c:money(a.repl)}))+' '+lifeTag(a))}
  ${a.meter?kv('speed',et('meter'),`<span class="num">${esc(nf(a.meter.val))} ${esc(tt('u_'+a.meter.unit))}</span> `+btn('text','fc_mRead',tt('addReading'),'add',{id:a.id})):''}
- <div class="divider"></div>${sh(tt('docs'))}<p class="muted t-body-m">${et('docsSoon')}</p>
+ ${filesCard('asset',a.id,tt('docs'))}${wfBox({module:'facility',entity:'asset',entityId:a.id,entityLabel:tx(a.name)+' \u00b7 '+a.tag})}
  ${open.length?`<div class="divider"></div><div class="t-title-m">${et('openWOs')}</div><div class="list fc_mini">${open.map(w=>woRow(w)).join('')}</div>`:''}
  <div class="divider"></div>${sh(tt('maint'),`<span class="t-label-m muted num">${esc(tt('spentLife',{c:money(Math.round(spent))}))}</span>`)}${a.hist.length?a.hist.slice(0,8).map(h=>`<div class="kv">${ms(h.k==='pm'?'event_repeat':h.k==='insp'?'fact_check':'build_circle')}<div><div class="v">${esc(tx(h.t))}</div><div class="k">${esc(fFull(h.d))} \u00b7 ${et('h_'+h.k)}${h.cost?' \u00b7 '+m2(h.cost):''}</div></div></div>`).join(''):`<p class="muted">${et('noHist')}</p>`}
  </div><div class="dlg-foot">${btn('text','fc_astEdit',tt('edit'),'edit',{id:a.id})}${btn('tonal','fc_scan',tt('simScan'),'qr_code_scanner',{id:a.id})}${btn('filled','fc_woNew',tt('wo1'),'add',{asset:a.id})}</div>`)}
@@ -384,7 +389,7 @@ function astForm(e={}){st.redraw=astForm;const f=st.f;
 
 /* ---------- locations and floor plan ---------- */
 function vLoc(){const fl=st.floor,rs=ROOMS.filter(r=>r.f===fl),sel2=room(st.room);
- const addBtns=canE()?`<div class="btn-row">${btn('outlined','fc_bldNew',tt('addBuilding'),'apartment')}${BLDG.length?btn('tonal','fc_roomNew',tt('addRoom'),'add'):''}</div>`:'';
+ const addBtns=canE()?`<div class="btn-row">${ROOMS.length?'':btn('filled','fc_wzCampus',tt('wzCampusT'),'domain_add')}${btn('outlined','fc_bldNew',tt('addBuilding'),'apartment')}${BLDG.length?btn('tonal','fc_roomNew',tt('addRoom'),'add'):''}</div>`:'';
  if(!ROOMS.length)return MH.emptyView('map',tt('emLocT'),tt(BLDG.length?'emLocS2':'emLocS'),addBtns);
  const cnt=r=>openWOs().filter(w=>w.room===r.id).length;
  /* simple auto-laid-out plan: one tile per room on the selected floor, sized by area */
@@ -457,14 +462,14 @@ function vVend(){if(!VEND.length)return MH.emptyView('storefront',tt('emVenT'),t
  return`<div class="chips">${chip('fc_vendF','all',f==='all',tt('all'))}${chip('fc_vendF','coi',f==='coi',tt('coiAttn')+' '+VEND.filter(v=>['exp','soon'].includes(coiState(v))).length,'shield')}${chip('fc_vendF','renew',f==='renew',tt('renewAttn')+' '+VEND.filter(v=>['exp','soon'].includes(ctrState(v))).length,'autorenew')}</div>
  <div class="list fc_top">${list.map(v=>{const c=coiState(v),r=ctrState(v),n=openWOs().filter(w=>w.ven===v.id).length;
   return row({avatar:v.name,title:v.name,sub:`${tx(v.trade)} \u00b7 ${tt('slaH',{n:v.sla})}${n?' \u00b7 '+tt('nOpen',{n}):''}`,act:'fc_ven',data:{id:v.id},trail:`<span class="fc_tags">${c==='exp'?tag('bad',tt('coiExp')):c==='soon'?tag('warn',tt('coiSoon')):''}${r==='soon'?tag('warn',tt('renewSoon')):r==='exp'?tag('bad',tt('ctrExp')):''}${c==='ok'&&!['soon','exp'].includes(r)?tag('ok',tt('inGood')):''}</span>`})}).join('')}</div>`}
-function venDlg(id){st.dlgRefresh=()=>venDlg(id);const v=vend(id),ws=WOS.filter(w=>w.ven===v.id),as=ASSETS.filter(a=>a.ven===v.id),sm=slaMet(v),c=coiState(v);
+function venDlg(id){const v=vend(id);if(!v)return closeDlg();st.dlgRefresh=()=>venDlg(id);const ws=WOS.filter(w=>w.ven===v.id),as=ASSETS.filter(a=>a.ven===v.id),sm=slaMet(v),c=coiState(v);
  openDlg(head(esc(v.name))+`<div class="dlg-body fc_dlgb"><div class="btn-row">${tag('neutral',tx(v.trade))}</div>
  ${kv('call',et('phone'),`<a class="fc_a num" dir="ltr" href="tel:${esc(v.phone.replace(/\D/g,''))}">${esc(v.phone)}</a>`)}${kv('mail',et('email'),v.email?`<a class="fc_a" dir="ltr" href="mailto:${esc(v.email)}">${esc(v.email)}</a>`:'\u2014')}
  ${kv('shield',et('coi'),v.coi?esc(tt(c==='exp'?'coiExpOn':'coiUntil',{d:fFull(v.coi)}))+' '+(c==='exp'?tag('bad',tt('coiExp')):c==='soon'?tag('warn',tt('coiSoon')):tag('ok',tt('inGood'))):et('coiNone'))}
  ${kv('description',et('contract'),v.end?esc(tt('ctrLine',{a:fDay(v.start),b:fFull(v.end),c:money(v.val)}))+' \u00b7 '+esc(tt('renew_'+v.renew)):et('noContract'))}
  ${kv('timer',et('sla'),esc(tt('slaH',{n:v.sla}))+(sm!=null?' \u00b7 '+esc(tt('slaMet',{n:sm})):''))}
  ${as.length?`<div class="divider"></div>${sh(tt('servicesAssets'))}${as.map(a=>`<button class="fc_leaf st" data-act="fc_asset" data-id="${a.id}">${ms(CAT_IC[a.cat])}<span class="grow t-body-m">${esc(tx(a.name))}</span><span class="t-body-s muted num">${a.tag}</span></button>`).join('')}`:''}
- <div class="divider"></div>${sh(tt('vendWOs'),`<span class="t-label-m muted num">${ws.filter(isOpen).length}</span>`)}${ws.length?`<div class="list fc_mini">${ws.slice(0,6).map(w=>woRow(w)).join('')}</div>`:`<p class="t-body-m muted">${et('noneYet')}</p>`}
+ ${filesCard('vendor',v.id,tt('vendDocs'),true)}<div class="divider"></div>${sh(tt('vendWOs'),`<span class="t-label-m muted num">${ws.filter(isOpen).length}</span>`)}${ws.length?`<div class="list fc_mini">${ws.slice(0,6).map(w=>woRow(w)).join('')}</div>`:`<p class="t-body-m muted">${et('noneYet')}</p>`}
  </div><div class="dlg-foot">${btn('text','fc_venEdit',tt('edit'),'edit',{id})}${c!=='ok'?btn('tonal','fc_coiReq',tt('reqCOI'),'mail',{id}):''}${btn('filled','fc_woNew',tt('assignWO'),'add',{ven:id})}</div>`)}
 function venForm(e={}){st.redraw=venForm;const f=st.f;
  dlgForm(f.id?tt('editVendor'):tt('addVendor'),fld(tt('fName')+' *',inp('name','text','maxlength="60" data-autofocus'),e.name)+fld(tt('trade'),inp('trade','text','maxlength="40"'))+
@@ -520,26 +525,8 @@ function bkDlg(id){const b=BK.find(x=>x.id===id);if(!b)return closeDlg();st.dlgR
  ${f.total?kv('payments',et('fees'),esc(tt('feeBreak',{r:money(f.rent),h:f.h,k:money(f.kitchen),d:money(f.dep)}))+' \u00b7 '+tag('neutral',tt('dep_'+b.deposit))):''}
  ${is.hard.map(i=>`<div class="fc_errbox" role="alert">${ms('warning')}<span>${esc(issueTxt(i))}</span></div>`).join('')}${is.warn.map(i=>`<div class="fc_warnbox">${ms('info')}<span>${esc(issueTxt(i))}</span></div>`).join('')}
  ${ws.length?`<div class="divider"></div>${sh(tt('setupWOs'))}<div class="list fc_mini">${ws.map(w=>woRow(w)).join('')}</div>`:hasSetup(b)&&b.status==='pending'?`<p class="t-body-s muted">${ms('auto_awesome','sm')} ${et('autoSetup')}</p>`:''}
+ ${filesCard('booking',b.id,tt('bkDocs'),b.type==='rental')}${wfBox({module:'facility',entity:'booking',entityId:b.id,entityLabel:tx(b.title)+' \u00b7 '+fDay(b.day)})}
  </div><div class="dlg-foot">${b.status==='pending'?btn('text','fc_bkNo',tt('decline'),'',{id})+btn('filled','fc_bkOk',tt('approve'),'',{id},is.hard.length?'disabled':''):btn('text','fc_bkDel',tt(b.series?'cancelOne':'bkCancel'),'',{id})+btn('filled','closeDlg',tt('done'))}</div>`)}
-function bkForm(e={}){st.redraw=bkForm;const f=st.f,pub=false;const rooms=bookable();
- const tog=k=>`<button type="button" class="chip st ${f['su_'+k]?'on':''}" data-act="fc_fset" data-k="su_${k}" data-v="${f['su_'+k]?'':'1'}" aria-pressed="${!!f['su_'+k]}">${f['su_'+k]?ms('check'):''}${et('su_'+k)}</button>`;
- dlgForm(pub?tt('pubReq'):tt('book'),`${pub?`<div class="phone-note">${ms('public','muted')}<div class="t-body-m muted">${et('pubNote')}</div></div>`:''}`+
-  fld(tt('fEvent')+' *',inp('title','text','maxlength="80" data-autofocus'),e.title,tt('hEvent'))+
-  (pub?r2(fld(tt('fName')+' *',inp('org','text','autocomplete="name"'),e.org),fld(tt('contactL')+' *',inp('contact','text','dir="ltr" autocomplete="email"'),e.contact,tt('contactH2'))):'')+
-  r2(fld(tt('fRoom'),sel('room',rooms.map(id=>[id,`${roomN(id)} (${room(id).cap})`]))),fld(tt('fDate')+' *',inp('day','date'),e.day))+
-  r2(fld(tt('fStart')+' *',inp('s','time','step="900"'),e.s),fld(tt('fEnd')+' *',inp('e','time','step="900"'),e.e))+
-  (e.clash?`<div class="fc_errbox" role="alert">${ms('event_busy')}<div>${e.clash.map(x=>`<div>${esc(x)}</div>`).join('')}<div class="fc_free">${e.free&&e.free.length?et('freeRooms')+' '+e.free.map(r=>`<button type="button" class="chip st" data-act="fc_fset" data-k="room" data-v="${r}">${esc(roomN(r))}</button>`).join(''):''}</div></div></div>`:'')+
-  (e.warn&&e.warn.length?`<div class="fc_warnbox">${ms('info')}<div>${e.warn.map(x=>`<div>${esc(x)}</div>`).join('')}</div></div>`:'')+
-  (pub?'':r2(fld(tt('fOrg')+' *',inp('org','text','maxlength="60"'),e.org),fld(tt('contact'),inp('contact','text','dir="ltr"'))))+
-  r2(fld(tt('fPeople')+' *',inp('ppl','number','min="1" inputmode="numeric"'),e.ppl),pub?fld(tt('evType'),sel('etype',['nikah','aqiqah','meeting','class','other'].map(k=>[k,tt('et_'+k)]))):fld(tt('bkType'),sel('type',[['internal',tt('internal')],['rental',tt('rental')]])))+
-  `<div><div class="t-label-m muted fc_lbl">${et('setupReq')}</div><div class="chips fc_wrap">${tog('av')}${tog('partition')}${tog('kitchen')}</div></div>`+
-  r2(fld(tt('nChairsL'),inp('chairs','number','min="0" inputmode="numeric"'),e.chairs),fld(tt('nTablesL'),inp('tables','number','min="0" inputmode="numeric"'),e.tables))+
-  (pub?'':r2(fld(tt('setupMins'),sel('setupMins',[0,30,45,60,90,120].map(n=>[n,tt('mins',{n})]))),fld(tt('tearMins'),sel('tearMins',[0,30,45,60,90].map(n=>[n,tt('mins',{n})])))))+
-  (pub?'':r2(fld(tt('repeat'),sel('rep',[['none',tt('rec_none')],['week',tt('rec_week')]])),f.rep==='week'?fld(tt('until')+' *',inp('until','date'),e.until):'<span></span>'))+
-  (e.series?`<div class="fc_warnbox">${ms('event_busy')}<div>${esc(e.series)}</div></div>`:'')+(f.rep==='week'&&f.skipShown?ckF('skip',tt('skipClash')):'')+
-  fld(tt('fSetup'),ta('notes',tt('phSetup')))+(pub?`<div class="total-row">${esc(tt('estFee'))}<b class="num">${money(fee(formBk()||{type:'none'}).total||0)}</b></div>`+ckF('agree',tt('agreePolicy'),e.agree):segF('status',tt('fStatus'),[['ok',tt('confirmed')],['pending',tt('pendingReq')]])),
-  pub?'fc_bkPubSave':'fc_bkSave',pub?tt('sendReq'):tt('bookBtn'),e)}
-function formBk(){const f=st.f,day=pd(f.day),s=toM(f.s),e=toM(f.e);if(!day||s==null||e==null)return null;return{room:f.room,day,s,e,ppl:+f.ppl||0,type:f.pub?'rental':f.type,setup:{chairs:+f.chairs||0,tables:+f.tables||0,av:!!f.su_av,partition:!!f.su_partition,kitchen:!!f.su_kitchen},setupMins:f.pub?(f.su_kitchen||+f.chairs?60:30):+f.setupMins||0,tearMins:f.pub?(f.su_kitchen||+f.chairs?60:30):+f.tearMins||0}}
 
 
 /* ---------- safety and compliance (California) ---------- */
@@ -576,7 +563,7 @@ function compDlg(id,e={}){st.dlgRefresh=()=>compDlg(id);const c=COMP.find(x=>x.i
  openDlg(head(et('compliance'))+`<div class="dlg-body fc_dlgb"><div class="t-title-l fc_wot">${esc(tx(c.title))}</div><div class="btn-row">${tag(COMP_T[s],tt('cs_'+s))}${c.verified?tag('ok',tt('srcChecked'),'verified'):tag('warn',tt('verifyShort'),'help')}</div>
  ${kv('menu_book',et('source'),`<a class="fc_a" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.src)}</a>`)}${kv('history',et('lastDone'),c.last?esc(fFull(c.last)):'\u2014')}${kv('event',et('nextDue'),esc(fFull(compNext(c)))+' '+`<span class="muted">(${esc(rel(compNext(c)))})</span>`)}${kv('autorenew',et('interval'),esc(c.months===1?tt('cMonthly'):tt('cEvery',{n:c.months})))}${v?kv('storefront',et('vendor'),`<button class="fc_link st" data-act="fc_ven" data-id="${v.id}">${esc(v.name)}</button>`+(coiState(v)!=='ok'?' '+tag('bad',tt('coiExp')):'')):''}
  ${c.verified?'':`<div class="fc_warnbox">${ms('help')}<span>${et('verifyLong')}</span></div>`}<p class="t-body-s muted">${et('cIntervalNote')}</p>
- <div class="divider"></div><div class="t-title-m">${et('recordDone')}</div><form class="form fc_f fc_mt8" novalidate>${r2(fld(tt('fDate')+' *',inp('date','date'),e.date),fld(tt('fNote'),inp('note','text','maxlength="80"')))}</form>
+ ${filesCard('compliance',c.id,tt('compDocs'))}<div class="divider"></div><div class="t-title-m">${et('recordDone')}</div><form class="form fc_f fc_mt8" novalidate>${r2(fld(tt('fDate')+' *',inp('date','date'),e.date),fld(tt('fNote'),inp('note','text','maxlength="80"')))}</form>
  ${disclaimer()}</div><div class="dlg-foot">${btn('text','fc_compWO',tt('makeWO'),'add_task',{id})}${btn('filled','fc_compSave',tt('recordBtn'),'task_alt',{id})}</div>`)}
 
 /* ---------- dashboard and reports ---------- */
@@ -588,9 +575,9 @@ function stats(){const open=openWOs(),done90=WOS.filter(w=>w.status==='done'&&w.
  const byT={};open.forEach(w=>byT[w.type]=(byT[w.type]||0)+1);
  const months=[...Array(6)].map((_,i)=>addM(new Date(TODAY.getFullYear(),TODAY.getMonth(),1),i-5));const created=months.map(m=>WOS.filter(w=>w.created.getMonth()===m.getMonth()&&w.created.getFullYear()===m.getFullYear()).length),closed=months.map(m=>WOS.filter(w=>w.done&&w.done.getMonth()===m.getMonth()&&w.done.getFullYear()===m.getFullYear()).length);
  return{open,buckets,avgDays,comp,spend,top,byT,months,created,closed}}
-function vDash(){if(!WOS.length&&!ASSETS.length&&!ROOMS.length&&!REQS.length)return MH.emptyView('home_repair_service',tt('emDashT'),tt('emDashS'),canE()?`<div class="btn-row">${btn('filled','fc_sec',tt('sec_loc'),'map',{v:'loc'})}${btn('tonal','fc_woNew',tt('newWO'),'add')}</div>`:'');const S2=stats(),mxB=Math.max(...S2.buckets,1),mxT=Math.max(...Object.values(S2.byT),1),mxM=Math.max(...S2.created,...S2.closed,1);
+function vDash(){if(!WOS.length&&!ASSETS.length&&!ROOMS.length&&!REQS.length)return MH.emptyView('home_repair_service',tt('emDashT'),tt('emDashS'),canE()?`<div class="btn-row">${btn('filled','fc_wzCampus',tt('wzCampusT'),'domain_add')}${btn('tonal','fc_woNew',tt('newWO'),'add')}</div>`:'')+MH.onboardingCard('facility');const S2=stats(),mxB=Math.max(...S2.buckets,1),mxT=Math.max(...Object.values(S2.byT),1),mxM=Math.max(...S2.created,...S2.closed,1);
  const att=attention();
- return`<div class="grid g2 g4">${kpi('assignment',S2.open.length,tt('backlog'),tt('urgentN',{n:S2.open.filter(w=>w.pri==='high').length}),'','fc_go',{sec:'wo'})}${kpi('timelapse',S2.avgDays.toFixed(1),tt('avgDays'),tt('last90'))}${kpi('verified',S2.comp.pct+'%',tt('pmComp'),tt('pmCompS',{a:S2.comp.ok,b:S2.comp.total}),S2.comp.pct<90?'alert':'','fc_go',{sec:'pm'})}${kpi('payments',money(Math.round(S2.spend)),tt('spendYear'),tt('spendYearS'))}</div>
+ return`${MH.onboardingCard('facility')}<div class="grid g2 g4">${kpi('assignment',S2.open.length,tt('backlog'),tt('urgentN',{n:S2.open.filter(w=>w.pri==='high').length}),'','fc_go',{sec:'wo'})}${kpi('timelapse',S2.avgDays.toFixed(1),tt('avgDays'),tt('last90'))}${kpi('verified',S2.comp.pct+'%',tt('pmComp'),tt('pmCompS',{a:S2.comp.ok,b:S2.comp.total}),S2.comp.pct<90?'alert':'','fc_go',{sec:'pm'})}${kpi('payments',money(Math.round(S2.spend)),tt('spendYear'),tt('spendYearS'))}</div>
  <div class="fc_cols fc_mt"><section class="card outlined">${sh(tt('needsAttn'))}${att.length?`<div class="list fc_mini">${att.slice(0,7).map(row).join('')}</div>`:empty(tt('allClear'))}</section>
  <section class="card outlined">${sh(tt('backlogAge'))}${[tt('age1'),tt('age2'),tt('age3')].map((l,i)=>hbar(l,S2.buckets[i],mxB,String(S2.buckets[i]),i===2&&S2.buckets[2]?'bad':'')).join('')}<div class="divider"></div>${sh(tt('openByType'))}${Object.entries(S2.byT).sort((a,b)=>b[1]-a[1]).map(([k,n])=>hbar(tt('type_'+k),n,mxT,String(n))).join('')}</section></div>
  <div class="fc_cols fc_mt"><section class="card outlined">${sh(tt('createdClosed'))}<div class="fc_vbars fc_pair">${S2.months.map((m,i)=>`<div class="fc_vb"><div class="fc_vbt2"><i class="a" style="height:${S2.created[i]/mxM*100}%" title="${S2.created[i]}"></i><i class="b" style="height:${S2.closed[i]/mxM*100}%" title="${S2.closed[i]}"></i></div><b class="t-body-s">${esc(fMs(m))}</b><span class="t-body-s muted num">${S2.created[i]}/${S2.closed[i]}</span></div>`).join('')}</div><div class="fc_legend"><span><i class="open"></i>${et('createdL')}</span><span><i class="done"></i>${et('closed')}</span></div></section>
@@ -605,6 +592,201 @@ function attention(){const A2=[];
  const pb=BK.filter(b=>b.status==='pending'&&dd(b.day)>=0).length;if(pb)A2.push({icon:'meeting_room',tone:'pri',title:tt('attBk',{n:pb}),sub:tt('attBkS'),act:'fc_goTab',data:{sec:'book',tab:'req'},trail:tag('info',tt('review'))});
   return A2}
 
+/* ---------- guided flows (MH.wizard): one decision per step, review before saving, draft kept if closed ----------
+   Campus setup: Limble / UpKeep "Locations" hierarchy (building > floor > room) created up front.
+   New asset + PM plan: Limble "Add asset" \u2192 "Add PM", MaintainX asset + recurring work order.
+   Work order: MaintainX / UpKeep create-work-order form (what, where, priority, assignee, checklist, photos).
+   Room booking: Skedda / EMS / FMX space request (event, room and time with conflict check, setup, review). */
+const F=o=>MH.field(o),VL=id=>MH.val(id);
+const remember=o=>Object.assign(st.last,o);
+const PEND={};let pendSeq=0;
+/* after a guided save: say so, reload the module data (old data stays on screen) and optionally open the new record */
+function afterSave(msg,icon,then){snack(msg,icon||'check_circle');if(then)st.afterLoad=then;MH.refresh('facility.');}
+const wzSw=(id,on,label,sub,show)=>`<div class="switch-row fc_wsw"><div><div class="t-body-l">${esc(label)}</div>${sub?`<div class="t-body-s muted">${esc(sub)}</div>`:''}</div><button type="button" id="${id}" class="switch st ${on?'on':''}" data-act="fc_wzSw" ${show?`data-show="${show}"`:''} role="switch" aria-checked="${!!on}" aria-label="${esc(label)}"></button></div>`;
+const wzCheck=(k,on,label)=>`<button type="button" class="check-row st" data-act="fc_wzTog" data-k="${esc(k)}" role="checkbox" aria-checked="${!!on}"><span class="cb ${on?'on':''}">${on?ms('check'):''}</span><span class="lbl">${esc(label)}</span></button>`;
+const wzErr=m=>m?`<div class="fc_ferr" role="alert">${esc(m)}</div>`:'';
+const catOpts=()=>Object.keys(CAT_IC).map(c=>[c,tt('c_'+c)]);
+const fieldDL=()=>peopleDL().replace('id="fc_people"','id="fc_w_people"');
+const optOf=(opts,v)=>{const o=opts.find(x=>String(x[0])===String(v));return o?o[1]:''};
+
+/* ===== 1. Set up buildings and rooms ===== */
+/* [key, room kind, ticked by default, bookable, English, Arabic]: the rooms most masjids have */
+const CAMPUS=[['prayer','prayer',1,0,'Main prayer hall','\u0627\u0644\u0645\u0635\u0644\u0649 \u0627\u0644\u0631\u0626\u064a\u0633\u064a'],['sisters','prayer',1,0,"Sisters' prayer area",'\u0645\u0635\u0644\u0649 \u0627\u0644\u0646\u0633\u0627\u0621'],['wuduM','wudu',1,0,'Wudu area (brothers)','\u0645\u0643\u0627\u0646 \u0627\u0644\u0648\u0636\u0648\u0621 (\u0627\u0644\u0631\u062c\u0627\u0644)'],['wuduW','wudu',1,0,'Wudu area (sisters)','\u0645\u0643\u0627\u0646 \u0627\u0644\u0648\u0636\u0648\u0621 (\u0627\u0644\u0646\u0633\u0627\u0621)'],['rest','rest',1,0,'Restrooms','\u062f\u0648\u0631\u0627\u062a \u0627\u0644\u0645\u064a\u0627\u0647'],['hall','hall',1,1,'Multipurpose hall','\u0627\u0644\u0642\u0627\u0639\u0629 \u0645\u062a\u0639\u062f\u062f\u0629 \u0627\u0644\u0623\u063a\u0631\u0627\u0636'],['class','class',1,1,'Classroom','\u0641\u0635\u0644 \u062f\u0631\u0627\u0633\u064a'],['kitchen','kitchen',0,0,'Kitchen','\u0627\u0644\u0645\u0637\u0628\u062e'],['office','office',1,0,'Office','\u0627\u0644\u0645\u0643\u062a\u0628'],['store','store',0,0,'Storage room','\u0627\u0644\u0645\u062e\u0632\u0646'],['mech','mech',0,0,'Mechanical room','\u063a\u0631\u0641\u0629 \u0627\u0644\u0645\u0639\u062f\u0627\u062a'],['park','park',0,0,'Parking lot','\u0645\u0648\u0642\u0641 \u0627\u0644\u0633\u064a\u0627\u0631\u0627\u062a']];
+const campusName=x=>MH.lang==='ar'?x[5]:x[4];
+const campusBldg=v=>BLDG.find(b=>b.n.trim().toLowerCase()===String(v.bname||'').trim().toLowerCase());
+function campusRooms(v){const out=[];CAMPUS.filter(x=>v.pick.includes(x[0])).forEach(x=>{
+ if(x[0]==='class'){const n=Math.max(1,+v.classes||1);for(let i=1;i<=n;i++)out.push({name:n>1?campusName(x)+' '+i:campusName(x),kind:x[1],bookable:!!x[3],cap:0})}
+ else out.push({name:campusName(x),kind:x[1],bookable:!!x[3],cap:x[0]==='prayer'?(+v.cap||0):0})});
+ const have=new Set(ROOMS.filter(r=>campusBldg(v)&&r.b===campusBldg(v).id).map(r=>r.n.toLowerCase()));return out.filter(r=>!have.has(r.name.toLowerCase()))}
+function campusWizard(){return MH.wizard({id:'facility.campus',title:tt('wzCampusT'),finishLabel:tt('wzCampusGo'),
+ initial:{bname:BLDG.length?'':tt('defBldg'),floor:tt('defFloor'),pick:CAMPUS.filter(x=>x[2]).map(x=>x[0]),cap:'',classes:'2'},
+ steps:[
+  {id:'bld',title:tt('building'),sub:tt('wzBldSub'),
+   render:(v,e)=>F({id:'fc_w_bname',label:tt('fName'),value:v.bname,err:e.bname,autofocus:true,help:BLDG.length?tt('hBldExisting',{n:BLDG.map(b=>b.n).join(MH.lang==='ar'?'\u060c ':', ')}):tt('hBuilding'),attrs:'maxlength="80" list="fc_w_blds" autocomplete="off"'})+`<datalist id="fc_w_blds">${BLDG.map(b=>`<option value="${esc(b.n)}">`).join('')}</datalist>`
+    +F({id:'fc_w_floor',label:tt('floor'),value:v.floor,err:e.floor,help:tt('hFloor'),attrs:'maxlength="40" list="fc_w_floors" autocomplete="off"'})+`<datalist id="fc_w_floors">${[...new Set(ROOMS.map(r=>r.fl))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`,
+   read:()=>({bname:VL('fc_w_bname'),floor:VL('fc_w_floor')}),
+   validate:v=>{const e={};if(!v.bname)e.bname=tt('eName');if(!v.floor)e.floor=tt('eFloor');return e},
+   summary:v=>[[tt('fName'),esc(v.bname)+(campusBldg(v)?` <span class="muted">\u00b7 ${et('existingB')}</span>`:'')],[tt('floor'),esc(v.floor)]]},
+  {id:'rooms',title:tt('wzRoomsStep'),sub:tt('wzRoomsSub'),
+   render:(v,e)=>`<div class="fc_wpick" role="group" aria-label="${et('wzRoomsStep')}">${CAMPUS.map(x=>wzCheck(x[0],v.pick.includes(x[0]),campusName(x))).join('')}</div>${wzErr(e.pick)}`
+    +r2(F({id:'fc_w_cap',kind:'number',label:tt('wzHallCap'),value:v.cap,err:e.cap,optional:true,help:tt('hHallCap'),attrs:'min="0" inputmode="numeric"'}),F({id:'fc_w_classes',kind:'number',label:tt('wzClasses'),value:v.classes,err:e.classes,attrs:'min="1" max="30" inputmode="numeric"'})),
+   read:()=>({pick:[...document.querySelectorAll('#dlg [data-act="fc_wzTog"][aria-checked="true"]')].map(b=>b.dataset.k),cap:VL('fc_w_cap'),classes:VL('fc_w_classes')}),
+   validate:v=>{const e={};if(!v.pick.length)e.pick=tt('ePickRoom');if(!intOk(v.cap))e.cap=tt('eNum');if(v.pick.includes('class')&&!(Number.isInteger(+v.classes)&&+v.classes>=1&&+v.classes<=30))e.classes=tt('eClasses');if(!e.pick&&!campusRooms(v).length)e.pick=tt('eAllExist');return e},
+   summary:v=>{const rs=campusRooms(v);return[[tt('wzRoomsN',{n:rs.length}),esc(rs.map(r=>r.name).join(MH.lang==='ar'?'\u060c ':', '))],[tt('bookableL'),esc(rs.filter(r=>r.bookable).map(r=>r.name).join(MH.lang==='ar'?'\u060c ':', '))]]}}],
+ onFinish:async v=>{const rooms=campusRooms(v);let bid=v._bid||(campusBldg(v)||{}).id;
+  if(!bid){const r=await dbm('FcAddBuilding',{name:v.bname});bid=v._bid=r.fcBuilding_insert.id}
+  v._made=v._made||[];
+  for(const r of rooms){if(v._made.includes(r.name))continue;await dbm('FcAddRoom',{buildingId:bid,floor:v.floor,name:r.name,kind:r.kind,capacity:r.cap,sqft:0,bookable:r.bookable,rentalRateCents:0});v._made.push(r.name)}
+  st.floor=bid+'|'+v.floor;st.room='';afterSave(tt('wzCampusDone',{n:v._made.length}),'meeting_room');goSec('loc');return true}})}
+const intOk=(x,min=0)=>x===''||x==null||(Number.isInteger(+x)&&+x>=min);
+
+/* ===== 2. New asset, with its preventive maintenance schedule ===== */
+const PROC_CAT={hvac:'hvac',safety:'safety',plumb:'plumb',veh:'veh',bldg:'bldg',sec:'sec',floor:'jan'};
+function astWizard(){loadProcs(()=>{});return MH.wizard({id:'facility.asset',title:tt('addAsset'),finishLabel:tt('wzAssetGo'),
+ initial:{name:'',cat:st.last.cat||'hvac',room:st.last.room&&room(st.last.room)?st.last.room:'',ven:'',cond:'good',buy:iso(TODAY),warr:'',cost:'',life:'15',repl:'',mu:'',pm:true,pmTitle:'',freq:'quarter',next:iso(add(TODAY,30)),lead:'7',who:'',steps:''},
+ steps:[
+  {id:'what',title:tt('wzWhat'),sub:tt('wzAssetSub'),
+   render:(v,e)=>F({id:'fc_w_name',label:tt('fName'),value:v.name,err:e.name,autofocus:true,help:tt('hAssetName'),attrs:'maxlength="70"'})
+    +r2(F({id:'fc_w_cat',kind:'select',label:tt('cat'),value:v.cat,options:catOpts()}),F({id:'fc_w_room',kind:'select',label:tt('fLoc'),value:v.room,options:roomOpts(),err:e.room,optional:!ROOMS.length}))
+    +F({id:'fc_w_ven',kind:'select',label:tt('vendor'),value:v.ven,options:venOpts(),optional:true,help:tt('hAssetVen')}),
+   read:()=>({name:VL('fc_w_name'),cat:VL('fc_w_cat'),room:VL('fc_w_room'),ven:VL('fc_w_ven')}),
+   validate:v=>{const e={};if(!v.name)e.name=tt('eName');if(!v.room&&ROOMS.length)e.room=tt('eLoc');return e},
+   summary:v=>[[tt('fName'),esc(v.name)],[tt('cat'),esc(tt('c_'+v.cat))],[tt('fLoc'),v.room?esc(roomPath(v.room)):''],[tt('vendor'),v.ven&&vend(v.ven)?esc(vend(v.ven).name):'']]},
+  {id:'buy',title:tt('wzBuyStep'),sub:tt('wzBuySub'),
+   render:(v,e)=>r2(F({id:'fc_w_cond',kind:'select',label:tt('cond'),value:v.cond,options:['good','fair','repair','out'].map(c=>[c,tt('k_'+c)])}),F({id:'fc_w_buy',kind:'date',label:tt('purchased'),value:v.buy,err:e.buy,help:tt('hBuy')}))
+    +r2(F({id:'fc_w_warr',kind:'date',label:tt('fWarr'),value:v.warr,err:e.warr,optional:true}),F({id:'fc_w_cost',kind:'number',label:tt('fCost'),value:v.cost,err:e.cost,optional:true,attrs:'min="0" step="0.01" inputmode="decimal"'}))
+    +r2(F({id:'fc_w_life',kind:'number',label:tt('fLife'),value:v.life,err:e.life,help:tt('hLife'),attrs:'min="1" max="60" inputmode="numeric"'}),F({id:'fc_w_repl',kind:'number',label:tt('replCost'),value:v.repl,err:e.repl,optional:true,help:tt('hRepl'),attrs:'min="0" step="0.01" inputmode="decimal"'}))
+    +F({id:'fc_w_mu',kind:'select',label:tt('meterUnit'),value:v.mu,options:[['',tt('none')],['h',tt('u_h')],['mi',tt('u_mi')]],help:tt('hMeter')}),
+   read:()=>({cond:VL('fc_w_cond'),buy:VL('fc_w_buy'),warr:VL('fc_w_warr'),cost:VL('fc_w_cost'),life:VL('fc_w_life'),repl:VL('fc_w_repl'),mu:VL('fc_w_mu')}),
+   validate:v=>{const e={},b=pd(v.buy),w=pd(v.warr),life=+v.life;if(!b)e.buy=tt('eDate');else if(dd(b)>0)e.buy=tt('eFuture');if(v.warr&&!w)e.warr=tt('eDate');else if(b&&w&&w<b)e.warr=tt('eWarr');if(v.cost!==''&&!(+v.cost>=0))e.cost=tt('eCost');if(v.repl!==''&&!(+v.repl>=0))e.repl=tt('eCost');if(!Number.isInteger(life)||life<1||life>60)e.life=tt('eLife');return e},
+   summary:v=>[[tt('cond'),esc(tt('k_'+v.cond))],[tt('purchased'),pd(v.buy)?esc(fFull(pd(v.buy))):''],[tt('fWarr'),pd(v.warr)?esc(fFull(pd(v.warr))):''],[tt('fCost'),v.cost!==''?esc(m2(+v.cost)):''],[tt('fLife'),esc(tt('lifeYears',{n:v.life}))],[tt('meterUnit'),v.mu?esc(tt('u_'+v.mu)):'']]},
+  {id:'pm',title:tt('wzPmStep'),sub:tt('wzPmSub'),
+   render:(v,e)=>{const pc=PROC_CAT[v.cat],procs=st.procs.status==='ok'&&pc?st.procs.list.filter(p=>p.cat===pc):[];
+    return wzSw('fc_w_pm',v.pm,tt('wzPmOn'),tt('wzPmOnS'),'fc_w_pmbox')+`<div id="fc_w_pmbox" class="form" ${v.pm?'':'hidden'}>`
+    +F({id:'fc_w_pmt',label:tt('fPMTitle'),value:v.pmTitle||tt('pmDefT',{n:v.name}),err:e.pmTitle,attrs:'maxlength="90"'})
+    +r2(F({id:'fc_w_freq',kind:'select',label:tt('fFreq'),value:v.freq,options:['week','month','quarter','half','year','ramadan'].map(k=>[k,tt('fr_'+k)])}),F({id:'fc_w_next',kind:'date',label:tt('fFirst'),value:v.next,err:e.next}))
+    +r2(F({id:'fc_w_lead',kind:'number',label:tt('fLead'),value:v.lead,err:e.lead,help:tt('hLead'),attrs:'min="0" max="60" inputmode="numeric"'}),F({id:'fc_w_who',label:tt('fWho'),value:v.who,optional:true,attrs:'list="fc_w_people" maxlength="80" autocomplete="off"'})+fieldDL())
+    +(procs.length?`<div class="fc_wproc"><span class="t-body-s muted">${et('wzProcHint')}</span>${procs.map(p=>btn('text','fc_wzProc',tt('useProc',{t:L(p.title)}),'checklist',{p:p.id})).join('')}</div>`:'')
+    +F({id:'fc_w_steps',kind:'textarea',label:tt('fSteps'),value:v.steps,help:tt('hSteps')})+'</div>'},
+   read:()=>({pm:VL('fc_w_pm'),pmTitle:VL('fc_w_pmt'),freq:VL('fc_w_freq'),next:VL('fc_w_next'),lead:VL('fc_w_lead'),who:VL('fc_w_who'),steps:VL('fc_w_steps')}),
+   validate:v=>{if(!v.pm)return null;const e={},nx=pd(v.next),ld=+v.lead;if((v.pmTitle||'').length<3)e.pmTitle=tt('eTitle');if(!nx)e.next=tt('eDate');else if(dd(nx)<0)e.next=tt('ePast');if(v.lead===''||!Number.isInteger(ld)||ld<0||ld>60)e.lead=tt('eLead');return e},
+   summary:v=>v.pm?[[tt('fPMTitle'),esc(v.pmTitle)],[tt('fFreq'),esc(tt('fr_'+v.freq))],[tt('fFirst'),pd(v.next)?esc(fFull(pd(v.next))):''],[tt('fWho'),esc(v.who)],[tt('fSteps'),stepsOf(v.steps).length?esc(tt('nSteps',{n:stepsOf(v.steps).length})):'']]:[[tt('wzPmStep'),et('wzPmNone')]]}],
+ onFinish:async v=>{remember({cat:v.cat,room:v.room});let id=v._aid;
+  if(!id){v._tag=nextTag();const r=await dbm('FcAddAsset',{tag:v._tag,name:v.name,category:v.cat,roomId:v.room||null,condition:v.cond,vendorId:v.ven||null,purchasedOn:v.buy,costCents:cents(v.cost),lifeYears:+v.life,replacementCents:cents(v.repl||v.cost),warrantyEnds:v.warr||null,meterUnit:v.mu||null});id=v._aid=r.fcAsset_insert.id}
+  if(v.pm&&!v._pm){await dbm('FcAddPm',{title:v.pmTitle,trigger:'time',frequency:v.freq,nextDue:v.next,leadDays:+v.lead,meterAssetId:null,everyUnits:null,lastAt:null,roomId:v.room||null,assetId:id,assignee:v.who||null,vendorId:null,priority:'med',steps:stepsOf(v.steps).join('\n')||null});v._pm=1}
+  afterSave(v.pm?tt('wzAssetDonePm',{c:v._tag}):tt('assetAdded',{c:v._tag}),'qr_code_2',()=>assetDlg(id));return true}})}
+
+/* ===== 3. New work order (also "edit, then approve" for a problem report) ===== */
+const PRI_DUE={high:0,med:3,low:7};
+const dueFor=p=>iso(add(TODAY,PRI_DUE[p]??3));
+function woWizard(){const w=MH.wizard({id:'facility.wo',title:tt('newWO'),finishLabel:tt('create'),
+ initial:{title:'',desc:'',type:'repair',recur:'none',pri:'med',room:st.last.room&&room(st.last.room)?st.last.room:'',asset:'',who:'',team:st.last.team||'maint',ven:'',due:'',dueAuto:true,steps:'',ph:[],rq:''},
+ steps:[
+  {id:'what',title:tt('wzWoWhat'),sub:tt('wzWoWhatS'),
+   render:(v,e)=>`${v.rq?`<div class="fc_okbox">${ms('inbox')}<span>${et('wzFromReq')}</span></div>`:''}`+F({id:'fc_w_title',label:tt('fTitle'),value:v.title,err:e.title,autofocus:true,help:tt('hTitle'),attrs:'maxlength="90"'})
+    +F({id:'fc_w_desc',kind:'textarea',label:tt('fDesc'),value:v.desc,attrs:'maxlength="1000"'})
+    +r2(F({id:'fc_w_room',kind:'select',label:tt('fLoc'),value:v.room,options:roomOpts(),err:e.room,optional:!ROOMS.length}),F({id:'fc_w_asset',kind:'select',label:tt('fAsset'),value:v.asset,options:assetOpts(),help:ASSETS.length?tt('hWoAsset'):''}))
+    +F({id:'fc_w_type',kind:'select',label:tt('fType'),value:v.type,options:['repair','pm','setup','safety','project'].map(k=>[k,tt('type_'+k)])}),
+   read:()=>({title:VL('fc_w_title'),desc:VL('fc_w_desc'),room:VL('fc_w_room'),asset:VL('fc_w_asset'),type:VL('fc_w_type')}),
+   validate:v=>{const e={};if((v.title||'').length<3)e.title=tt('eTitle');if(!v.room&&ROOMS.length)e.room=tt('eLoc');return e},
+   summary:v=>[[tt('fTitle'),esc(v.title)],[tt('fDesc'),esc(v.desc)],[tt('fLoc'),v.room?esc(roomPath(v.room)):''],[tt('fAsset'),v.asset&&asset(v.asset)?esc(tx(asset(v.asset).name)+' \u00b7 '+asset(v.asset).tag):''],[tt('fType'),esc(tt('type_'+v.type))]]},
+  {id:'who',title:tt('wzWoWho'),sub:tt('wzWoWhoS'),
+   render:(v,e)=>{const due=v.dueAuto||!v.due?dueFor(v.pri):v.due;
+    return F({id:'fc_w_pri',kind:'select',label:tt('fPri'),value:v.pri,options:['high','med','low'].map(k=>[k,tt('p_'+k)]),help:tt('hPri')})
+    +r2(F({id:'fc_w_due',kind:'date',label:tt('fDue'),value:due,err:e.due,help:tt('hDue'),attrs:`data-auto="${v.dueAuto||!v.due?1:0}"`}),F({id:'fc_w_recur',kind:'select',label:tt('fRecur'),value:v.recur,options:['none','week','month'].map(k=>[k,tt('rec_'+k)])}))
+    +r2(F({id:'fc_w_who',label:tt('fWho'),value:v.who,optional:true,help:tt('hWho'),attrs:'list="fc_w_people" maxlength="80" autocomplete="off"'})+fieldDL(),F({id:'fc_w_team',kind:'select',label:tt('team'),value:v.team,options:teamOpts()}))
+    +F({id:'fc_w_ven',kind:'select',label:tt('vendor'),value:v.ven,options:venOpts(),optional:true,help:tt('hWoVen')})},
+   read:()=>{const d=$('#fc_w_due');return{pri:VL('fc_w_pri'),due:VL('fc_w_due'),dueAuto:!!(d&&d.dataset.auto==='1'),recur:VL('fc_w_recur'),who:VL('fc_w_who'),team:VL('fc_w_team'),ven:VL('fc_w_ven')}},
+   validate:v=>{const e={},d=pd(v.due);if(!d)e.due=tt('eDate');else if(dd(d)<0)e.due=tt('ePast');return e},
+   summary:v=>[[tt('fPri'),esc(tt('p_'+v.pri))],[tt('fDue'),pd(v.due)?esc(fFull(pd(v.due))):''],[tt('fRecur'),v.recur!=='none'?esc(tt('rec_'+v.recur)):''],[tt('fWho'),esc(v.who)],[tt('team'),esc(tt('team_'+v.team))],[tt('vendor'),v.ven&&vend(v.ven)?esc(vend(v.ven).name):'']]},
+  {id:'list',title:tt('wzWoList'),sub:tt('wzWoListS'),
+   render:v=>{const ok=st.procs.status==='ok';const ph=v.ph.filter(k=>PEND[k]);
+    return F({id:'fc_w_steps',kind:'textarea',label:tt('fSteps'),value:v.steps,help:tt('hSteps'),attrs:`placeholder="${et('phSteps')}"`})
+    +(ok&&st.procs.list.length?`<div class="fc_wproc"><span class="t-body-s muted">${et('wzProcAny')}</span><div class="chips fc_wrap">${st.procs.list.map(p=>`<button type="button" class="chip st" data-act="fc_wzProc" data-p="${esc(p.id)}">${ms('add')}${esc(L(p.title))}</button>`).join('')}</div></div>`:'')
+    +`<div class="fc_wph"><div class="t-title-s">${et('photosDocs')}</div><div class="t-body-s muted">${et('wzPhHelp')}</div>
+     <div class="btn-row">${btn('tonal','fc_wzPick',tt('wzAddPhoto'),'add_a_photo')}${btn('outlined','fc_wzScan',tt('scanDoc'),'document_scanner')}<input type="file" id="fc_w_file" accept="image/*,.heic,.pdf,application/pdf" multiple hidden></div>
+     ${ph.length?`<div class="list fc_mini">${ph.map(k=>{const f=PEND[k];return`<div class="li"><span class="lead sq lo">${ms(/pdf/.test(f.type)?'picture_as_pdf':'image')}</span><span class="grow"><div class="t-body-l fc_ell">${esc(f.name)}</div><div class="t-body-s muted">${esc(tt('wzPhLater'))}</div></span>${ibtn('fc_wzPhDel','close',tt('remove'),{k})}</div>`}).join('')}</div>`:''}</div>`},
+   read:()=>({steps:VL('fc_w_steps')}),
+   summary:v=>{const n=stepsOf(v.steps).length,p=v.ph.filter(k=>PEND[k]).length;return[[tt('fSteps'),n?esc(tt('nSteps',{n})):''],[tt('photosDocs'),p?esc(tt('nFiles',{n:p})):'']]}}],
+ onFinish:async v=>{remember({room:v.room,team:v.team});let id=v._id;
+  if(!id){id=await createWO({title:v.title,desc:v.desc,pri:v.pri,type:v.type,room:v.room,asset:v.asset,who:v.who,team:v.team,ven:v.ven,due:pd(v.due),recur:v.recur,steps:stepsOf(v.steps),src:v.rq?'request':'staff',photoBefore:v.ph.some(k=>PEND[k])});v._id=id;v._n=st.lastN}
+  if(v.rq&&!v._rqDone){await dbm('FcApproveRequest',{id:v.rq,woId:id});v._rqDone=1}
+  const c='WO-'+String(v._n).padStart(4,'0');let failed='';
+  for(const k of v.ph){const f=PEND[k];if(!f)continue;try{await MH.files.upload({module:'facility',entity:'workorder',entityId:id},f,{name:f.name,source:f.fcScan?'scan':'upload'});delete PEND[k]}catch(e){failed=(e&&e.message)||t('genericErr')}}
+  v.ph.forEach(k=>delete PEND[k]);v.ph=[];
+  afterSave(failed?tt('wzWoDoneNoPh',{c,m:failed}):v.rq?tt('reqApproved',{c}):tt('created',{c}),failed?'warning':'assignment',()=>woDlg(id));
+  if(!['wo','my','loc','dash','req'].includes(st.sec))st.sec=v.rq?'req':'wo';st.woF='active';st.woX={};goSec(st.sec);return true}});
+ st.wzWo=w;return w}
+/* the wizard keeps the photos it was given until the work order exists, then uploads them to it */
+function wzAddFiles(files,scan){const w=st.wzWo;if(!w)return;w.read();files.forEach(f=>{if(f.size>MH.files.limits.maxBytes){snack(t('fl_tooBig'),'error');return}const k='p'+(++pendSeq);if(scan)f.fcScan=1;PEND[k]=f;w.v.ph.push(k)});w.draw()}
+function openWoWizard(prefill){loadProcs(()=>{const w=st.wzWo;if(w&&MH.dlgIsOpen()&&$('#dlg [data-step="list"]')){w.read();w.draw()}});
+ const w=woWizard();if(prefill)w.open({...prefill,due:prefill.due||'',dueAuto:!prefill.due,ph:[]});else w.open()}
+
+/* ===== 4. Book a room ===== */
+const bkRooms=()=>{const b=bookable();return b.length?b:ROOMS.filter(r=>!['mech','store','roof','park','circ','wudu','rest'].includes(r.type)).map(r=>r.id)};
+function bkFrom(v){const day=pd(v.day),s=toM(v.s),e=toM(v.e);if(!day||s==null||e==null)return null;return{room:v.room,day,s,e,ppl:+v.ppl||0,type:v.type,setup:{chairs:+v.chairs||0,tables:+v.tables||0,av:!!v.av,partition:!!v.partition,kitchen:!!v.kitchen},setupMins:+v.setupMins||0,tearMins:+v.tearMins||0}}
+/* dates of the booking (one, or weekly until the end date, at most 52) and the ones that clash and will be skipped */
+function bkDates(v,b){if(!b)return{ok:[],bad:[]};if(v.rep!=='week'){return bkIssues(b).hard.length?{ok:[],bad:[b.day]}:{ok:[b.day],bad:[]}}
+ const until=pd(v.until),all=[];if(until)for(let x=b.day;x<=until&&all.length<52;x=add(x,7))all.push(x);const bad=all.filter(x=>bkIssues({...b,day:x}).hard.length);return{ok:all.filter(x=>!bad.includes(x)),bad}}
+function bkWizard(){return MH.wizard({id:'facility.book',title:tt('book'),finishLabel:tt('bookBtn'),
+ initial:{title:'',org:st.last.org||'',contact:'',ppl:'20',type:'internal',room:'',day:iso(dd(st.day)<0?TODAY:st.day),s:'18:00',e:'19:00',rep:'none',until:'',chairs:'',tables:'',av:false,partition:false,kitchen:false,setupMins:'0',tearMins:'0',notes:'',status:'ok'},
+ steps:[
+  {id:'ev',title:tt('wzBkEv'),sub:tt('wzBkEvS'),
+   render:(v,e)=>F({id:'fc_w_title',label:tt('fEvent'),value:v.title,err:e.title,autofocus:true,help:tt('hEvent'),attrs:'maxlength="80"'})
+    +r2(F({id:'fc_w_org',label:tt('fOrg'),value:v.org,err:e.org,attrs:'maxlength="60"'}),F({id:'fc_w_contact',label:tt('contact'),value:v.contact,optional:true,dir:'ltr',help:tt('hBkContact'),attrs:'maxlength="120"'}))
+    +r2(F({id:'fc_w_ppl',kind:'number',label:tt('fPeople'),value:v.ppl,err:e.ppl,attrs:'min="1" inputmode="numeric"'}),F({id:'fc_w_type',kind:'select',label:tt('bkType'),value:v.type,options:[['internal',tt('internal')],['rental',tt('rental')]],help:tt('hRental')})),
+   read:()=>({title:VL('fc_w_title'),org:VL('fc_w_org'),contact:VL('fc_w_contact'),ppl:VL('fc_w_ppl'),type:VL('fc_w_type')}),
+   validate:v=>{const e={};if((v.title||'').length<3)e.title=tt('eTitle');if(!v.org)e.org=tt('eOrg');if(!(Number.isInteger(+v.ppl)&&+v.ppl>=1))e.ppl=tt('eNum1');return e},
+   summary:v=>[[tt('fEvent'),esc(v.title)],[tt('fOrg'),esc(v.org)+(v.contact?` \u00b7 <span dir="ltr">${esc(v.contact)}</span>`:'')],[tt('fPeople'),esc(v.ppl)],[tt('bkType'),esc(tt(v.type))]]},
+  {id:'when',title:tt('wzBkWhen'),sub:tt('wzBkWhenS'),
+   render:(v,e)=>{const ids=bkRooms(),rid=ids.includes(v.room)?v.room:ids.includes(st.last.bkRoom)?st.last.bkRoom:ids[0]||'';const nb=!bookable().length;
+    return F({id:'fc_w_room',kind:'select',label:tt('fRoom'),value:rid,options:ids.map(id=>[id,`${roomN(id)}${room(id).cap?' ('+tt('cap',{n:room(id).cap})+')':''}`]),err:e.room,help:nb?tt('hMakeBookable'):''})
+    +r2(F({id:'fc_w_day',kind:'date',label:tt('fDate'),value:v.day,err:e.day}),F({id:'fc_w_rep',kind:'select',label:tt('repeat'),value:v.rep,options:[['none',tt('rec_none')],['week',tt('rec_week')]]}))
+    +r2(F({id:'fc_w_s',kind:'time',label:tt('fStart'),value:v.s,err:e.s,attrs:'step="900"'}),F({id:'fc_w_e',kind:'time',label:tt('fEnd'),value:v.e,err:e.e,attrs:'step="900"'}))
+    +F({id:'fc_w_until',kind:'date',label:tt('until'),value:v.until,err:e.until,optional:true,help:tt('hUntil')})},
+   read:()=>({room:VL('fc_w_room'),day:VL('fc_w_day'),rep:VL('fc_w_rep'),s:VL('fc_w_s'),e:VL('fc_w_e'),until:VL('fc_w_until')}),
+   validate:v=>{const e={},r=room(v.room),day=pd(v.day),s=toM(v.s),en=toM(v.e),n=+v.ppl;if(!r)e.room=tt('eLoc');if(!day)e.day=tt('eDate');else if(dd(day)<0)e.day=tt('ePast');if(s==null)e.s=tt('eTimeR');if(en==null)e.e=tt('eTimeR');else if(s!=null&&en<=s)e.e=tt('eTime');
+    if(r&&r.cap&&n>r.cap)e.room=tt('eCap',{r:r.n,n:r.cap});
+    if(v.rep==='week'){const u=pd(v.until);if(!u)e.until=tt('eUntilReq');else if(day&&u<=day)e.until=tt('eUntil')}
+    if(Object.keys(e).length)return e;
+    const b=bkFrom(v),ds=bkDates(v,b);
+    if(v.rep!=='week'&&ds.bad.length){const is=bkIssues(b),free=bkRooms().filter(id=>id!==v.room&&(!room(id).cap||room(id).cap>=n)&&!bkIssues({...b,room:id}).hard.length);e.room=is.hard.map(issueTxt).join(' ')+(free.length?' '+tt('freeRoomsT',{r:free.slice(0,3).map(roomN).join(MH.lang==='ar'?'\u060c ':', ')}):'')}
+    else if(v.rep==='week'&&!ds.ok.length)e.until=tt('seriesAll');return e},
+   summary:v=>{const b=bkFrom(v),ds=bkDates(v,b);return[[tt('fRoom'),esc(roomN(v.room))],[tt('fDate'),b?esc(fFull(b.day)):''],[tt('time'),b?`<span class="num">${esc(fM(b.s))}\u2013${esc(fM(b.e))}</span>`:''],[tt('repeat'),v.rep==='week'?esc(tt('nDates',{n:ds.ok.length,d:ds.ok.length?fDay(ds.ok[ds.ok.length-1]):''}))+(ds.bad.length?` <span class="muted">\u00b7 ${esc(tt('wzSkipped',{n:ds.bad.length}))}</span>`:''):esc(tt('rec_none'))]]}},
+  {id:'setup',title:tt('setupReq'),sub:tt('wzBkSetupS'),
+   render:(v,e)=>{const b=bkFrom(v),is=b?bkIssues(b):{warn:[]},ds=bkDates(v,b);
+    return(is.warn.length?`<div class="fc_warnbox">${ms('info')}<div>${is.warn.map(x=>`<div>${esc(issueTxt(x))}</div>`).join('')}</div></div>`:'')
+    +(ds.bad.length&&v.rep==='week'?`<div class="fc_warnbox">${ms('event_busy')}<div>${esc(tt('seriesSkip',{n:ds.bad.length,d:ds.bad.slice(0,4).map(fMD).join(', ')}))}</div></div>`:'')
+    +r2(F({id:'fc_w_chairs',kind:'number',label:tt('nChairsL'),value:v.chairs,err:e.chairs,optional:true,attrs:'min="0" inputmode="numeric"'}),F({id:'fc_w_tables',kind:'number',label:tt('nTablesL'),value:v.tables,err:e.tables,optional:true,attrs:'min="0" inputmode="numeric"'}))
+    +wzSw('fc_w_av',v.av,tt('su_av'))+wzSw('fc_w_partition',v.partition,tt('su_partition'))+wzSw('fc_w_kitchen',v.kitchen,tt('su_kitchen'),v.type==='rental'?tt('kitchenFee',{k:money(KITCHEN_FEE)}):'')
+    +r2(F({id:'fc_w_sum',kind:'select',label:tt('setupMins'),value:v.setupMins,err:e.setupMins,options:[0,30,45,60,90,120].map(n=>[String(n),tt('mins',{n})]),help:tt('hBuffer')}),F({id:'fc_w_tm',kind:'select',label:tt('tearMins'),value:v.tearMins,options:[0,30,45,60,90].map(n=>[String(n),tt('mins',{n})])}))
+    +F({id:'fc_w_notes',kind:'textarea',label:tt('fSetup'),value:v.notes,attrs:`maxlength="500" placeholder="${et('phSetup')}"`})
+    +F({id:'fc_w_status',kind:'select',label:tt('fStatus'),value:v.status,options:[['ok',tt('confirmed')],['pending',tt('pendingReq')]],help:tt('hBkStatus')})},
+   read:()=>({chairs:VL('fc_w_chairs'),tables:VL('fc_w_tables'),av:VL('fc_w_av'),partition:VL('fc_w_partition'),kitchen:VL('fc_w_kitchen'),setupMins:VL('fc_w_sum'),tearMins:VL('fc_w_tm'),notes:VL('fc_w_notes'),status:VL('fc_w_status')}),
+   validate:v=>{const e={};['chairs','tables'].forEach(k=>{if(!intOk(v[k]))e[k]=tt('eNum')});if(!Object.keys(e).length){const b=bkFrom(v);if(b&&v.rep!=='week'&&bkIssues(b).hard.length)e.setupMins=tt('eBufClash')}return e},
+   summary:v=>{const b=bkFrom(v);return[[tt('setupReq'),b&&hasSetup(b)?esc(setupTxt(b)):''],[tt('setupBuf'),esc(tt('bufLine',{a:v.setupMins,b:v.tearMins}))],[tt('fSetup'),esc(v.notes)],[tt('fStatus'),esc(tt(v.status==='ok'?'confirmed':'pendingReq'))]]}}],
+ review:{render:v=>{const b=bkFrom(v);if(!b||v.type!=='rental')return'';const f=fee(b);return`<div class="total-row fc_wfee"><span>${esc(tt('feeBreak',{r:money(f.rent),h:f.h,k:money(f.kitchen),d:money(f.dep)}))}</span><b class="num">${money(f.total)}</b></div>`}},
+ onFinish:async v=>{const b=bkFrom(v),r=room(v.room);remember({org:v.org,bkRoom:v.room});
+  if(r&&!r.bookable&&!v._rb){await dbm('FcUpdateRoom',{id:r.id,floor:r.fl,name:r.n,kind:r.type,capacity:r.cap||0,sqft:r.sqft||0,bookable:true,rentalRateCents:cents(r.rate)});v._rb=1}
+  const days=bkDates(v,b).ok,sid=v.rep==='week'?(v._sid=v._sid||'s'+Date.now().toString(36)):null;v._done=v._done||[];
+  const base={roomId:v.room,title:v.title,organizer:v.org,contact:v.contact||null,startMin:b.s,endMin:b.e,status:v.status,kind:v.type,people:+v.ppl,chairs:b.setup.chairs,tables:b.setup.tables,av:b.setup.av,partition:b.setup.partition,kitchen:b.setup.kitchen,setupMins:b.setupMins,teardownMins:b.tearMins,series:sid,notes:v.notes||null};
+  for(const x of days){const k=iso(x);if(v._done.includes(k))continue;const res=await dbm('FcAddBooking',{...base,day:k});v._done.push(k);if(!v._first)v._first={id:res.fcBooking_insert.id,day:k}}
+  let nWo=0;if(v.status==='ok'&&v._first&&!v._wo){nWo=await genSetupWOs({...b,id:v._first.id,title:v.title,day:pd(v._first.day),wos:[]});v._wo=1}
+  st.day=b.day;st.bkTab='day';afterSave(v.rep==='week'?tt('seriesMade',{n:days.length}):v.status==='ok'?(nWo?tt('bkMadeWO',{n:nWo}):tt('bkMade')):tt('bkReq'),'event_available');goSec('book');return true}})}
+
+/* ===== wizard actions ===== */
+const WZA={
+ fc_wzCampus:()=>campusWizard().open(),
+ fc_wzSw:(d,el)=>{const on=!el.classList.contains('on');el.classList.toggle('on',on);el.setAttribute('aria-checked',String(on));if(d.show){const b=document.getElementById(d.show);if(b)b.hidden=!on}},
+ fc_wzTog:(d,el)=>{const on=el.getAttribute('aria-checked')!=='true';el.setAttribute('aria-checked',String(on));const cb=el.querySelector('.cb');if(cb){cb.classList.toggle('on',on);cb.innerHTML=on?ms('check'):''}},
+ fc_wzProc:d=>{const p=st.procs.list.find(x=>x.id===d.p),ta=$('#fc_w_steps');if(!p||!ta)return;const cur=stepsOf(ta.value),add2=p.steps.map(s=>L(s)).filter(s=>!cur.includes(s));ta.value=[...cur,...add2].join('\n');ta.focus();snack(tt('procAddedN',{n:add2.length}),'checklist')},
+ fc_wzPick:()=>{const i=$('#fc_w_file');if(i)i.click()},
+ fc_wzScan:()=>MH.files.scan({name:tt('wzScanName'),onPdf:(blob,name)=>wzAddFiles([new File([blob],(name||tt('wzScanName')).replace(/\.pdf$/i,'')+'.pdf',{type:'application/pdf'})],true)}),
+ fc_wzPhDel:d=>{const w=st.wzWo;if(!w)return;w.read();delete PEND[d.k];w.v.ph=w.v.ph.filter(k=>k!==d.k);w.draw()},
+ fc_rqEdit:d=>{const r=REQS.find(x=>x.id===d.id);if(!r)return;const a=asset(r.asset);
+  openWoWizard({title:reqTitle(r),desc:[r.note,r.name&&(tt('reportedBy')+': '+r.name+(r.contact?' \u00b7 '+r.contact:''))].filter(Boolean).join('\n'),pri:r.urgent||r.issue==='unsafe'?'high':'med',room:r.room,asset:r.asset,team:r.issue==='dirty'?'jan':a&&a.cat==='av'?'av':'maint',rq:r.id})}
+};
+
 /* ---------- page shell: section navigation ---------- */
 const SECS=[['ops',[['dash','dashboard'],['req','inbox'],['wo','assignment'],['my','engineering'],['pm','event_repeat']]],['places',[['assets','inventory'],['loc','map'],['inv','inventory_2'],['vend','storefront']]],['campus',[['book','meeting_room'],['jan','cleaning_services'],['sec','shield_lock']]],['over',[['safe','health_and_safety'],['util','bolt'],['bud','account_balance']]]];
 const SOON=['jan','sec','util','bud'];
@@ -617,8 +799,15 @@ const VIEWS={dash:()=>vDash(),req:()=>vReq(),wo:()=>vWO(),my:()=>vMy(),pm:()=>vP
 let hydratedFrom=null;
 const load=()=>MH.loader('facility.all',()=>MH.db.q('FcLoad',{}));
 function ready(){const l=load();if(l.data&&l.data!==hydratedFrom){hydratedFrom=l.data;try{hydrate(l.data)}catch(e){console.error('[facility] hydrate',e)}
-  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)st.dlgFn()},0)}
- return l}
+  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)redrawKeep(st.dlgFn)},0)}
+ if(!wfT)wfT=setTimeout(paintWf,0);return l}
+/* a background redraw of an open record dialog keeps what the person was typing (fields marked data-keep, and form fields) */
+function redrawKeep(fn){const keep=[...document.querySelectorAll('#dlg [data-keep]')].map(e=>[e.id,e.value]);if(document.querySelector('#dlg [data-f]'))grab();fn();
+ keep.forEach(([id,val])=>{const e=document.getElementById(id);if(e&&e.closest('#dlg')&&val!==''&&e.value!==val)e.value=val})}
+/* workflow cards inside a dialog load on their own; repaint them in place when their data arrives (they hold no inputs) */
+let wfT=0;function paintWf(){wfT=0;document.querySelectorAll('#dlg.on .fc_wfbox').forEach(el=>{let o;try{o=JSON.parse(el.dataset.wf)}catch(e){return}const h=MH.workflowCard(o);if(el.__h!==h){el.__h=h;el.innerHTML=h}})}
+const wfBox=o=>`<div class="fc_wfbox" data-wf="${esc(JSON.stringify(o))}">${MH.workflowCard(o)}</div>`;
+const filesCard=(entity,id,title,sensitive)=>MH.files.attach({module:'facility',entity,entityId:id,title,sensitive:!!sensitive,onChange:entity==='workorder'?(l=>{st.fileN[id]=l.length}):undefined});
 function view(){const l=ready();
  if(!l.data)return MH.deptHead(tt('mod'))+(l.status==='error'?MH.errorView(l.error,'fc_reload'):MH.loadingView());
  const m=MAIN[st.sec];
@@ -635,41 +824,40 @@ const MH_isDesk=()=>matchMedia('(min-width:840px)').matches;
 const dbm=(op,vars)=>MH.db.m(op,vars);
 /* run one or more saved steps; on success refresh the data and show a message; on failure show the server's message */
 async function seq(el,fn,ok,icon,opt={}){const b=el&&el.tagName==='BUTTON'?el:null;if(b){b.disabled=true;b.setAttribute('aria-busy','true')}
- try{const r=await fn();if(opt.close)closeDlg();if(opt.after)st.afterLoad=()=>opt.after(r);if(ok)snack(ok,icon||'check_circle');return r===undefined?true:r}
+ const gen=MH.dlgGen(),fromDlg=MH.dlgIsOpen()&&(!b||!!b.closest('#dlg'));
+ try{const r=await fn();if(opt.close&&fromDlg&&MH.dlgIsOpen()&&MH.dlgGen()===gen)closeDlg();if(opt.after)st.afterLoad=()=>opt.after(r);if(ok)snack(ok,icon||'check_circle');return r===undefined?true:r}
  catch(e){snack((e&&e.message)||t('genericErr'),'error');return null}
- finally{MH.invalidate('facility.');MH.render();if(b&&b.isConnected){b.disabled=false;b.removeAttribute('aria-busy')}}}
-const WRITE=new Set(['fc_woNew','fc_woEdit','fc_woSave','fc_woSt','fc_done','fc_signSave','fc_ck','fc_photo','fc_cmt','fc_tStart','fc_tStop','fc_labAdd','fc_ptAdd','fc_procPick','fc_procAdd','fc_rqOk','fc_rqNo','fc_rqNoGo','fc_rqMerge','fc_rqMergeGo','fc_pmGen','fc_pmGenAll','fc_pmOn','fc_pmNew','fc_pmEdit','fc_pmSave','fc_mRead','fc_mSave','fc_astNew','fc_astEdit','fc_astSave','fc_bldNew','fc_bldSave','fc_roomNew','fc_roomEdit','fc_roomSave','fc_partNew','fc_partEdit','fc_partSave','fc_adj','fc_adjSave','fc_lowPO','fc_poNew','fc_poAdd','fc_poDel','fc_poGo','fc_venNew','fc_venEdit','fc_venSave','fc_bkNew','fc_bkSave','fc_bkOk','fc_bkNo','fc_bkDel','fc_dep','fc_compLib','fc_compSave','fc_compWO','fc_main','fc_inspWO']);
+ finally{MH.refresh('facility.');MH.render();if(b&&b.isConnected){b.disabled=false;b.removeAttribute('aria-busy')}}}
+const WRITE=new Set(['fc_woNew','fc_woEdit','fc_woSave','fc_woSt','fc_done','fc_signSave','fc_ck','fc_wzCampus','fc_rqEdit','fc_bulkSt','fc_bulkWho','fc_bulkWhoGo','fc_cmt','fc_tStart','fc_tStop','fc_labAdd','fc_ptAdd','fc_procPick','fc_procAdd','fc_rqOk','fc_rqNo','fc_rqNoGo','fc_rqMerge','fc_rqMergeGo','fc_pmGen','fc_pmGenAll','fc_pmOn','fc_pmNew','fc_pmEdit','fc_pmSave','fc_mRead','fc_mSave','fc_astNew','fc_astEdit','fc_astSave','fc_bldNew','fc_bldSave','fc_roomNew','fc_roomEdit','fc_roomSave','fc_partNew','fc_partEdit','fc_partSave','fc_adj','fc_adjSave','fc_lowPO','fc_poNew','fc_poAdd','fc_poDel','fc_poGo','fc_venNew','fc_venEdit','fc_venSave','fc_bkNew','fc_bkOk','fc_bkNo','fc_bkDel','fc_dep','fc_compLib','fc_compSave','fc_compWO','fc_main','fc_inspWO']);
 const MANAGE=new Set(['fc_poCancel']);
 
 /* ---------- actions ---------- */
 const A={
  fc_reload:()=>{MH.invalidate('facility.');MH.render()},
- fc_sec:d=>goSec(d.v),fc_go:d=>{closeDlg();goSec(d.sec||'dash')},fc_goTab:d=>{closeDlg();const k={book:'bkTab',safe:'safeTab',inv:'invTab'}[d.sec];goSec(d.sec,k?{[k]:d.tab}:{})},
+ fc_sec:d=>{st.sel.clear();goSec(d.v)},fc_go:d=>{closeDlg();goSec(d.sec||'dash')},fc_goTab:d=>{closeDlg();const k={book:'bkTab',safe:'safeTab',inv:'invTab'}[d.sec];goSec(d.sec,k?{[k]:d.tab}:{})},
  fc_main:()=>{const m=MAIN[st.sec];if(m)A[m[0]]({id:''})},
  fc_fset:d=>{grab();st.f[d.k]=d.v;st.redraw({})},
  /* work orders */
- fc_woF:d=>{st.woF=d.v;rr()},fc_woX:d=>{st.woX[d.v]=!st.woX[d.v];rr()},fc_woT:d=>{st.woX.type=st.woX.type===d.v?'':d.v;rr()},
+ fc_woF:d=>{st.woF=d.v;st.sel.clear();rr()},fc_woX:d=>{st.woX[d.v]=!st.woX[d.v];rr()},fc_woT:d=>{st.woX.type=st.woX.type===d.v?'':d.v;rr()},
  fc_wo:d=>woDlg(d.id),
- fc_woNew:d=>{const a=d.asset&&asset(d.asset);openWOForm(a?{asset:a.id,room:a.room,ven:a.ven}:d.room?{room:d.room}:d.ven?{ven:d.ven}:{})},
+ fc_woNew:d=>{closeDlg();const a=d.asset&&asset(d.asset);openWOForm(a?{asset:a.id,room:a.room,ven:a.ven}:d.room?{room:d.room}:d.ven?{ven:d.ven}:null)},
  fc_woEdit:d=>{const w=wo(d.id);st.f={id:w.id,title:w.title,desc:w.desc,type:w.type,recur:w.recur,pri:w.pri,room:w.room,asset:w.asset,who:w.who,team:w.team,ven:w.ven,due:iso(w.due),steps:w.steps.map(s=>s.t).join('\n')};woForm()},
  fc_woSave:async(d,el)=>{grab();const f=st.f,e={},due=pd(f.due);if((f.title||'').trim().length<3)e.title=tt('eTitle');if(!f.room&&ROOMS.length)e.room=tt('eLoc');if(!due)e.due=tt('eDate');else if(!f.id&&dd(due)<0)e.due=tt('ePast');
   if(hasErr(e))return woForm(e);const steps=stepsOf(f.steps);const o={title:f.title.trim(),desc:f.desc.trim(),pri:f.pri,type:f.type,room:f.room,asset:f.asset,who:f.who.trim(),team:f.team,ven:f.ven,due,recur:f.recur};
   if(f.id){const w=wo(f.id);await seq(el,async()=>{await dbm('FcUpdateWorkOrder',{id:w.id,title:o.title,description:o.desc||null,priority:o.pri,kind:o.type,roomId:o.room||null,assetId:o.asset||null,assignee:o.who||null,team:o.team,vendorId:o.ven||null,dueOn:iso(due),recur:o.recur});
     for(const s of w.steps)if(!steps.includes(s.t))await dbm('FcDeleteWoStep',{id:s.id});
-    let pos=Math.max(0,...w.steps.map(s=>s.pos));for(const s of steps)if(!w.steps.some(x=>x.t===s))await dbm('FcAddWoStep',{woId:w.id,position:++pos,text:s})},tt('saved'),null,{after:()=>woDlg(w.id)});st.f={};return}
-  const id=await seq(el,()=>createWO({...o,steps,src:'staff'}),null);if(id){st.f={};closeDlg();snack(tt('created',{c:'WO-'+String(st.lastN).padStart(4,'0')}),'assignment');if(!['wo','my','loc','dash'].includes(st.sec))st.sec='wo';st.woF='active';st.woX={};goSec(st.sec)}},
+    let pos=Math.max(0,...w.steps.map(s=>s.pos));for(const s of steps)if(!w.steps.some(x=>x.t===s))await dbm('FcAddWoStep',{woId:w.id,position:++pos,text:s})},tt('saved'),null,{after:()=>woDlg(w.id)});st.f={};return}},
  fc_woSt:(d,el)=>setStatus(wo(d.id),d.s,el),
  fc_done:d=>signDlg(d.id),
  fc_signSave:async(d,el)=>{grab();const w=wo(st.f.wo),e={};if(w.steps.some(x=>!x.d))e.steps=1;if(!(st.f.by||'').trim())e.by=tt('eName');if(!st.f.ok)e.ok=tt('eSafe');if(hasErr(e))return signDlg(w.id,e);
   const by=st.f.by.trim(),note=st.f.note.trim();const r=await seq(el,()=>completeWO(w,by,note),null,null,{after:()=>woDlg(w.id)});if(r!==null){st.f={};snack(r?tt('doneNext',{c:'WO-'+String(st.lastN).padStart(4,'0')}):tt('doneMsg',{c:code(w)}),'task_alt')}},
  fc_ck:(d,el)=>{const w=wo(d.id),s=w.steps[+d.i];seq(el,()=>dbm('FcSetWoStep',{id:s.id,done:!s.d}))},
- fc_photo:(d,el)=>{const w=wo(d.id),p={...w.photos,[d.k]:!w.photos[d.k]};seq(el,()=>dbm('FcSetWoExtras',{id:w.id,photoBefore:p.before,photoAfter:p.after,vendorCostCents:cents(w.vcost)}),p[d.k]?tt('photoMarked'):null,'image')},
- fc_cmt:(d,el)=>{const w=wo(d.id),x=v('#fc_cm').trim();if(!x){st.cmErr=true;woDlg(w.id);return}seq(el,()=>dbm('FcAddWoComment',{woId:w.id,text:x}),tt('commented'),'chat')},
+ fc_cmt:(d,el)=>{const w=wo(d.id),x=v('#fc_cm').trim();if(!x){st.cmErr=true;redrawKeep(()=>woDlg(w.id));return}seq(el,()=>dbm('FcAddWoComment',{woId:w.id,text:x}),tt('commented'),'chat').then(r=>{const c=$('#fc_cm');if(r&&c)c.value=''})},
  fc_tStart:(d,el)=>{const w=wo(d.id);const u=(st.sec==='my'&&MH.view==='facility'&&!$('#dlg').classList.contains('on'))?st.as:(v('#fc_lab_u')||w.who||st.as);const p=startTimer(w,u);if(p)seq(el,()=>p,tt('timerStarted'),'timer');else{rr();if($('#dlg').classList.contains('on'))woDlg(w.id);snack(tt('timerStarted'),'timer')}},
  fc_tStop:(d,el)=>{const w=wo(d.id);seq(el,()=>stopTimer(w)).then(m=>{if(m)snack(tt('timeLogged',{n:m}),'timer_off')})},
- fc_labAdd:(d,el)=>{const w=wo(d.id),m=+v('#fc_lab_m'),r=v('#fc_lab_r'),u=v('#fc_lab_u').trim();if(!Number.isInteger(m)||m<1||m>720||!u||(r!==''&&!(+r>=0))){st.labErr=true;woDlg(w.id);return}seq(el,()=>dbm('FcAddWoLabor',{woId:w.id,person:u,minutes:m,rateCents:cents(r)}),tt('timeLogged',{n:m}),'timer')},
- fc_ptAdd:(d,el)=>{const w=wo(d.id),p=part(v('#fc_pt_p')),q=+v('#fc_pt_q');if(!Number.isInteger(q)||q<1){st.ptErr=tt('eQty');woDlg(w.id);return}if(q>p.qty){st.ptErr=tt('eStock',{n:p.qty,u:p.u});woDlg(w.id);return}
-  seq(el,()=>dbm('FcUseWoPart',{woId:w.id,partId:p.id,qty:q,unitCostCents:cents(p.cost)}),p.qty-q<=p.min?tt('nowLow',{n:p.name}):tt('partUsed'),p.qty-q<=p.min?'warning':'build')},
+ fc_labAdd:(d,el)=>{const w=wo(d.id),m=+v('#fc_lab_m'),r=v('#fc_lab_r'),u=v('#fc_lab_u').trim();if(!Number.isInteger(m)||m<1||m>720||!u||(r!==''&&!(+r>=0))){st.labErr=true;redrawKeep(()=>woDlg(w.id));return}seq(el,()=>dbm('FcAddWoLabor',{woId:w.id,person:u,minutes:m,rateCents:cents(r)}),tt('timeLogged',{n:m}),'timer').then(x=>{const i=$('#fc_lab_m');if(x&&i)i.value=''})},
+ fc_ptAdd:(d,el)=>{const w=wo(d.id),p=part(v('#fc_pt_p')),q=+v('#fc_pt_q');if(!Number.isInteger(q)||q<1){st.ptErr=tt('eQty');redrawKeep(()=>woDlg(w.id));return}if(q>p.qty){st.ptErr=tt('eStock',{n:p.qty,u:p.u});redrawKeep(()=>woDlg(w.id));return}
+  seq(el,()=>dbm('FcUseWoPart',{woId:w.id,partId:p.id,qty:q,unitCostCents:cents(p.cost)}),p.qty-q<=p.min?tt('nowLow',{n:p.name}):tt('partUsed'),p.qty-q<=p.min?'warning':'build').then(x=>{const i=$('#fc_pt_q');if(x&&i)i.value='1'})},
  fc_procPick:d=>procDlg(d.id),fc_procRetry:()=>{st.procs.status='idle';if(st.procFor&&$('#dlg').classList.contains('on'))procDlg(st.procFor);else loadProcs(rr)},
  fc_procAdd:(d,el)=>{const w=wo(d.id),p=st.procs.list.find(x=>x.id===d.p);let pos=Math.max(0,...w.steps.map(s=>s.pos));
   seq(el,async()=>{for(const s of p.steps)await dbm('FcAddWoStep',{woId:w.id,position:++pos,text:L(s)})},tt('procAdded'),'checklist',{after:()=>woDlg(w.id)})},
@@ -689,7 +877,7 @@ const A={
  fc_sSend:async(d,el)=>{grabS();const s=st.s,a=asset(s.asset||s.item),loc=(a?roomN(a.room)!=='\u2014'?roomN(a.room):a.name:(s.loc||'').trim());
   s.err={issue:!s.issue,room:loc.length<2,contact:s.contact.trim()&&!okEmail(s.contact.trim())&&!okPhone(s.contact)};if(s.err.issue||s.err.room||s.err.contact)return drawScan();
   /* the public insert: same operation a QR sticker uses for people who are not signed in */
-  try{el.disabled=true;const res=await MH.db.m('FcSubmitRequest',{orgId:MH.org.id,issue:s.issue,location:loc.slice(0,120),assetTag:a?a.tag:null,urgent:!!s.urgent,note:s.note.trim()||null,reporterName:s.name.trim()||null,contact:s.contact.trim()||null,source:s.asset?'qr':'form'});s.done={id:(res&&res.fcRequest_insert&&res.fcRequest_insert.id)||'',urgent:s.urgent};MH.invalidate('facility.');drawScan();MH.render()}
+  try{el.disabled=true;const res=await MH.db.m('FcSubmitRequest',{orgId:MH.org.id,issue:s.issue,location:loc.slice(0,120),assetTag:a?a.tag:null,urgent:!!s.urgent,note:s.note.trim()||null,reporterName:s.name.trim()||null,contact:s.contact.trim()||null,source:s.asset?'qr':'form'});s.done={id:(res&&res.fcRequest_insert&&res.fcRequest_insert.id)||'',urgent:s.urgent};MH.refresh('facility.');drawScan();MH.render()}
   catch(e){snack(e.message||t('genericErr'),'error');if(el.isConnected)el.disabled=false}},
  /* PM */
  fc_pmView:d=>{st.pmView=d.v;rr()},fc_pmMon:d=>{st.pmMonth=addM(st.pmMonth,+d.d);rr()},
@@ -713,7 +901,7 @@ const A={
  fc_astView:d=>{st.astView=d.v;rr()},fc_astF:d=>{st.astF=d.v;rr()},fc_tree:d=>{st.open[d.id]=st.open[d.id]===0?1:0;rr()},
  fc_asset:d=>assetDlg(d.id),
  fc_print:()=>snack(tt('printSoon'),'print'),
- fc_astNew:()=>{st.f={name:'',cat:'hvac',room:'',cond:'good',ven:'',buy:iso(TODAY),warr:'',cost:'',life:'15',repl:'',mu:''};astForm()},
+ fc_astNew:()=>{closeDlg();astWizard().open()},
  fc_astEdit:d=>{const a=asset(d.id);st.f={id:a.id,tag:a.tag,name:a.name,cat:a.cat,room:a.room,cond:a.cond,ven:a.ven,buy:iso(a.buy),warr:iso(a.warr),cost:a.cost?String(a.cost):'',life:String(a.life),repl:a.repl?String(a.repl):'',mu:a.meter?a.meter.unit:''};astForm()},
  fc_astSave:async(d,el)=>{grab();const f=st.f,e={},b=pd(f.buy),w=pd(f.warr),life=+f.life;if(!(f.name||'').trim())e.name=tt('eName');if(!f.room&&ROOMS.length)e.room=tt('eLoc');if(!b)e.buy=tt('eDate');else if(dd(b)>0)e.buy=tt('eFuture');if(f.cost!==''&&!(+f.cost>=0))e.cost=tt('eCost');if(f.repl!==''&&!(+f.repl>=0))e.repl=tt('eCost');if(!Number.isInteger(life)||life<1||life>60)e.life=tt('eLife');if(b&&w&&w<b)e.warr=tt('eWarr');
   if(hasErr(e))return astForm(e);const tag2=f.id?f.tag:nextTag();const vars={tag:tag2,name:f.name.trim(),category:f.cat,roomId:f.room||null,condition:f.cond,vendorId:f.ven||null,purchasedOn:f.buy,costCents:cents(f.cost),lifeYears:life,replacementCents:cents(f.repl||f.cost),warrantyEnds:f.warr||null,meterUnit:f.mu||null};
@@ -723,7 +911,7 @@ const A={
  fc_room:d=>{const r=room(d.id);if(!r)return;closeDlg();st.floor=r.f;st.room=r.id;goSec('loc');const p=document.querySelector('.fc_rp');if(p&&!MH_isDesk())p.scrollIntoView({block:'start'})},
  fc_bldNew:()=>{st.f={name:''};bldForm()},
  fc_bldSave:async(d,el)=>{grab();if(!(st.f.name||'').trim())return bldForm({name:tt('eName')});const r=await seq(el,()=>dbm('FcAddBuilding',{name:st.f.name.trim()}),tt('bldAdded'),'apartment',{close:true});if(r)st.f={}},
- fc_roomNew:()=>{if(!BLDG.length)return A.fc_bldNew();const f=FLOORS.find(x=>x.id===st.floor);st.f={b:f?f.b:BLDG[0].id,floor:f?f.n:'',name:'',kind:'class',cap:'',sqft:'',rate:'',bookable:''};roomForm()},
+ fc_roomNew:()=>{if(!BLDG.length)return A.fc_wzCampus();const f=FLOORS.find(x=>x.id===st.floor);st.f={b:f?f.b:BLDG[0].id,floor:f?f.n:'',name:'',kind:'class',cap:'',sqft:'',rate:'',bookable:''};roomForm()},
  fc_roomEdit:d=>{const r=room(d.id);st.f={id:r.id,b:r.b,floor:r.fl,name:r.n,kind:r.type,cap:String(r.cap||''),sqft:String(r.sqft||''),rate:r.rate?String(r.rate):'',bookable:r.bookable?'1':''};roomForm()},
  fc_roomSave:async(d,el)=>{grab();const f=st.f,e={},int0=x=>x===''||(Number.isInteger(+x)&&+x>=0);if(!(f.name||'').trim())e.name=tt('eName');if(!(f.floor||'').trim())e.floor=tt('eFloor');if(!int0(f.cap))e.cap=tt('eNum');if(!int0(f.sqft))e.sqft=tt('eNum');if(f.rate!==''&&!(+f.rate>=0))e.rate=tt('eCost');if(hasErr(e))return roomForm(e);
   const vars={floor:f.floor.trim(),name:f.name.trim(),kind:f.kind,capacity:+f.cap||0,sqft:+f.sqft||0,bookable:!!f.bookable,rentalRateCents:cents(f.rate)};
@@ -762,17 +950,7 @@ const A={
  fc_bkTab:d=>{st.bkTab=d.v;rr()},
  fc_day:d=>{st.day=+d.d?add(st.day,+d.d):TODAY;rr()},
  fc_bkO:d=>bkDlg(d.id),
- fc_bkNew:d=>{const ids=bookable();if(!ids.length){snack(tt('emBkT'),'info');return}const h=+d.h||18;st.f={title:'',room:d.room&&ids.includes(d.room)?d.room:ids[0],day:iso(d.h?st.day:dd(st.day)<0?TODAY:st.day),s:hm(h*60),e:hm(Math.min(23,h+1)*60),org:'',contact:'',ppl:'20',type:'internal',chairs:'',tables:'',setupMins:'0',tearMins:'0',rep:'none',until:'',notes:'',status:'ok'};bkForm()},
- fc_bkSave:async(d,el)=>{grab();const f=st.f,e={},b=formBk(),r=room(f.room),n=+f.ppl;bkValid(f,e,b,r,n);if(!(f.org||'').trim())e.org=tt('eOrg');
-  const until=pd(f.until);if(f.rep==='week'){if(!until)e.until=tt('eDate');else if(b&&until<=b.day)e.until=tt('eUntil')}
-  let dates=[];if(!hasErr(e)&&b){const is=bkIssues(b);if(is.hard.length&&f.rep!=='week'){e.clash=is.hard.map(issueTxt);e.free=bookable().filter(id=>id!==f.room&&room(id).cap>=n&&!bkIssues({...b,room:id}).hard.length)}if(is.warn.length&&!f.warnOk){e.warn=is.warn.map(issueTxt);f.warnOk=1;if(!e.clash){return bkForm(e)}}
-   if(f.rep==='week'){for(let x=b.day;x<=until&&dates.length<52;x=add(x,7))dates.push(x);const bad=dates.filter(x=>bkIssues({...b,day:x}).hard.length);if(bad.length)f.skipShown=1;if(bad.length&&!f.skip)e.series=tt('seriesClash',{n:bad.length,d:bad.slice(0,4).map(fMD).join(', ')});if(bad.length===dates.length)e.series=tt('seriesAll');dates=dates.filter(x=>!bad.includes(x))}}
-  if(hasErr(e))return bkForm(e);
-  const sid=f.rep==='week'?'s'+Date.now().toString(36):null;const days=f.rep==='week'?dates:[b.day];const status=f.status;
-  const base={roomId:f.room,title:f.title.trim(),organizer:f.org.trim(),contact:(f.contact||'').trim()||null,startMin:b.s,endMin:b.e,status,kind:f.type,people:n,chairs:b.setup.chairs,tables:b.setup.tables,av:b.setup.av,partition:b.setup.partition,kitchen:b.setup.kitchen,setupMins:b.setupMins,teardownMins:b.tearMins,series:sid,notes:(f.notes||'').trim()||null};
-  let nWo=0;const r2v=await seq(el,async()=>{let first=null;for(const x of days){const r=await dbm('FcAddBooking',{...base,day:iso(x)});if(!first)first={id:r.fcBooking_insert.id,...b,title:base.title,day:x}}
-   if(status==='ok'&&first){first.wos=[];nWo=await genSetupWOs(first)}},null,null,{close:true});
-  if(r2v){st.day=b.day;st.bkTab='day';st.f={};goSec('book');snack(f.rep==='week'?tt('seriesMade',{n:days.length}):status==='ok'?(nWo?tt('bkMadeWO',{n:nWo}):tt('bkMade')):tt('bkReq'),'event_available')}},
+ fc_bkNew:d=>{closeDlg();if(!bkRooms().length){snack(tt('emBkNoRooms'),'info');return}const h=+d.h;const pre={};if(d.room)pre.room=d.room;if(h){pre.day=iso(st.day);pre.s=hm(h*60);pre.e=hm(Math.min(23,h+1)*60)}const w=bkWizard();if(Object.keys(pre).length)w.open(pre);else w.open()},
  fc_bkOk:async(d,el)=>{const b=BK.find(x=>x.id===d.id),is=bkIssues(b,b.id);if(is.hard.length){bkDlg(b.id);snack(tt('cantAppr'),'event_busy');return}
   let n=0;await seq(el,async()=>{await dbm('FcSetBookingStatus',{id:b.id,status:'ok'});n=await genSetupWOs(b)},null,null,{close:true}).then(r=>{if(r)snack(n?tt('bkApprWO',{n}):tt('bkApproved'),'event_available')})},
  fc_bkNo:(d,el)=>seq(el,()=>dbm('FcSetBookingStatus',{id:d.id,status:'declined'}),tt('bkDeclined'),'event_busy',{close:true}),
@@ -784,12 +962,23 @@ const A={
  fc_compLib:(d,el)=>{const miss=libMissing();if(!miss.length)return;seq(el,async()=>{for(const x of miss)await dbm('FcAddCompliance',{code:x[0],category:x[1],title:x[2],months:x[3],lastDone:null,source:x[4],url:x[5],verified:x[6]})},tt('libAdded',{n:miss.length}),'library_add').then(()=>{st.safeTab='comp';if(st.sec!=='safe')goSec('safe')})},
  fc_compSave:async(d,el)=>{grab();const c=COMP.find(x=>x.id===d.id),dt=pd(st.f.date),e={};if(!dt)e.date=tt('eDate');else if(dd(dt)>0)e.date=tt('eFuture');if(hasErr(e))return compDlg(c.id,e);
   const r=await seq(el,()=>dbm('FcRecordCompliance',{id:c.id,lastDone:st.f.date,note:(st.f.note||'').trim()||null}),tt('compRecorded',{d:fDay(addM(dt,c.months))}),'task_alt');if(r)st.f={}},
- fc_compWO:d=>{const c=COMP.find(x=>x.id===d.id),a=asset(c.asset);openWOForm({title:c.title,type:'safety',pri:compState(c)==='over'?'high':'med',room:a?a.room:'',asset:c.asset||'',ven:c.ven,due:iso(dd(compNext(c))<0?add(TODAY,7):compNext(c)),desc:c.src})}
+ fc_compWO:d=>{const c=COMP.find(x=>x.id===d.id),a=asset(c.asset);openWOForm({title:c.title,type:'safety',pri:compState(c)==='over'?'high':'med',room:a?a.room:'',asset:c.asset||'',ven:c.ven,due:iso(dd(compNext(c))<0?add(TODAY,7):compNext(c)),desc:c.src})},
+ /* bulk actions on the work order list (Gmail-style selection) */
+ fc_selT:d=>{st.sel.has(d.id)?st.sel.delete(d.id):st.sel.add(d.id);rr()},
+ fc_selAll:()=>{woList().filter(isOpen).slice(0,60).forEach(w=>st.sel.add(w.id));rr()},
+ fc_selClr:()=>{st.sel.clear();rr()},
+ fc_bulkSt:(d,el)=>{const ids=[...st.sel].filter(id=>wo(id)&&isOpen(wo(id))&&wo(id).status!==d.s);if(!ids.length){snack(tt('bulkNone'),'info');return}
+  seq(el,async()=>{for(const id of ids)await dbm('FcSetWoStatus',{id,status:d.s,note:d.s})},tt('bulkDone',{n:ids.length,s:tt('s_'+d.s)}),'done_all').then(r=>{if(r)st.sel.clear()})},
+ fc_bulkWho:()=>{st.f={who:'',team:''};bulkForm()},
+ fc_bulkWhoGo:(d,el)=>{grab();const who=(st.f.who||'').trim(),ids=[...st.sel].filter(id=>wo(id));if(!who)return bulkForm({who:tt('eWho')});
+  seq(el,async()=>{for(const id of ids){const w=wo(id);await dbm('FcAssignWorkOrder',{id,assignee:who,team:st.f.team||w.team,vendorId:w.ven||null})}},tt('bulkAssigned',{n:ids.length,p:who}),'person',{close:true}).then(r=>{if(r){st.sel.clear();st.f={}}})}
 };
+Object.assign(A,WZA);
 /* gate writes: hide in the UI (btn) and refuse here too; the server enforces the same rules */
 for(const k in A){const f=A[k];if(WRITE.has(k)||MANAGE.has(k))A[k]=(d,el)=>{if(!(MANAGE.has(k)?canM():canE())){snack(t('permErr'),'lock');return}return f(d,el)}}
 function bkValid(f,e,b,r,n){if((f.title||'').trim().length<3)e.title=tt('eTitle');const day=pd(f.day);if(!day)e.day=tt('eDate');else if(dd(day)<0)e.day=tt('ePast');const s=toM(f.s),en=toM(f.e);if(s==null)e.s=tt('eTimeR');if(en==null)e.e=tt('eTimeR');else if(s!=null&&en<=s)e.e=tt('eTime');
  if(!(Number.isInteger(n)&&n>=1))e.ppl=tt('eNum1');else if(r&&r.cap&&n>r.cap)e.ppl=tt('eCap',{r:r.n,n:r.cap});['chairs','tables'].forEach(k=>{if(f[k]!==''&&f[k]!=null&&!(Number.isInteger(+f[k])&&+f[k]>=0))e[k]=tt('eNum')})}
+function bulkForm(e={}){st.redraw=bulkForm;dlgForm(tt('bulkWhoT',{n:st.sel.size}),fld(tt('fWho')+' *',whoInp('who'),e.who,tt('hBulkWho'))+fld(tt('team'),sel('team',[['',tt('keepTeam')],...teamOpts()])),'fc_bulkWhoGo',tt('assign'),e)}
 function poNewForm(e={}){st.redraw=poNewForm;dlgForm(tt('newPO'),fld(tt('vendor'),sel('ven',venOpts())),'fc_poNewSave',tt('create'),e)}
 
 /* ---------- loader and registration ---------- */
@@ -811,6 +1000,7 @@ function search(q){if(!MH.org)return[];const l=ready();if(!l.data)return[];const
  COMP.forEach(c=>{if(match(q,c.title,c.src))R.push({icon:'gavel',title:c.title,sub:c.src,act:'fc_comp',data:{id:c.id}})});
  const seen=new Set();return R.filter(r=>{const k=r.act+r.data.id;if(seen.has(k))return false;seen.add(k);return true}).slice(0,5)}
 function onInput(e){const id=e.target.id||'';
+ if(id==='fc_w_due'){e.target.dataset.auto='0';return true}
  if(id==='fc_q'){st.q[st.sec]=e.target.value;rr(true);return true}
  return id.startsWith('fc_')}
 function onChange(e){const id=e.target.id||'';
@@ -818,19 +1008,34 @@ function onChange(e){const id=e.target.id||'';
   seq(null,()=>dbm('FcAssignWorkOrder',{id:w.id,assignee:nv.who||null,team:nv.team,vendorId:nv.ven||null}),id==='fc_wo_who'?(nv.who?tt('log_assign',{n:nv.who}):tt('log_unassign')):tt('saved'),'person');return true}
  if(id==='fc_vc'){if(!canE())return true;const w=wo(e.target.dataset.id);seq(null,()=>dbm('FcSetWoExtras',{id:w.id,photoBefore:w.photos.before,photoAfter:w.photos.after,vendorCostCents:cents(Math.max(0,+e.target.value||0))}),tt('saved'));return true}
  if(id.startsWith('fc_pol_')){if(!canE())return true;const p=POS.find(x=>x.id===e.target.dataset.id),l=p.lines[+e.target.dataset.k],q=+e.target.value;if(Number.isInteger(q)&&q>=1&&q!==l.q)seq(null,()=>dbm('FcUpdatePoLine',{id:l.id,qty:q}));else poDlg(p.id,Number.isInteger(q)&&q>=1?'':tt('eQty'));return true}
+ if(id==='fc_w_asset'&&e.target.value){const a=asset(e.target.value),r=$('#fc_w_room');if(a&&r&&a.room&&(!r.value||r.value!==a.room))r.value=a.room;return true}
+ if(id==='fc_w_pri'){const d=$('#fc_w_due');if(d&&d.dataset.auto==='1')d.value=dueFor(e.target.value);return true}
+ if(id==='fc_w_file'){const files=[...e.target.files];e.target.value='';if(files.length)wzAddFiles(files);return true}
  if(id==='fc_f_asset'&&e.target.value){const a=asset(e.target.value),l2=$('#fc_f_room');if(a&&l2&&!l2.value)l2.value=a.room;return true}
  if(id==='fc_f_rep'){grab();st.redraw({});return true}
  if(id==='fc_as'){st.as=e.target.value;rr();return true}
  if(id==='fc_s_item'){st.s.item=e.target.value;return true}
  return id.startsWith('fc_')}
+/* "Get started" checklist: the first things a new masjid sets up (Limble / UpKeep onboarding order: locations, assets, work orders) */
+function onboarding(){const l=ready(),has=f=>l.data?f():null;return[
+ {id:'rooms',title:tt('ob1'),sub:tt('ob1s'),done:()=>has(()=>ROOMS.length>0),act:'fc_wzCampus'},
+ {id:'asset',title:tt('ob2'),sub:tt('ob2s'),done:()=>has(()=>ASSETS.length>0),act:'fc_astNew'},
+ {id:'wo',title:tt('ob3'),sub:tt('ob3s'),done:()=>has(()=>WOS.length>0),act:'fc_woNew'},
+ {id:'book',title:tt('ob4'),sub:tt('ob4s'),done:()=>has(()=>BK.length>0),act:'fc_bkNew'},
+ {id:'comp',title:tt('ob5'),sub:tt('ob5s'),done:()=>has(()=>COMP.length>0),act:'fc_compLib'}]}
+/* the Workflows page opens a linked record here */
+function openRecord(entity,id){const map={workorder:['wo',woDlg],asset:['assets',assetDlg],booking:['book',bkDlg],vendor:['vend',venDlg],compliance:['safe',x=>{st.f={};compDlg(x)}]},m=map[entity];if(!m)return MH.go('facility');
+ st.sec=m[0];if(MH.view!=='facility')MH.go('facility');else rr();const open=()=>m[1](id);const l=ready();if(l.data)setTimeout(open,0);else st.afterLoad=open}
 function boot(){if(booted)return;booted=true;buildI18n();
- MH.onOrgChange(()=>{hydratedFrom=null;Object.assign(st,{sec:'dash',q:{},f:{},room:'',floor:'',as:'',timers:{},dlgRefresh:null,afterLoad:null,lastN:0});[BLDG,FLOORS,ROOMS,VEND,ASSETS,PARTS,POS,WOS,PMS,METERLOG,REQS,BK,SERIES,COMP]=[[],[],[],[],[],[],[],[],[],[],[],[],[],[]]});
- register({key:'facility',icon:'home_repair_service',core:true,order:50,i18n:FC_I18N,css:CSS,view,seed:'FcSeedDemo',
+ MH.onOrgChange(()=>{hydratedFrom=null;Object.assign(st,{sec:'dash',q:{},f:{},room:'',floor:'',as:'',timers:{},dlgRefresh:null,afterLoad:null,lastN:0,last:{},sel:new Set(),fileN:{},wzWo:null});for(const k in PEND)delete PEND[k];[BLDG,FLOORS,ROOMS,VEND,ASSETS,PARTS,POS,WOS,PMS,METERLOG,REQS,BK,SERIES,COMP]=[[],[],[],[],[],[],[],[],[],[],[],[],[],[]]});
+ register({key:'facility',icon:'home_repair_service',core:true,order:50,i18n:FC_I18N,css:CSS+CSS_W,view,seed:'FcSeedDemo',onboarding,openRecord,
   summary(){if(!MH.org)return'';const l=ready();return l.data?tt('sum',{n:openWOs().length,m:REQS.filter(r=>r.status==='new').length}):''},
   home:homeHook,search,
-  create(){return canE()?[{icon:'assignment',label:tt('newWO'),act:'fc_woNew'},{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}},{icon:'meeting_room',label:tt('book'),act:'fc_bkNew'}]:[{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}}]},
+  create(){return canE()?[{icon:'assignment',label:tt('newWO'),act:'fc_woNew'},{icon:'inventory',label:tt('addAsset'),act:'fc_astNew'},{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}},{icon:'meeting_room',label:tt('book'),act:'fc_bkNew'}]:[{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}}]},
   fab(){const l=MH.org&&ready();if(!l||!l.data||!canE())return null;const m=MAIN[st.sec];return m?{icon:m[1],label:tt(m[2]),act:m[0]}:null},
   actions:A,onInput,onChange});
+ /* Enter in a one-line field of a Facility dialog form saves it (the wizard has its own Enter = Next) */
+ document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.shiftKey||e.isComposing||e.defaultPrevented)return;const x=e.target;if(!x.matches||!x.matches('#dlg .fc_f input:not([type=checkbox]):not([type=radio]):not([type=file])'))return;const b=document.querySelector('#dlg .dlg-foot .btn.filled');if(b&&!b.disabled){e.preventDefault();b.click()}});
  if(location.hash.slice(1)==='facility'&&MH.view!=='facility')setTimeout(()=>{if(MH.view!=='facility')MH.go('facility')},0)}
 /* the bilingual strings live in modules/facility-parts/i18n.js to keep this file well under 250 KB */
 function loadParts(){if(window.MH_FC_I18N)return boot();const sc=document.createElement('script');sc.src=FC_BASE+'facility-parts/i18n.js';sc.onload=boot;sc.onerror=()=>{console.error('[facility] could not load strings');boot()};document.head.appendChild(sc)}
@@ -960,6 +1165,25 @@ const CSS=`
 .fc_chartw{overflow:hidden}.fc_chart{width:100%;height:auto;display:block}.fc_chart rect{fill:var(--primary-container)}.fc_chart rect.ram{fill:var(--tertiary)}.fc_chart rect.cur{fill:var(--primary)}.fc_chart text{font-size:11px;fill:var(--on-surface-variant);font-family:var(--font)}.fc_gl{stroke:var(--surface-highest);stroke-width:1}
 .fc_phase{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}.fc_phase li{display:flex;gap:8px;align-items:center;font-size:14px}.fc_phase li.done{color:var(--on-surface-variant)}.fc_phase li.done .ms{color:var(--tertiary)}.fc_phase li.active{font-weight:700}.fc_phase li.active .ms{color:var(--primary)}
 .fc_sh{margin-top:4px}.fc_ttl h2,.fc_sh h3{margin:0}.fc_body,.fc_dlgb{font-variant-numeric:tabular-nums}
+`;
+
+/* wave 3: guided flows, selection and bulk bar, files and workflow cards inside Facility dialogs */
+const CSS_W=`
+.fc_wpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 12px}
+.fc_wsw{padding:4px 0}.fc_wproc{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.fc_wproc>.t-body-s{flex-basis:100%}
+.fc_wph{display:grid;gap:8px;padding:12px;border:1px dashed var(--outline-variant);border-radius:12px}.fc_wph .btn-row{flex-wrap:wrap}
+.fc_ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.fc_wfee{margin:0 0 12px;gap:12px}
+.fc_selw{display:flex;align-items:center;gap:0;min-width:0}.fc_selw>.li{flex:1;min-width:0}
+.fc_cbb{flex:none;width:48px;height:48px;display:grid;place-items:center;border:0;background:none;border-radius:24px;color:inherit;padding:0}
+.fc_bulk{position:sticky;top:64px;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding:4px 8px;margin:0 0 8px;border-radius:12px;background:var(--secondary-container);color:var(--on-secondary-container)}
+.fc_bulk .btn.text{color:inherit}
+#dlg .fl-card,#dlg .wf-rec{margin:12px 0 4px}
+.fc_wfbox:empty{display:none}
+/* the phone scanner is a full-screen layer under dialogs: hide a dialog that holds a Facility file picker while it is open */
+body.fl-scan-on #dlg:has(.fl-card,.fc_wph){visibility:hidden}
+body.fl-scan-on:has(#dlg .fl-card,#dlg .fc_wph) #scrim{visibility:hidden}
+@media(max-width:599.98px){.fc_wpick{grid-template-columns:1fr}.fc_bulk{top:56px}.fc_bulk .btn.has-icon{padding:0 10px}}
 `;
 
 loadParts();

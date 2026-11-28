@@ -86,7 +86,7 @@ function vLife(){const {Y,by}=forecast(),tot=Y.map(y=>sum(by[y].map(a=>a.repl)))
  return`<p class="t-body-m muted">${et('lifeIntro')}</p><div class="grid g2">${kpi('payments',money(all),tt('fiveYear'))}${kpi('warning',ASSETS.filter(a=>lifeLeft(a)<=0).length,tt('pastLife'),'','alert')}</div>
  <div class="card outlined fc_mt">${sh(tt('capForecast'))}<div class="fc_vbars">${Y.map((y,i)=>`<div class="fc_vb"><span class="num t-body-s">${tot[i]?money(Math.round(tot[i]/1000))+'k':'—'}</span><div class="fc_vbt"><i style="height:${tot[i]/mx*100}%"></i></div><b class="num">${y}</b></div>`).join('')}</div></div>
  ${Y.map(y=>by[y].length?`<section class="section">${sh(String(y),`<span class="t-label-m num">${money(sum(by[y].map(a=>a.repl)))}</span>`)}<div class="list">${by[y].map(a=>row({icon:CAT_IC[a.cat],sq:1,tone:lifeLeft(a)<=0?'hi':'md',title:tx(a.name),sub:`${tt('boughtLife',{y:a.buy.getFullYear(),n:a.life})} · ${tt('replCost')} ${money(a.repl)}`,act:'fc_asset',data:{id:a.id},trail:lifeTag(a)})).join('')}</div></section>`:'').join('')}`}
-function assetDlg(id){const a=asset(id),v=vend(a.ven),open=WOS.filter(w=>w.asset===a.id&&isOpen(w)),rep=WOS.filter(w=>w.asset===a.id&&w.status==='done');const spent=sum(rep.map(woCost))+sum(a.hist.filter(h=>!rep.some(w=>w.title===h.t)).map(h=>h.cost||0));
+function assetDlg(id){const a=asset(id);if(!a)return;const v=vend(a.ven),open=WOS.filter(w=>w.asset===a.id&&isOpen(w)),rep=WOS.filter(w=>w.asset===a.id&&w.status==='done');const spent=sum(rep.map(woCost))+sum(a.hist.filter(h=>!rep.some(w=>w.title===h.t)).map(h=>h.cost||0));
  openDlg(head(esc(tx(a.name)))+`<div class="dlg-body fc_dlgb"><div class="fc_qrbox">${MH.qr(a.tag,120)}<div><div class="t-label-m muted">${et('qrTag')}</div><div class="t-title-l num">${a.tag}</div><div class="t-body-m muted">${et('scanThis')}</div></div></div>
  ${kv('account_tree',et('locPath'),`<button class="fc_link st" data-act="fc_room" data-id="${a.room}">${esc(roomPath(a.room))}</button>`)}${kv('category',et('cat'),esc(tt('c_'+a.cat)))}${kv('health_and_safety',et('cond'),condTag(a.cond))}
  ${kv('storefront',et('vendor'),v?`<button class="fc_link st" data-act="fc_ven" data-id="${v.id}">${esc(v.name)}</button>`:'—')}
@@ -94,7 +94,7 @@ function assetDlg(id){const a=asset(id),v=vend(a.ven),open=WOS.filter(w=>w.asset
  ${kv('shopping_bag',et('purchased'),esc(fFull(a.buy))+' · '+money(a.cost))}
  ${kv('hourglass_bottom',et('lifecycle'),esc(tt('lifeLine',{n:a.life,y:endYear(a),c:money(a.repl)}))+' '+lifeTag(a))}
  ${a.meter?kv('speed',et('meter'),`<span class="num">${esc(nf(a.meter.val))} ${esc(tt('u_'+a.meter.unit))}</span> `+btn('text','fc_mRead',tt('addReading'),'add',{id:a.id})):''}
- <div class="divider"></div>${sh(tt('docs'))}<p class="muted t-body-m">${et('docsSoon')}</p>
+ ${filesCard('asset',a.id,tt('docs'))}${wfBox({module:'facility',entity:'asset',entityId:a.id,entityLabel:tx(a.name)+' · '+a.tag})}
  ${open.length?`<div class="divider"></div><div class="t-title-m">${et('openWOs')}</div><div class="list fc_mini">${open.map(w=>woRow(w)).join('')}</div>`:''}
  <div class="divider"></div>${sh(tt('maint'),`<span class="t-label-m muted num">${esc(tt('spentLife',{c:money(Math.round(spent))}))}</span>`)}${a.hist.length?a.hist.slice(0,8).map(h=>`<div class="kv">${ms(h.k==='pm'?'event_repeat':h.k==='insp'?'fact_check':'build_circle')}<div><div class="v">${esc(tx(h.t))}</div><div class="k">${esc(fFull(h.d))} · ${et('h_'+h.k)}${h.cost?' · '+m2(h.cost):''}</div></div></div>`).join(''):`<p class="muted">${et('noHist')}</p>`}
  </div><div class="dlg-foot">${btn('text','fc_astEdit',tt('edit'),'edit',{id:a.id})}${btn('tonal','fc_scan',tt('simScan'),'qr_code_scanner',{id:a.id})}${btn('filled','fc_woNew',tt('wo1'),'add',{asset:a.id})}</div>`)}
@@ -108,7 +108,7 @@ function astForm(e={}){st.redraw=astForm;const f=st.f;
 
 /* ---------- locations and floor plan ---------- */
 function vLoc(){const fl=st.floor,rs=ROOMS.filter(r=>r.f===fl),sel2=room(st.room);
- const addBtns=canE()?`<div class="btn-row">${btn('outlined','fc_bldNew',tt('addBuilding'),'apartment')}${BLDG.length?btn('tonal','fc_roomNew',tt('addRoom'),'add'):''}</div>`:'';
+ const addBtns=canE()?`<div class="btn-row">${ROOMS.length?'':btn('filled','fc_wzCampus',tt('wzCampusT'),'domain_add')}${btn('outlined','fc_bldNew',tt('addBuilding'),'apartment')}${BLDG.length?btn('tonal','fc_roomNew',tt('addRoom'),'add'):''}</div>`:'';
  if(!ROOMS.length)return MH.emptyView('map',tt('emLocT'),tt(BLDG.length?'emLocS2':'emLocS'),addBtns);
  const cnt=r=>openWOs().filter(w=>w.room===r.id).length;
  /* simple auto-laid-out plan: one tile per room on the selected floor, sized by area */

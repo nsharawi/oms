@@ -38,11 +38,16 @@ module.exports = async function (t) {
     await page.evaluate(([e, p]) => window.__omsTest.signIn(e, p), [u.email, u.password]);
     await page.waitForFunction((id) => window.MH && MH.user && MH.org && MH.org.id === id, t.orgId, { timeout: 20000 });
   };
+  const until = async (fn, what, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const r = await fn(); if (r) return r; await page.waitForTimeout(250); } throw new Error('timeout: ' + what); };
+  const fire = (name, data = {}) => page.evaluate(([n, d]) => { const b = document.createElement('button'); b.dataset.act = n; Object.assign(b.dataset, d); document.body.appendChild(b); b.click(); b.remove(); }, [name, data]);
+  const localDay = (n) => page.evaluate((k) => { const d = new Date(); d.setDate(d.getDate() + k); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, n);
+  const next = () => act('#dlg [data-act="wzNext"]');
   let woId = null, roomId = null;
 
   await t.step('empty organization shows the set-up empty state', async () => {
     await goFc();
     await t.waitText(/Set up your facility/);
+    await t.waitText(/Get started with Facility.*0 of 5 done.*Add your buildings and rooms/);
     await act('[data-act="fc_sec"][data-v="loc"]');
     await t.waitText(/No rooms yet/);
     await act('[data-act="fc_sec"][data-v="wo"]');
@@ -56,7 +61,7 @@ module.exports = async function (t) {
     await act('[data-act="fc_bldSave"]');
     if (!(await page.$('#dlg .tf.err'))) throw new Error('empty building name was accepted');
     await page.fill('#fc_f_name', 'Main building');
-    await act('[data-act="fc_bldSave"]');
+    await page.press('#fc_f_name', 'Enter');
     await dlgClosed();
     await t.waitText(/Add the rooms of your buildings/);
     if (!(await load(t.orgId)).fcBuildings.some((b) => b.name === 'Main building')) throw new Error('building not saved');
@@ -70,16 +75,59 @@ module.exports = async function (t) {
     await t.waitText(/Main prayer hall/);
   });
 
-  await t.step('create a work order with a checklist in the UI and see it listed', async () => {
+  await t.step('campus wizard: validation, room picks, review, then the building and rooms are saved', async () => {
+    await fire('fc_wzCampus');
+    await waitDlg(/Set up buildings and rooms.*Building/);
+    await page.fill('#fc_w_bname', '');
+    await next();
+    if (!(await page.$('#dlg .tf.err'))) throw new Error('empty building name was accepted');
+    await page.fill('#fc_w_bname', 'Annex');
+    await page.fill('#fc_w_floor', 'First floor');
+    await next();
+    await waitDlg(/Tick the rooms/);
+    for (const k of ['prayer', 'sisters', 'wuduM', 'wuduW', 'rest', 'office', 'hall', 'class']) await act(`#dlg [data-act="fc_wzTog"][data-k="${k}"]`);
+    await next();
+    if (!(await page.$('#dlg .fc_ferr'))) throw new Error('no rooms ticked was accepted');
+    await act('#dlg [data-act="fc_wzTog"][data-k="hall"]');
+    await act('#dlg [data-act="fc_wzTog"][data-k="class"]');
+    await page.fill('#fc_w_classes', '2');
+    await next();
+    await waitDlg(/Check your answers.*Annex.*First floor.*3 rooms.*Multipurpose hall.*Classroom 1.*Classroom 2/);
+    await act('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    await t.waitText(/Multipurpose hall/);
+    const d = await load(t.orgId);
+    const b = d.fcBuildings.find((x) => x.name === 'Annex');
+    const rs = b ? d.fcRooms.filter((r) => r.building.id === b.id) : [];
+    if (rs.length !== 3 || !rs.every((r) => r.floor === 'First floor') || !rs.find((r) => r.name === 'Multipurpose hall').bookable) throw new Error('campus rooms not saved: ' + JSON.stringify(rs));
+    const ob = await page.evaluate(() => MH.onboardingCard('facility'));
+    if (!/1 of 5 done/.test(ob)) throw new Error('set-up checklist progress: ' + ob.replace(/<[^>]+>/g, ' ').slice(0, 200));
+    await t.shot('01b-campus');
+  });
+
+  await t.step('work order wizard: validation, priority sets the due date, review, then saved with its checklist', async () => {
     await act('[data-act="fc_sec"][data-v="wo"]');
-    await act('[data-act="fc_woNew"]');
-    await act('[data-act="fc_woSave"]');
+    await act('#main [data-act="fc_woNew"]');
+    await waitDlg(/New work order.*The problem/);
+    await next();
     if (!(await page.$('#dlg .tf.err'))) throw new Error('empty work order was accepted');
-    await page.fill('#fc_f_title', 'Replace hall light');
-    await page.selectOption('#fc_f_room', { index: 1 });
-    await page.fill('#fc_f_who', 'Hamza Ali');
-    await page.fill('#fc_f_steps', 'Turn off breaker\nReplace bulb');
-    await act('[data-act="fc_woSave"]');
+    await page.fill('#fc_w_title', 'Replace hall light');
+    await page.selectOption('#fc_w_room', { index: 1 });
+    await next();
+    await waitDlg(/Priority and who/);
+    if ((await page.inputValue('#fc_w_due')) !== (await localDay(3))) throw new Error('medium priority is not due in 3 days');
+    await page.selectOption('#fc_w_pri', 'high');
+    if ((await page.inputValue('#fc_w_due')) !== (await localDay(0))) throw new Error('high priority did not move the due date to today');
+    await page.fill('#fc_w_who', 'Hamza Ali');
+    await next();
+    await waitDlg(/Checklist and photos.*Photos and documents/);
+    await page.fill('#fc_w_steps', 'Turn off breaker\nReplace bulb');
+    await next();
+    await waitDlg(/Check your answers.*Replace hall light.*High.*Hamza Ali.*2 steps/);
+    await act('#dlg [data-act="wzFinish"]');
+    await waitDlg(/WO-0001.*Replace hall light/, 20000);
+    if (!(await page.$('#dlg .fl-card')) || !/Photos and documents/.test(await dlgText())) throw new Error('no files card on the work order');
+    await page.evaluate(() => MH.closeDlg());
     await t.waitText(/Replace hall light/);
     const d = await load(t.orgId);
     const w = d.fcWorkOrders.find((x) => x.title === 'Replace hall light');
@@ -94,8 +142,12 @@ module.exports = async function (t) {
     await act('#main [data-act="fc_wo"]');
     await waitDlg(/Replace hall light/);
     await page.fill('#fc_cm', 'Bought bulbs');
+    await page.evaluate(() => MH.refresh('facility.'));
+    await page.waitForTimeout(1500);
+    if ((await page.inputValue('#fc_cm')) !== 'Bought bulbs') throw new Error('a background refresh wiped the comment being typed');
     await act('#dlg [data-act="fc_cmt"]');
     await waitDlg(/Bought bulbs/);
+    await until(async () => (await page.inputValue('#fc_cm')) === '', 'comment box cleared after posting');
     await act('#dlg [data-act="fc_woSt"][data-s="done"]');
     if (await page.$('[data-act="fc_fset"][data-k="ok"][aria-checked="false"]')) await act('[data-act="fc_fset"][data-k="ok"]');
     await act('[data-act="fc_signSave"]');
@@ -125,6 +177,21 @@ module.exports = async function (t) {
     }
   });
 
+  await t.step('workflow card on a work order: an admin-defined workflow can be started; the Workflows page opens the record', async () => {
+    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Facility repair request', description: '', module: 'facility', entity: 'workorder', template: 'repair' });
+    if (!w.ok) throw new Error('workflow: ' + w.error);
+    const s = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: w.data.wfWorkflow_insert.id, name: 'Reported', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
+    if (!s.ok) throw new Error('status: ' + s.error);
+    await page.evaluate(() => MH.invalidate('wf.'));
+    await fire('wfOpenRecord', { m: 'facility', e: 'workorder', id: woId });
+    await waitDlg(/WO-0001.*Photos and documents/);
+    await waitDlg(/Workflow.*Start workflow/);
+    await act('#dlg [data-act="wfStartFor"]');
+    await waitDlg(/Facility repair request/);
+    await t.shot('02b-wo-workflow');
+    await page.evaluate(() => MH.closeDlg());
+  });
+
   await t.step('inventory, PM, booking and compliance records save and list', async () => {
     const p = await t.m('FcAddPart', { name: 'Hand soap', category: 'rest', unit: 'bottles', unitCostCents: 450, minQty: 4, maxQty: 12, qty: 2, location: 'Janitor closet' });
     if (!p.ok) throw new Error('part: ' + p.error);
@@ -141,6 +208,107 @@ module.exports = async function (t) {
     await page.evaluate(() => MH.invalidate('facility.'));
     await act('[data-act="fc_sec"][data-v="inv"]');
     await t.waitText(/Hand soap/);
+  });
+
+  await t.step('asset wizard: validation, resume after an accidental close, maintenance plan, review', async () => {
+    await act('[data-act="fc_sec"][data-v="assets"]');
+    await act('#main [data-act="fc_astNew"]');
+    await waitDlg(/Add asset.*What it is/);
+    await next();
+    if (!(await page.$('#dlg .tf.err'))) throw new Error('empty asset was accepted');
+    await page.fill('#fc_w_name', 'Rooftop AC 1');
+    await page.selectOption('#fc_w_room', { index: 1 });
+    await page.evaluate(() => MH.closeDlg());
+    await act('#main [data-act="fc_astNew"]');
+    await waitDlg(/Pick up where you left off/);
+    await act('#dlg [data-act="wzResume"]');
+    if ((await page.inputValue('#fc_w_name')) !== 'Rooftop AC 1') throw new Error('draft not resumed');
+    await next();
+    await waitDlg(/Purchase and warranty/);
+    await page.fill('#fc_w_life', '0');
+    await next();
+    if (!(await page.$('#dlg .tf.err'))) throw new Error('a life of 0 years was accepted');
+    await page.fill('#fc_w_life', '12');
+    await next();
+    await waitDlg(/Schedule preventive maintenance/);
+    if (!/Rooftop AC 1/.test(await page.inputValue('#fc_w_pmt'))) throw new Error('schedule title not prefilled');
+    await page.selectOption('#fc_w_freq', 'month');
+    await page.fill('#fc_w_steps', 'Swap filter\nCheck drain');
+    await next();
+    await waitDlg(/Check your answers.*Rooftop AC 1.*Maintenance plan.*2 steps/);
+    await act('#dlg [data-act="wzFinish"]');
+    await waitDlg(/MH-0001.*Manuals and documents/, 20000);
+    const d = await load(t.orgId);
+    const a = d.fcAssets.find((x) => x.name === 'Rooftop AC 1');
+    const pm = a && d.fcPmSchedules.find((p) => p.asset && p.asset.id === a.id);
+    if (!a || a.lifeYears !== 12 || !pm || pm.frequency !== 'month' || pm.steps !== 'Swap filter\nCheck drain') throw new Error('asset or schedule not saved: ' + JSON.stringify([a, pm]));
+    await page.evaluate(() => MH.closeDlg());
+    // rooms, an asset, a work order, a booking and the compliance list now exist: the set-up checklist is complete and hides
+    await until(async () => (await page.evaluate(() => MH.onboardingCard('facility'))) === '', 'set-up checklist hides when every item is done');
+  });
+
+  await t.step('booking wizard: event, room and time, setup, review; a second booking at the same time is refused', async () => {
+    await act('[data-act="fc_sec"][data-v="book"]');
+    await fire('fc_bkNew');
+    await waitDlg(/Book a room.*The event/);
+    await next();
+    if (!(await page.$('#dlg .tf.err'))) throw new Error('empty booking was accepted');
+    await page.fill('#fc_w_title', 'Sisters circle');
+    await page.fill('#fc_w_org', 'Sisters committee');
+    await page.fill('#fc_w_ppl', '15');
+    await next();
+    await waitDlg(/Room and time/);
+    const rid = await page.inputValue('#fc_w_room');
+    await page.fill('#fc_w_day', await localDay(5));
+    await page.fill('#fc_w_s', '10:00');
+    await page.fill('#fc_w_e', '11:00');
+    await next();
+    await waitDlg(/Setup requirements|setup team/);
+    await page.fill('#fc_w_chairs', '15');
+    await act('#dlg #fc_w_av');
+    await next();
+    await waitDlg(/Check your answers.*Sisters circle.*15 chairs/);
+    await act('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    const d = await load(t.orgId);
+    const b = d.fcBookings.find((x) => x.title === 'Sisters circle');
+    if (!b || b.room.id !== rid || !b.av || b.chairs !== 15 || b.status !== 'ok') throw new Error('booking not saved: ' + JSON.stringify(b));
+    if (d.fcWorkOrders.filter((w) => w.booking && w.booking.id === b.id).length !== 2) throw new Error('setup and teardown work orders not created');
+    await t.waitText(/Sisters circle/);
+    await fire('fc_bkNew');
+    await waitDlg(/The event/);
+    await page.fill('#fc_w_title', 'Board meeting');
+    await page.fill('#fc_w_org', 'Board');
+    await page.fill('#fc_w_ppl', '5');
+    await next();
+    await page.selectOption('#fc_w_room', rid);
+    await page.fill('#fc_w_day', await localDay(5));
+    await page.fill('#fc_w_s', '10:30');
+    await page.fill('#fc_w_e', '11:30');
+    await next();
+    await waitDlg(/Room is booked for "Sisters circle"/);
+    await page.evaluate(() => MH.closeDlg());
+    if ((await load(t.orgId)).fcBookings.some((x) => x.title === 'Board meeting')) throw new Error('clashing booking was saved');
+  });
+
+  await t.step('bulk actions: select work orders, assign them together, then start them', async () => {
+    await act('[data-act="fc_sec"][data-v="wo"]');
+    await act('#main [data-act="fc_woF"][data-v="active"]');
+    await act('#main [data-act="fc_selT"]');
+    await act('#main [data-act="fc_selAll"]');
+    const open = (await load(t.orgId)).fcWorkOrders.filter((w) => w.status !== 'done');
+    await t.waitText(new RegExp(open.length + ' selected'));
+    await act('#main [data-act="fc_bulkWho"]');
+    await act('[data-act="fc_bulkWhoGo"]');
+    if (!(await page.$('#dlg .tf.err'))) throw new Error('empty assignee was accepted');
+    await page.fill('#fc_f_who', 'Yusuf');
+    await page.press('#fc_f_who', 'Enter');
+    await dlgClosed();
+    await until(async () => (await load(t.orgId)).fcWorkOrders.filter((w) => w.status !== 'done').every((w) => w.assignee === 'Yusuf'), 'all assigned');
+    await act('#main [data-act="fc_selT"]');
+    await act('#main [data-act="fc_bulkSt"][data-s="prog"]');
+    await until(async () => (await load(t.orgId)).fcWorkOrders.some((w) => w.status === 'prog'), 'status changed');
+    await t.shot('04-bulk');
   });
 
   await t.step('demo seed fills a demo organization', async () => {
@@ -210,6 +378,8 @@ module.exports = async function (t) {
     await act('[data-act="fc_woF"][data-v="all"]');
     await t.waitText(/Replace hall lights/);
     if (await page.$('#main [data-act="fc_woNew"], #main [data-act="fc_main"]')) throw new Error('viewer sees the create button');
+    if (await page.$('#main [data-act="fc_selT"]')) throw new Error('viewer sees bulk selection');
+    if (/Get started with Facility/.test(await page.evaluate(() => MH.onboardingCard('facility')))) throw new Error('viewer sees the set-up checklist');
     await t.shot('03-viewer');
   });
 };
