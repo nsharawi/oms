@@ -563,8 +563,8 @@ module.exports = async function (t) {
     const bogus = 'a'.repeat(64);
     const g = must(await t.q('FnFamilyGet', { h: bogus }), 'FnFamilyGet bogus');
     if (g.fnFamilyLinks.length) throw new Error('a made-up token returned data');
-    deny(await t.m('FnFamilySave', { orgId: t.orgId, h: bogus, answers: '{}', changed: '[]' }), 'save with a made-up token', /expired|turned off/);
-    deny(await t.m('FnFamilySave', { orgId: t.otherOrgId, h, answers: '{}', changed: '[]' }), 'save with the right token but another org');
+    deny(await t.m('FnFamilySave', { orgId: t.orgId, h: bogus, answers: '{}' }), 'save with a made-up token', /expired|turned off/);
+    deny(await t.m('FnFamilySave', { orgId: t.otherOrgId, h, answers: '{}' }), 'save with the right token but another org');
     deny(await t.m('FnFamilyConfirm', { orgId: t.orgId, h, answers: '{}', signName: 'Sara Karim', attest: true, sigData: '{"x":1}' }), 'confirm without a real signature record');
     deny(await t.q('FnWave5', { orgId: t.orgId }), 'staff data while signed out');
     // staff again
