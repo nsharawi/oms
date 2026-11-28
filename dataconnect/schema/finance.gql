@@ -1,0 +1,196 @@
+# ───────────────────────── Finance / Treasury (prefix Fi) ─────────────────────────
+# Fund accounting for a US masjid (501(c)(3)): double-entry general ledger, funds with
+# ASC 958 net-asset classes, bills and reimbursements with approval, bank reconciliation,
+# budgets and board reports. Money is Int cents. Donor identities are never stored here.
+#
+# Status and value sets:
+#   FiAccount.acctType      asset | liability | netassets | revenue | expense
+#   FiAccount.subtype       bank | cash | receivable | prepaid | fixed | contra | investment | other   (assets)
+#                           payable | accrued | deferred | loan | other                                 (liabilities)
+#                           "" for other types
+#   FiAccount.functional    "" | program | mgmt | fund   (default functional class of an expense account)
+#   FiAccount.irs990Line    "" | Form 990 Part IX line: 1 2 3 4 5 6 7 8 9 10 11a 11b 11c 11d 11e 11f 11g 12 13 14 15 16 17 18 19 20 21 22 23 24
+#   FiFund.kind             general | board | purpose | time | perpetual | zakat | fitr | sadaqah
+#   FiFund.netAssetClass    without | with   (ASC 958: net assets without / with donor restrictions)
+#   FiJournal.status        draft | posted
+#   FiJournal.source        manual | deposit | expense | opening | transfer | bill | payment | reversal
+#   FiLine.functional       "" | program | mgmt | fund
+#   FiLine.zakatCat         "" | fuqara | masakin | amilin | muallafah | riqab | gharimin | fisabilillah | ibnsabil   (Quran 9:60)
+#   FiBill.kind             bill | reimb
+#   FiBill.status           submitted | approved | rejected | paid | void
+#   FiBill.method           "" | check | ach | card | cash | zelle | other
+#   FiRecon.status          open | done
+#   FiBudget.status         draft | adopted
+
+# One row per organization once Finance is set up.
+type FiConfig @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org! @unique
+  # First month of the fiscal year, 1 = January
+  fyStartMonth: Int!
+  # Bills and reimbursements of this amount (cents) or more need a second person with Manage access to approve.
+  approvalThreshold: Int!
+  # Books are closed through this date: nothing can be posted on or before it.
+  lockedThrough: Date
+  apAccount: FiAccount
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FiAccount @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  code: String!
+  name: String!
+  acctType: String!
+  subtype: String!
+  functional: String!
+  irs990Line: String!
+  # Bank and cash accounts: last 4 digits only, never the full account number.
+  last4: String
+  active: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FiFund @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  netAssetClass: String!
+  description: String
+  active: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Journal entry header. Posted entries are never edited: they are reversed by a new entry.
+# debitTotal and creditTotal are kept by the server as lines are added and removed;
+# an entry can be posted only when they are equal and above zero.
+type FiJournal @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  txnDate: Date!
+  memo: String
+  source: String!
+  status: String!
+  payee: String
+  method: String
+  checkNo: String
+  debitTotal: Int! @default(value: 0)
+  creditTotal: Int! @default(value: 0)
+  reverses: FiJournal
+  reversedBy: FiJournal
+  postedAt: Timestamp
+  postedBy: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Journal line: exactly one of debit or credit is above zero.
+type FiLine @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  journal: FiJournal!
+  account: FiAccount!
+  fund: FiFund!
+  debit: Int!
+  credit: Int!
+  functional: String!
+  zakatCat: String!
+  memo: String
+  # Copied from the journal when it is posted
+  posted: Boolean!
+  txnDate: Date
+  # Set when the line is marked cleared in a bank reconciliation
+  recon: FiRecon
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Bills from vendors and expense reimbursement requests, with approval and payment.
+# Payee is free text (no vendor directory dependency).
+type FiBill @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  kind: String!
+  status: String!
+  payee: String!
+  ref: String
+  billDate: Date!
+  dueDate: Date
+  amount: Int!
+  memo: String
+  expenseAccount: FiAccount!
+  fund: FiFund!
+  functional: String!
+  zakatCat: String!
+  hasReceipt: Boolean!
+  submittedBy: String!
+  submittedEmail: String
+  approvedBy: String
+  approvedEmail: String
+  approvedAt: Timestamp
+  rejectReason: String
+  entry: FiJournal
+  paidOn: Date
+  method: String
+  checkNo: String
+  bankAccount: FiAccount
+  payEntry: FiJournal
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Bank reconciliation for one bank or cash account and one statement.
+# clearedDebits / clearedCredits are kept by the server as lines are marked cleared.
+type FiRecon @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  account: FiAccount!
+  statementDate: Date!
+  beginBalance: Int!
+  statementBalance: Int!
+  clearedDebits: Int! @default(value: 0)
+  clearedCredits: Int! @default(value: 0)
+  status: String!
+  finishedAt: Timestamp
+  finishedBy: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type FiBudget @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  # Calendar year in which the fiscal year starts
+  fiscalYear: Int!
+  status: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Budget for one account and one fund for the fiscal year.
+# months: 12 monthly amounts in fiscal order when the budget is phased; empty means spread evenly.
+type FiBudgetLine @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  budget: FiBudget!
+  account: FiAccount!
+  fund: FiFund!
+  annual: Int!
+  months: [Int!]
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
