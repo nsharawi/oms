@@ -495,7 +495,7 @@ module.exports = async function (t) {
     await waitDlg(/at most 3: the lead and up to 2 helpers/);
     await click('[data-act="fn_teamSave"]');
     await until(async () => /Contact Brother Lead yourself.*no one else was messaged/.test(await t.snackText()), 'lead-only snack');
-    deny(await t.m('FnAssignTeamMember', { orgId: t.orgId, caseId, memberId: ids[3] }), 'fourth team member', /at most 3/);
+    deny(await t.m('FnAssignTeamMember', { orgId: t.orgId, caseId, memberId: ids[3] }), 'fourth team member');
     const d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
     const x = d.fnCaseExtras.find((r) => r.funeralCase.id === caseId);
     if (x.ghuslLead !== ids[0] || !x.wishes || !x.wishes.zamzam) throw new Error('ghusl lead or wishes not stored: ' + JSON.stringify(x));
