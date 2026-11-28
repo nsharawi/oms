@@ -51,7 +51,7 @@ async function storeFile({ orgId, module, entity, entityId, name, buf, sensitive
   const obj = bucket().file(storagePath);
   await obj.save(buf, { resumable: false, contentType: kind.type, metadata: { cacheControl: 'private, max-age=0', metadata: { orgId, module, entity, entityId, uploadedBy: who.uid } } });
   try {
-    await gql(M_INSERT, { ...audit(orgId, module, action, id, clean, who), id, entity, entityId, name: clean, type: kind.type, size: buf.length, pages, sensitive: !!sensitive, source, storagePath });
+    await gql(M_INSERT, { ...audit(orgId, module, action, id, clean, who), id, entity, entityId, name: clean, type: kind.type, size: buf.length, pages, sensitive: !!sensitive, source, storagePath }, who);
   } catch (e) {
     await obj.delete({ ignoreNotFound: true }).catch(() => {});
     throw e;
@@ -86,7 +86,7 @@ async function download(req, res) {
   if (f.sensitive && !atLeast(level, 'edit')) throw httpErr(403, 'This file is marked sensitive. You need Edit access to open it.', 'forbidden');
   const inline = req.query.mode !== 'attachment';
   const [buf] = await bucket().file(f.storagePath).download();
-  await gql(M_AUDIT, audit(orgId, f.module, inline ? 'file.view' : 'file.download', f.id, f.name, who));
+  await gql(M_AUDIT, audit(orgId, f.module, inline ? 'file.view' : 'file.download', f.id, f.name, who), who);
   res.set({
     'Content-Type': f.type,
     'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
@@ -107,7 +107,7 @@ async function remove(req, res) {
   if (!level) throw httpErr(403, 'You do not have access to this file.', 'forbidden');
   if (!atLeast(level, 'manage')) throw httpErr(403, 'You need Manage access to delete files.', 'forbidden');
   await bucket().file(f.storagePath).delete({ ignoreNotFound: true });
-  await gql(M_DELETE, { ...audit(b.orgId, f.module, 'file.delete', f.id, f.name, who), id: f.id });
+  await gql(M_DELETE, { ...audit(b.orgId, f.module, 'file.delete', f.id, f.name, who), id: f.id }, who);
   res.status(200).json({ id: f.id, deleted: true });
 }
 

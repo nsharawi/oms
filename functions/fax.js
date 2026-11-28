@@ -110,7 +110,7 @@ async function submit(req, res, ctx, retry) {
 
   const token = crypto.randomBytes(32).toString('base64url');
   const attempts = (fax.attempts || 0) + 1;
-  await gql(M_PREPARE, { id: faxId, attempts, hash: sha256(token), expires: new Date(Date.now() + MEDIA_TTL_MS).toISOString() });
+  await gql(M_PREPARE, { id: faxId, attempts, hash: sha256(token), expires: new Date(Date.now() + MEDIA_TTL_MS).toISOString() }, who);
   let data;
   try {
     data = await sendFax({
@@ -119,10 +119,10 @@ async function submit(req, res, ctx, retry) {
       clientState: Buffer.from(`${faxId}:${attempts}`).toString('base64'),
     });
   } catch (e) {
-    await gql(M_REFUSED, { ...auditRow(orgId, 'fax.refused', faxId, e.telnyx || e.message, who), id: faxId, reason: e.telnyx || e.message });
+    await gql(M_REFUSED, { ...auditRow(orgId, 'fax.refused', faxId, e.telnyx || e.message, who), id: faxId, reason: e.telnyx || e.message }, who);
     throw e;
   }
-  await gql(M_QUEUED, { ...auditRow(orgId, retry ? 'fax.retry' : 'fax.send', faxId, fax.toNumber, who), id: faxId, telnyxId: data.id, from: cfg.faxNumber, ...evVars('submitted', null, 'queued', data.status) });
+  await gql(M_QUEUED, { ...auditRow(orgId, retry ? 'fax.retry' : 'fax.send', faxId, fax.toNumber, who), id: faxId, telnyxId: data.id, from: cfg.faxNumber, ...evVars('submitted', null, 'queued', data.status) }, who);
   res.json({ id: faxId, status: 'queued', telnyxId: data.id });
 }
 
@@ -149,14 +149,14 @@ async function outboundEvent(type, ev, p) {
   const next = STATUS_OF_EVENT[type];
   const ev0 = evVars(type, ev.id, next, p.failure_reason || (p.page_count != null ? String(p.page_count) + ' pages' : null), ev.occurred_at);
   const telnyxId = String(p.fax_id || '');
-  if ((RANK[next] || 0) <= (RANK[fax.status] || 0)) { await gql(M_EVENT, { orgId, id: fax.id, ...ev0 }); return 'kept ' + fax.status; }
+  if ((RANK[next] || 0) <= (RANK[fax.status] || 0)) { await gql(M_EVENT, { orgId, id: fax.id, ...ev0 }, SYSTEM); return 'kept ' + fax.status; }
   if (next === 'delivered') {
-    await gql(M_DELIVERED, { ...auditRow(orgId, 'fax.delivered', fax.id, fax.toNumber, SYSTEM), id: fax.id, telnyxId, pages: Number.isInteger(p.page_count) ? p.page_count : (fax.pages ?? null), ...ev0 });
+    await gql(M_DELIVERED, { ...auditRow(orgId, 'fax.delivered', fax.id, fax.toNumber, SYSTEM), id: fax.id, telnyxId, pages: Number.isInteger(p.page_count) ? p.page_count : (fax.pages ?? null), ...ev0 }, SYSTEM);
   } else if (next === 'failed') {
     const reason = String(p.failure_reason || 'unknown').slice(0, 200);
-    await gql(M_FAILED, { ...auditRow(orgId, 'fax.failed', fax.id, reason, SYSTEM), id: fax.id, telnyxId, reason, ...ev0 });
+    await gql(M_FAILED, { ...auditRow(orgId, 'fax.failed', fax.id, reason, SYSTEM), id: fax.id, telnyxId, reason, ...ev0 }, SYSTEM);
   } else {
-    await gql(M_PROGRESS, { orgId, id: fax.id, status: next, telnyxId, ...ev0 });
+    await gql(M_PROGRESS, { orgId, id: fax.id, status: next, telnyxId, ...ev0 }, SYSTEM);
   }
   return next;
 }
@@ -179,7 +179,7 @@ async function inboundReceived(ev, p) {
   const day = (ev.occurred_at || new Date().toISOString()).slice(0, 10);
   const file = await storeFile({ orgId, module: 'fax', entity: 'fax', entityId: faxId, name: `Fax from ${from || 'unknown'} ${day}.pdf`, buf, source: 'fax', who: SYSTEM, action: 'file.fax.receive' });
   try {
-    await gql(M_INBOUND, { ...auditRow(orgId, 'fax.receive', faxId, from, SYSTEM), id: faxId, from: from || null, to, pages: Number.isInteger(p.page_count) ? p.page_count : file.pages, telnyxId: String(p.fax_id || ''), fileId: file.id, ...evVars('fax.received', ev.id, 'received', from, ev.occurred_at) });
+    await gql(M_INBOUND, { ...auditRow(orgId, 'fax.receive', faxId, from, SYSTEM), id: faxId, from: from || null, to, pages: Number.isInteger(p.page_count) ? p.page_count : file.pages, telnyxId: String(p.fax_id || ''), fileId: file.id, ...evVars('fax.received', ev.id, 'received', from, ev.occurred_at) }, SYSTEM);
   } catch (e) {
     // A duplicate webhook raced us: the other delivery stored the fax. Remove this copy's bytes.
     await bucket().file(file.storagePath).delete({ ignoreNotFound: true }).catch(() => {});

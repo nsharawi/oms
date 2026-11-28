@@ -35,9 +35,13 @@ function functionUrl(name) {
 }
 
 let dc;
-async function gql(query, variables) {
+/** Run GraphQL with the Admin SDK. Writes pass `as` ({uid, email}): the request is impersonated so that
+    column defaults such as createdBy = auth.uid resolve to the person (or system actor) doing the work. */
+async function gql(query, variables, as) {
   dc = dc || getDataConnect({ serviceId: 'oms', location: REGION });
-  const r = await dc.executeGraphql(query, { variables });
+  const opt = { variables };
+  if (as && as.uid) opt.impersonate = { authClaims: { sub: as.uid, ...(as.email ? { email: as.email, email_verified: true } : {}) } };
+  const r = await dc.executeGraphql(query, opt);
   return r.data;
 }
 
