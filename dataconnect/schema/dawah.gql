@@ -1,0 +1,201 @@
+# ───────────────────────── Dawah and outreach (prefix Dw) ─────────────────────────
+# Modeled on visitor follow-up tools (Planning Center People workflows) and new-Muslim
+# care programs (ICNA WhyIslam / Embrace, GainPeace, masjid convert-care mentorship).
+#
+# Status and value sets:
+#   DwMember.gender            b | s
+#   DwVisit.kind               school | interfaith | media | individual | group | other
+#   DwVisit.ageGroup           children | teens | adults | mixed
+#   DwVisit.status             new | scheduled | done | declined | cancelled
+#   DwConvert.gender           b | s
+#   DwConvert.privacy          open | discreet | private
+#   DwConvert.contactPref      any | text | call | email | inperson
+#   DwConvert.status           active | paused | moved | lost
+#   DwConvert.source           visit | booth | hotline | walkin | online | friend | other
+#   DwTouch.step               w1 | m1 | m3 | m6 | m12 | extra
+#   DwTouch.status             due | done | skipped
+#   DwTouch.method             "" | call | text | visit | meet | email
+#   DwTouch.connected          "" | yes | no | unsure
+#   DwCampaign.kind            booth | campus | interfaith | distribution | openhouse | online | other
+#   DwCampaign.status          planned | done | cancelled
+#   DwItem.kind                quran | book | pamphlet | media | kit | other
+#   DwStockMove.reason         received | distributed | given | adjusted
+#   DwPartner.kind             church | synagogue | temple | interfaith | school | university | civic | media | nonprofit | other
+#   DwPartner.status           active | inactive
+#   DwPartnerContact.method    meeting | call | email | event | visit
+
+# Outreach team: tour guides, hosts, mentors. Staff contact details are readable with View.
+type DwMember @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  gender: String!
+  canGuide: Boolean!
+  canMentor: Boolean!
+  languages: String!
+  email: String!
+  phone: String!
+  active: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Visit and open-house requests. Created by the public form (insert only, status "new").
+# The requester's contact details are readable with Edit access only.
+type DwVisit @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  kind: String!
+  groupName: String!
+  groupSize: Int!
+  ageGroup: String!
+  preferredAt: Timestamp!
+  language: String!
+  accessNeeds: String!
+  message: String!
+  contactName: String!
+  email: String!
+  phone: String!
+  status: String!
+  scheduledAt: Timestamp
+  host: DwMember
+  attended: Int
+  outcome: String
+  followUpOk: Boolean
+  followUpOn: Timestamp
+  followUpDoneAt: Timestamp
+  followUpNote: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# New Muslim care record (SENSITIVE). Some new Muslims keep their faith private from family or employer.
+# Readable and writable with Edit access only; never returned by a View-level query.
+type DwConvert @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  preferredName: String!
+  gender: String!
+  email: String!
+  phone: String!
+  contactPref: String!
+  privacy: String!
+  consent: Boolean!
+  consentAt: Timestamp!
+  shahadaAt: Timestamp!
+  witness1: String!
+  witness2: String!
+  certNo: String
+  certIssuedAt: Timestamp
+  source: String!
+  status: String!
+  mentor: DwMember
+  classStartedAt: Timestamp
+  lessonsDone: [String!]
+  needs: [String!]
+  needsMet: [String!]
+  notes: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Follow-up cadence for a new Muslim (1 week, 1, 3, 6 and 12 months, plus extra check-ins). SENSITIVE.
+type DwTouch @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  convert: DwConvert!
+  step: String!
+  dueAt: Timestamp!
+  status: String!
+  doneAt: Timestamp
+  method: String!
+  connected: String!
+  note: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Outreach events and campaigns: booths, campus tables, interfaith dialogue, distribution drives.
+type DwCampaign @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  startsAt: Timestamp!
+  location: String!
+  lead: DwMember
+  status: String!
+  conversations: Int!
+  contacts: Int!
+  shahadas: Int!
+  notes: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Literature inventory. Stock on hand is the sum of DwStockMove.qty (a ledger, never edited in place).
+type DwItem @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  language: String!
+  lowAt: Int!
+  active: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type DwStockMove @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  item: DwItem!
+  qty: Int!
+  reason: String!
+  campaign: DwCampaign
+  movedAt: Timestamp!
+  note: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Interfaith and community partners, with a contact log.
+type DwPartner @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  contactName: String!
+  email: String!
+  phone: String!
+  website: String!
+  city: String!
+  notes: String!
+  status: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type DwPartnerContact @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  partner: DwPartner!
+  contactedAt: Timestamp!
+  method: String!
+  summary: String!
+  nextStep: String!
+  nextAt: Timestamp
+  nextDone: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
