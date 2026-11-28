@@ -46,7 +46,7 @@ module.exports = async function (t) {
     if (!/Choose a date/.test(await t.dlgText())) throw new Error('missing date was not explained');
     await t.page.fill('#ed_ywE', `${+nextYr.slice(0, 4) + 1}-06-04`);
     await next('gp');
-    if (!/Semester 1/.test(await t.dlgText())) throw new Error('periods not split into semesters');
+    if ((await t.page.inputValue('#ed_ywPn0')) !== 'Semester 1' || !(await t.page.$('#ed_ywPn1')) || (await t.page.$('#ed_ywPn2'))) throw new Error('periods not split into semesters');
     await t.page.keyboard.press('Escape');
     await dlgClosed();
     await t.page.waitForFunction(() => /Draft kept/.test(document.body.innerText), null, { timeout: 10000 });
@@ -55,7 +55,7 @@ module.exports = async function (t) {
     await click('#dlg [data-act="wzResume"]');
     await wzStep('gp');
     await click('.ed_seg[data-f="ywPat"] button[data-v="tri"]');
-    await t.page.waitForFunction(() => /Trimester 3/.test(document.querySelector('#dlg').innerText));
+    await t.page.waitForFunction(() => { const e = document.querySelector('#ed_ywPn2'); return e && e.value === 'Trimester 3'; });
     await next('pg');
     await click('#dlg .ed_ck[data-f="ywOn_academy"]');
     await next('cl');
