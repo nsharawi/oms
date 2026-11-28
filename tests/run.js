@@ -48,8 +48,11 @@ async function main() {
   page.on('console', (m) => { LOG.push(ts() + ' console.' + m.type() + ' ' + m.text().slice(0, 160)); });
   await page.exposeFunction('__diag', (x) => LOG.push(ts() + ' ' + x));
   await page.addInitScript(() => {
+    for (const ev of ['input', 'change']) document.addEventListener(ev, (e) => { if (window.__diag && e.target && e.target.id) window.__diag(ev + ' #' + e.target.id + ' = ' + String(e.target.value).slice(0, 30)); }, true);
     document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('[data-act]'); if (el && window.__diag) window.__diag('click ' + el.dataset.act + (el.disabled ? ' (disabled)' : '')); }, true);
     document.addEventListener('DOMContentLoaded', () => { const d = document.getElementById('dlg'); if (!d) return; let on = false;
+      const m = document.getElementById('main'); if (m) new MutationObserver(() => window.__diag && window.__diag('main redrawn')).observe(m, { childList: true });
+      new MutationObserver(() => window.__diag && window.__diag('dialog redrawn')).observe(d, { childList: true });
       new MutationObserver(() => { const n = d.classList.contains('on'); if (n !== on) { on = n; window.__diag && window.__diag('dialog ' + (n ? 'open' : 'closed')); } }).observe(d, { attributes: true, attributeFilter: ['class'] }); });
   });
   page.on('response', async (r) => { if (/:9399\//.test(r.url()) && r.status() >= 400) { let b = ''; try { b = await r.text(); } catch (e) {} console.log('  [sqlconnect]', r.status(), r.url().replace(/^.*\//, ''), b.slice(0, 800)); } });
