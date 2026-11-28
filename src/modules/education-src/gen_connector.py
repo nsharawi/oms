@@ -73,6 +73,10 @@ o.append('query EdComms($orgId: UUID!) @auth(level: USER) {\n' + view_check() + 
   edEvents(where: {ORG}, orderBy: [{{startsOn: ASC}}], {L}) {{ id title startsOn endsOn kind }}
   edMerits(where: {ORG}, orderBy: [{{day: DESC}}], {L}) {{ id day category points student {{ id }} }}
 }}\n\n''')
+o.append('query EdRecords($orgId: UUID!) @auth(level: USER) {\n' + view_check() + f'''  edReportEntries(where: {ORG}, limit: 50000) {{ comment conduct effort student {{ id }} section {{ id }} term {{ id }} }}
+  edReenrollments(where: {ORG}, {L}) {{ schoolYear intent nextGrade feePaid contractSigned note student {{ id }} }}
+  edCoverages(where: {ORG}, orderBy: [{{day: DESC}}], {L}) {{ id day reason status note absent {{ id }} section {{ id }} sub {{ id }} }}
+}}\n\n''')
 # ---------------- sensitive reads (edit) ----------------
 o.append('query EdSensitive($orgId: UUID!) @auth(level: USER) {\n' + edit_read_check('health, custody and behavior records') + f'''  edHealthRecords(where: {ORG}, {L}) {{ allergies severe medications conditions student {{ id }} }}
   edImmunizations(where: {ORG}, {L}) {{ vaccine doses dueOn student {{ id }} }}
@@ -89,7 +93,8 @@ o.append(mut('EdSaveSettings', ['$tuitionK5Cents: Int!', '$tuition68Cents: Int!'
 o.append(mut('EdCreateTerm', ['$name: String!', '$schoolYear: String!', '$startsOn: Date!', '$endsOn: Date!'],
   '  edTerm_insert(data: {orgId: $orgId, name: $name, schoolYear: $schoolYear, startsOn: $startsOn, endsOn: $endsOn})',
   level='manage', action='term.create', entity='term', summary='$name'))
-o.append(mut('EdDeleteTerm', ['$id: UUID!'], '  edTerm_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})',
+o.append(mut('EdDeleteTerm', ['$id: UUID!'], '''  edReportEntry_deleteMany(where: {termId: {eq: $id}, orgId: {eq: $orgId}})
+  edTerm_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})''',
   level='manage', checks=owns('trm', 'edTerms', 'id', 'This grading period was not found in your organization'), action='term.delete', entity='term', entity_id='$id'))
 o.append(mut('EdCreateProgram', ['$name: String!', '$kind: String!', '$schedule: String', '$monthlyFeeCents: Int!'],
   '  edProgram_insert(data: {orgId: $orgId, name: $name, kind: $kind, schedule: $schedule, monthlyFeeCents: $monthlyFeeCents})',
@@ -253,6 +258,31 @@ o.append(mut('EdCreateEvent', ['$title: String!', '$startsOn: Date!', '$endsOn: 
 o.append(mut('EdDeleteEvent', ['$id: UUID!'],
   '  edEvent_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})',
   checks=owns('evt', 'edEvents', 'id', 'This event was not found in your organization'), action='event.delete', entity='event', entity_id='$id'))
+
+# ---------------- report card entries, re-enrollment and year-end rollover ----------------
+TRM = lambda v='termId', a='trm': owns(a, 'edTerms', v, 'This grading period was not found in your organization')
+o.append(mut('EdSaveReportEntry', ['$studentId: UUID!', '$sectionId: UUID!', '$termId: UUID!', '$comment: String', '$conduct: Int', '$effort: Int'],
+  '  edReportEntry_upsert(data: {orgId: $orgId, studentId: $studentId, sectionId: $sectionId, termId: $termId, comment: $comment, conduct: $conduct, effort: $effort, updatedAt_expr: "request.time"})',
+  checks=STU() + SEC() + TRM(), action='reportcard.entry', entity='student', entity_id='$studentId'))
+o.append(mut('EdSaveReenrollment', ['$studentId: UUID!', '$schoolYear: String!', '$intent: String!', '$nextGrade: Int', '$feePaid: Boolean!', '$contractSigned: Boolean!', '$note: String'],
+  '  edReenrollment_upsert(data: {orgId: $orgId, studentId: $studentId, schoolYear: $schoolYear, intent: $intent, nextGrade: $nextGrade, feePaid: $feePaid, contractSigned: $contractSigned, note: $note, updatedAt_expr: "request.time"})',
+  checks=STU(), action='reenrollment.save', entity='student', summary='$intent', entity_id='$studentId'))
+# Year-end rollover sets an absolute grade and status, so running it twice gives the same result.
+o.append(mut('EdPromoteStudent', ['$id: UUID!', '$gradeLevel: Int', '$status: String!'],
+  '  edStudent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {gradeLevel: $gradeLevel, status: $status, updatedAt_expr: "request.time"})',
+  level='manage', checks=STU('id'), action='student.promote', entity='student', summary='$status', entity_id='$id'))
+
+# ---------------- substitute coverage ----------------
+SUB = '    subq: edStaffMembers(where: {id: {eq: $subId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "!has(vars.subId) || vars.subId == null || this.size() > 0", message: "This substitute was not found in your organization") { id }\n'
+o.append(mut('EdCreateCoverage', ['$day: Date!', '$absentId: UUID!', '$sectionId: UUID!', '$subId: UUID', '$reason: String!', '$status: String!', '$note: String'],
+  '  edCoverage_insert(data: {orgId: $orgId, day: $day, absentId: $absentId, sectionId: $sectionId, subId: $subId, reason: $reason, status: $status, note: $note})',
+  checks=owns('abs', 'edStaffMembers', 'absentId', 'This staff member was not found in your organization') + SEC() + SUB, action='coverage.create', entity='section', summary='$reason', entity_id='$sectionId'))
+o.append(mut('EdAssignSub', ['$id: UUID!', '$subId: UUID', '$status: String!'],
+  '  edCoverage_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {subId: $subId, status: $status, updatedAt_expr: "request.time"})',
+  checks=owns('cov', 'edCoverages', 'id', 'This coverage record was not found in your organization') + SUB, action='coverage.assign', entity='coverage', summary='$status', entity_id='$id'))
+o.append(mut('EdDeleteCoverage', ['$id: UUID!'],
+  '  edCoverage_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})',
+  checks=owns('cov', 'edCoverages', 'id', 'This coverage record was not found in your organization'), action='coverage.delete', entity='coverage', entity_id='$id'))
 
 # ---------------- demo seed ----------------
 seed_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'seed.gql')

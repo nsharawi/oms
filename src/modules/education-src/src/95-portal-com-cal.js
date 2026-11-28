@@ -3,7 +3,7 @@ const audStu=a=>a==='all'?active():a.startsWith('grade:')?inGrade(+a.slice(6)):a
 const audFams=a=>new Set(audStu(a).map(s=>s.fam)).size;
 const audL=a=>a==='all'?tt('wholeSchool'):a==='staff'?tt('allStaff'):a.startsWith('grade:')?gName(+a.slice(6)):a.startsWith('program:')?(prog(a.slice(8))||{name:'—'}).name:a.startsWith('section:')?(sec(a.slice(8))||{name:'—'}).name:a;
 AV.com=()=>{const w_=need('com');const head_=areaHead('com',E(canE(),btn('filled','ed_annDlg','campaign',tt('newAnn'))),tt('comSub'));if(w_)return head_+w_;const tab=ui('com','news');
- return head_+tabsK('com',[['news',tt('announcements')],['msg',tt('messages')],['em',tt('emergency2')]],tab)+({news:comNews,msg:()=>soon('msgSoon'),em:()=>soon('emSoon')}[tab])()};
+ return head_+comNews()};
 function comNews(){const N=ready('com').edAnnouncements;if(!N.length)return MH.emptyView('campaign',tt('noAnn'),tt('noAnnSub'),E(canE(),btn('filled','ed_annDlg','campaign',tt('newAnn'))));
  return note('info',et('notSentNote'))+N.map(n=>`<article class="card outlined ed_post"><div class="ed_posth">${lead('campaign','pri',0)}<div class="grow"><div class="t-title-s">${esc(n.subject)}</div><div class="t-body-s muted">${esc(fMD(new Date(n.createdAt)))} · ${et('toAud',{a:audL(n.audience)})}</div></div>${tg('neutral',tt('notSent'))}</div><div class="t-body-m ed_pre" style="margin-top:10px">${esc(n.body)}</div><div class="ed_meta">${n.channels.split(',').filter(Boolean).map(c=>tg('neutral',tt('ch_'+c))).join('')}</div></article>`).join('')}
 function annDlg(v={},e={}){v.aud=v.aud||'all';v.ch=v.ch||['email','app'];

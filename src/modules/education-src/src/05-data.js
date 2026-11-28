@@ -42,6 +42,7 @@ const LD={
  hz:()=>MH.loader('education.hz',()=>MH.db.q('EdHifz',{})),
  bill:()=>MH.loader('education.bill',()=>MH.db.q('EdBilling',{})),
  com:()=>MH.loader('education.com',()=>MH.db.q('EdComms',{})),
+ rec:()=>MH.loader('education.rec',()=>MH.db.q('EdRecords',{})),
  sens:()=>canE()?MH.loader('education.sens',()=>MH.db.q('EdSensitive',{})):null};
 /* returns a loading / error view while any of the named reads is not ready, otherwise '' */
 function need(...ks){for(const k of ks){const l=LD[k]();if(!l)continue;if(l.status==='error'&&!l.data)return MH.errorView(l.error,'ed_retry');if(!l.data)return MH.loadingView()}return ''}
@@ -93,6 +94,12 @@ function BX(){return memo('bill',ready('bill'),b=>{const inv=b.edInvoices.filter
   [...a.inv].sort((x,y)=>x.due-y.due).forEach(i=>{const use=Math.min(credit,i.net);credit-=use;const rem=i.net-use;if(rem<=0)return;const dd=daysBetween(i.due,today());ag[dd<=0?'cur':dd<=30?'d30':dd<=60?'d60':'d90']+=rem});
   return{inv:a.inv,pay:a.pay,billed,paid,bal:billed-paid,ag}};
  const accts={};Object.keys(by).forEach(f=>accts[f]=acct(f));return{inv,pay,aid:b.edAidRequests.map(a=>({...a,fam:a.family.id})),acct:f=>accts[f]||acct(f),fams:Object.keys(by)}})}
+/* report card entries, re-enrollment and substitute coverage */
+function RX(){return memo('rec',ready('rec'),r=>{const RE={},RN={};r.edReportEntries.forEach(e=>RE[e.student.id+'|'+e.section.id+'|'+e.term.id]=e);r.edReenrollments.forEach(x=>RN[x.student.id+'|'+x.schoolYear]=x);
+ return{entry:(sid,sec_,tm)=>RE[sid+'|'+sec_+'|'+tm]||null,reen:(sid,y)=>RN[sid+'|'+y]||null,cov:r.edCoverages.map(c=>({...c,abs:c.absent.id,sec:c.section.id,sub:c.sub?c.sub.id:null}))}})}
+/* a day with a "No school" calendar event, or a weekend */
+const isOffDay=d=>{if(d.getDay()===0||d.getDay()===6)return true;const c=ready('com');return !!c&&c.edEvents.some(e=>e.kind==='off'&&d>=pd(e.startsOn)&&d<=pd(e.endsOn||e.startsOn))};
+const hasAcademy=()=>X().programs.some(p=>p.kind==='academy');
 const collStage=fid=>{const a=BX().acct(fid);return a.ag.d90>0?'d90':a.ag.d60>0?'d60':a.ag.d30>0?'d30':a.bal>0?'cur':'paid'};
 /* sensitive index (Edit and above only) */
 function SX(){return memo('sens',ready('sens'),s=>{const H={},I={},PK={},CU={};s.edHealthRecords.forEach(h=>H[h.student.id]=h);s.edImmunizations.forEach(i=>(I[i.student.id]=I[i.student.id]||{})[i.vaccine]=i);

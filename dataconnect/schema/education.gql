@@ -117,7 +117,7 @@ type EdGuardian @table(plural: "edGuardians") {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
-# status: active | incoming | withdrawn ; gradeLevel null = program-only student
+# status: active | incoming | withdrawn | graduated ; gradeLevel null = program-only student
 type EdStudent @table(plural: "edStudents") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
@@ -416,6 +416,56 @@ type EdEvent @table(plural: "edEvents") {
   startsOn: Date!
   endsOn: Date
   kind: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Report card entries written by the teacher: one row per student, class and grading period.
+# conduct and effort: 4 exceeds | 3 meets | 2 approaching | 1 beginning (null = not rated)
+type EdReportEntry @table(key: ["student", "section", "term"], plural: "edReportEntries") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  section: EdSection!
+  term: EdTerm!
+  comment: String
+  conduct: Int
+  effort: Int
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Re-enrollment for the next school year (intent to return), recorded by the office.
+# intent: returning | not_returning | undecided ; nextGrade null = program-only or graduating
+type EdReenrollment @table(key: ["student", "schoolYear"], plural: "edReenrollments") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  student: EdStudent!
+  schoolYear: String!
+  intent: String!
+  nextGrade: Int
+  feePaid: Boolean! @default(value: false)
+  contractSigned: Boolean! @default(value: false)
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Teacher absence and substitute coverage, one row per class that needs covering.
+# reason: sick | personal | training | other ; status: open | covered
+type EdCoverage @table(plural: "edCoverages") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  day: Date!
+  absent: EdStaff!
+  section: EdSection!
+  sub: EdStaff
+  reason: String!
+  status: String!
+  note: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")

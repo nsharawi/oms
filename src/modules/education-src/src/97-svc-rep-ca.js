@@ -17,8 +17,8 @@ AV.rep=()=>{const w_=need('att','gr','bill','adm');const head_=areaHead('rep',bt
 const SRC={psa:['Education Code §33190','https://www.cde.ca.gov/sp/ps/affidavit.asp'],reg:['Education Code §48222 (via CDE)','https://www.cde.ca.gov/sp/ps/psaffedcode.asp'],fp:['Education Code §44237 (via CDE)','https://www.cde.ca.gov/sp/ps/psaffedcode.asp'],
  imm:['Health and Safety Code §120325–120375 · CDPH','https://www.cdph.ca.gov/Programs/CID/DCDC/Pages/Immunization/School/tk-12-immunizations.aspx'],immrep:['Health and Safety Code §120375 · CCR §6075 · CDPH','https://www.cdph.ca.gov/Programs/CID/DCDC/Pages/Immunization/School/tk-12-reports.aspx'],
  mr:['Penal Code §11165.7 · CDE','https://www.cde.ca.gov/ls/ss/ap/childabusereportingguide.asp'],tb:['Verify with CDE','https://www.cde.ca.gov/sp/ps/']};
-function caItems(){const x=X();const S_=SX();const wd=today().getDay();const AXd=AX();const td=iso(today());const G=grades().filter(g=>inGrade(g).length);
- const nt=AXd&&wd>0&&wd<6?G.filter(g=>!inGrade(g).some(s=>(AXd.day[s.id]||{})[td])):[];const yr=today().getFullYear();const psaOpen=new Date(yr,9,1),psaClose=new Date(yr,9,15);
+function caItems(){const x=X();const S_=SX();const AXd=AX();const td=iso(today());const G=grades().filter(g=>inGrade(g).length);
+ const nt=AXd&&!isOffDay(today())?G.filter(g=>!inGrade(g).some(s=>(AXd.day[s.id]||{})[td])):[];const yr=today().getFullYear();const psaOpen=new Date(yr,9,1),psaClose=new Date(yr,9,15);
  const items=[{k:'psa',st:today()>=psaOpen&&today()<=psaClose?'due':'verify',due:tt('psaDue',{y:today()>psaClose?yr+1:yr}),det:tt('psaDet'),go:null},
   {k:'reg',st:!G.length?'verify':nt.length?'due':'ok',due:tt('daily'),det:!G.length?tt('noAcadStu'):nt.length?tt('regDue',{n:nt.length}):tt('regOk'),go:'att'}];
  if(S_){const fpP=x.staff.filter(s=>s.active&&staffIssues(s).includes('fp'));const mrM=x.staff.filter(s=>s.active&&staffIssues(s).includes('mr'));const imm=acad().filter(s=>!immStatus(s).ok);const tb=x.staff.filter(s=>s.active&&staffIssues(s).includes('tb'));
@@ -29,7 +29,7 @@ function caItems(){const x=X();const S_=SX();const wd=today().getDay();const AXd
    {k:'tb',st:'verify',due:tt('verifyCDE'),det:tt('tbDet',{n:tb.length}),go:'stf'})}
  return items}
 const CAT_={ok:['ok','compliant'],due:['warn','dueToday'],act:['bad','actionNeeded'],verify:['info','verify']};
-AV.ca=()=>{LD.att();if(canE())LD.sens();const it=caItems();return areaHead('ca','',tt('caSub'))+note('info',`<b>${et('notLegal')}</b> ${et('notLegalSub')}`,'ed_warnn')+(canE()?'':note('lock',et('caNeedEdit')))+
+AV.ca=()=>{LD.att();LD.com();if(canE())LD.sens();const it=caItems();return areaHead('ca','',tt('caSub'))+note('info',`<b>${et('notLegal')}</b> ${et('notLegalSub')}`,'ed_warnn')+(canE()?'':note('lock',et('caNeedEdit')))+
  statTiles([['check_circle',it.filter(x=>x.st==='ok').length,tt('compliant')],['error',it.filter(x=>x.st==='act'||x.st==='due').length,tt('actionNeeded')],['help',it.filter(x=>x.st==='verify').length,tt('verify')]])+
  `<section class="section">${it.map(x=>`<article class="card outlined ed_ca"><div class="ed_posth">${lead({ok:'task_alt',due:'schedule',act:'priority_high',verify:'help'}[x.st],{ok:'pri',due:'md',act:'hi',verify:'ter'}[x.st])}<div class="grow"><div class="t-title-m">${et('ca_'+x.k)}</div><div class="t-body-s muted">${et('dueL')}: ${esc(x.due)}</div></div>${tg(CAT_[x.st][0],tt(CAT_[x.st][1]))}</div>
   <div class="t-body-m" style="margin-top:10px">${et('caw_'+x.k)}</div><div class="t-body-m muted" style="margin-top:6px">${esc(x.det)}</div>

@@ -53,6 +53,13 @@ query EdComms($orgId: UUID!) @auth(level: USER) {
   edMerits(where: {orgId: {eq: $orgId}}, orderBy: [{day: DESC}], limit: 5000) { id day category points student { id } }
 }
 
+query EdRecords($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @redact @check(expr: "this != null", message: "You do not have access to Education") { level }
+  edReportEntries(where: {orgId: {eq: $orgId}}, limit: 50000) { comment conduct effort student { id } section { id } term { id } }
+  edReenrollments(where: {orgId: {eq: $orgId}}, limit: 5000) { schoolYear intent nextGrade feePaid contractSigned note student { id } }
+  edCoverages(where: {orgId: {eq: $orgId}}, orderBy: [{day: DESC}], limit: 5000) { id day reason status note absent { id } section { id } sub { id } }
+}
+
 query EdSensitive($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @redact @check(expr: "this != null", message: "You do not have access to Education") {
     level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to see health, custody and behavior records")
@@ -92,6 +99,7 @@ mutation EdDeleteTerm($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
     }
     trm: edTerms(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
   }
+  edReportEntry_deleteMany(where: {termId: {eq: $id}, orgId: {eq: $orgId}})
   edTerm_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "term.delete", entity: "term", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
@@ -578,6 +586,77 @@ mutation EdDeleteEvent($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "event.delete", entity: "event", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
+mutation EdSaveReportEntry($orgId: UUID!, $studentId: UUID!, $sectionId: UUID!, $termId: UUID!, $comment: String, $conduct: Int, $effort: Int) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
+    }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    trm: edTerms(where: {id: {eq: $termId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
+  }
+  edReportEntry_upsert(data: {orgId: $orgId, studentId: $studentId, sectionId: $sectionId, termId: $termId, comment: $comment, conduct: $conduct, effort: $effort, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "reportcard.entry", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EdSaveReenrollment($orgId: UUID!, $studentId: UUID!, $schoolYear: String!, $intent: String!, $nextGrade: Int, $feePaid: Boolean!, $contractSigned: Boolean!, $note: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
+    }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+  }
+  edReenrollment_upsert(data: {orgId: $orgId, studentId: $studentId, schoolYear: $schoolYear, intent: $intent, nextGrade: $nextGrade, feePaid: $feePaid, contractSigned: $contractSigned, note: $note, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "reenrollment.save", entity: "student", summary: $intent, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EdPromoteStudent($orgId: UUID!, $id: UUID!, $gradeLevel: Int, $status: String!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
+      level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
+    }
+    stu: edStudents(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+  }
+  edStudent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {gradeLevel: $gradeLevel, status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "student.promote", entity: "student", summary: $status, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EdCreateCoverage($orgId: UUID!, $day: Date!, $absentId: UUID!, $sectionId: UUID!, $subId: UUID, $reason: String!, $status: String!, $note: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
+    }
+    abs: edStaffMembers(where: {id: {eq: $absentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    subq: edStaffMembers(where: {id: {eq: $subId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "!has(vars.subId) || vars.subId == null || this.size() > 0", message: "This substitute was not found in your organization") { id }
+  }
+  edCoverage_insert(data: {orgId: $orgId, day: $day, absentId: $absentId, sectionId: $sectionId, subId: $subId, reason: $reason, status: $status, note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "coverage.create", entity: "section", summary: $reason, entityId_expr: "vars.sectionId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EdAssignSub($orgId: UUID!, $id: UUID!, $subId: UUID, $status: String!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
+    }
+    cov: edCoverages(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This coverage record was not found in your organization") { id }
+    subq: edStaffMembers(where: {id: {eq: $subId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "!has(vars.subId) || vars.subId == null || this.size() > 0", message: "This substitute was not found in your organization") { id }
+  }
+  edCoverage_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {subId: $subId, status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "coverage.assign", entity: "coverage", summary: $status, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EdDeleteCoverage($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
+    }
+    cov: edCoverages(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This coverage record was not found in your organization") { id }
+  }
+  edCoverage_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "coverage.delete", entity: "coverage", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
 # Demo organizations only: a small, fictional sample school. Requires organization admin (manage) and isDemo == true.
 mutation EdSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   query @redact {
@@ -687,5 +766,12 @@ mutation EdSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   ev1: edEvent_insert(data: {orgId: $orgId, title: "Hifz recital night", startsOn: "2026-12-04", kind: "event"})
   ev2: edEvent_insert(data: {orgId: $orgId, title: "Quarter 2 ends · report cards", startsOn: "2026-12-18", kind: "acad"})
   ev3: edEvent_insert(data: {orgId: $orgId, title: "Winter break", startsOn: "2026-12-21", endsOn: "2027-01-01", kind: "off"})
+  re1: edReportEntry_insert(data: {orgId: $orgId, studentId_expr: "response.sSa.id", sectionId_expr: "response.g3m.id", termId_expr: "response.q1.id", comment: "Sara explains her thinking clearly and helps classmates. Next step: check her work before turning it in.", conduct: 4, effort: 4})
+  re2: edReportEntry_insert(data: {orgId: $orgId, studentId_expr: "response.sA.id", sectionId_expr: "response.g3m.id", termId_expr: "response.q1.id", comment: "Ali understands place value. Please help him turn in homework on time.", conduct: 3, effort: 2})
+  rn1: edReenrollment_insert(data: {orgId: $orgId, studentId_expr: "response.sSa.id", schoolYear: "2027-28", intent: "returning", nextGrade: 4, feePaid: true, contractSigned: true})
+  rn2: edReenrollment_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", schoolYear: "2027-28", intent: "returning", nextGrade: 5, feePaid: false, contractSigned: true})
+  rn3: edReenrollment_insert(data: {orgId: $orgId, studentId_expr: "response.sI.id", schoolYear: "2027-28", intent: "undecided", nextGrade: 5, note: "Family may move to Sacramento. Call in February."})
+  cv1: edCoverage_insert(data: {orgId: $orgId, day: "2026-12-02", absentId_expr: "response.s2.id", sectionId_expr: "response.g4e.id", reason: "training", status: "open"})
+  cv2: edCoverage_insert(data: {orgId: $orgId, day: "2026-12-02", absentId_expr: "response.s2.id", sectionId_expr: "response.g4m.id", subId_expr: "response.s3.id", reason: "training", status: "covered"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "seed.demo", entity: "org", summary: "Sample school data", actorEmail_expr: "auth.token.email"})
 }

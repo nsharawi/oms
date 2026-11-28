@@ -1,7 +1,7 @@
 /* ---------- navigation shell ---------- */
-const AREAS=[['dash','space_dashboard'],['adm','how_to_reg'],['stu','groups'],['acad','account_tree'],['sch','calendar_view_week'],['att','fact_check'],['gb','grading'],['rc','workspace_premium'],['cls','co_present'],
- ['beh','emoji_events'],['hz','auto_stories'],['stf','badge'],['bill','payments'],['com','campaign'],['cal','calendar_month'],['svc','restaurant'],['rep','bar_chart'],['ca','gavel']];
-const SOON=new Set(['cls','svc']);
+const AREAS=[['dash','space_dashboard'],['adm','how_to_reg'],['stu','groups'],['acad','account_tree'],['sch','calendar_view_week'],['att','fact_check'],['gb','grading'],['rc','workspace_premium'],
+ ['beh','emoji_events'],['hz','auto_stories'],['stf','badge'],['bill','payments'],['com','campaign'],['cal','calendar_month'],['dis','directions_car'],['rep','bar_chart'],['ca','gavel']];
+const SOON=new Set();
 const AV={},PG={},ACT={},SEGH={};
 const top=()=>st.stack[st.stack.length-1];
 const areaBadge=k=>{try{if(k==='adm'&&ready('adm'))return ready('adm').edApplications.filter(a=>a.stage==='new').length}catch(e){}return 0};
@@ -30,8 +30,9 @@ ACT.ed_seg=(d,el)=>{el.parentNode.querySelectorAll('button').forEach(b=>{b.class
 ACT.ed_ck=(d,el)=>{const on=el.getAttribute('aria-checked')!=='true';el.setAttribute('aria-checked',on);const c=el.querySelector('.cb');c.classList.toggle('on',on);c.innerHTML=on?ms('check'):''};
 ACT.ed_print=()=>{try{window.print()}catch(e){}};
 /* ---------- dashboard ---------- */
-function attnItems(){const A_=[];const x=X();if(!x)return A_;const wd=today().getDay();const schoolDay=wd>0&&wd<6;
+function attnItems(){const A_=[];const x=X();if(!x)return A_;const schoolDay=!isOffDay(today());
  const AXd=AX();if(AXd&&schoolDay){const nt=grades().filter(g=>inGrade(g).length&&!inGrade(g).some(s=>(AXd.day[s.id]||{})[iso(today())]));if(nt.length)A_.push({icon:'fact_check',tone:'md',title:tt('attNotTaken',{n:nt.length}),sub:nt.map(gName).join(' · '),tag:{tone:'warn',label:tt('today')},act:'ed_go',data:{v:'att'}})}
+ const R_=RX();if(R_){const oc=R_.cov.filter(c=>c.day===iso(today())&&c.status==='open');if(oc.length)A_.push({icon:'person_alert',tone:'hi',title:tt('subsNeededN',{n:oc.length}),sub:oc.map(c=>sec(c.sec)?sec(c.sec).name:'').filter(Boolean).join(' · '),tag:{tone:'bad',label:tt('today')},act:'ed_go',data:{v:'stf',t:'subs'}})}
  const ch=chronicList();if(ch.length)A_.push({icon:'trending_down',tone:'hi',title:tt('chronicN',{n:ch.length}),sub:tt('chronicSub',{p:x.set.chronicPct}),tag:{tone:'bad',label:tt('alert')},act:'ed_go',data:{v:'att',t:'chronic'}});
  if(SX()){const im=acad().filter(s=>!immStatus(s).ok);if(im.length)A_.push({icon:'vaccines',tone:'hi',title:tt('immN',{n:im.length}),sub:tt('immSub'),tag:{tone:'bad',label:tt('health')},act:'ed_go',data:{v:'stu',t:'health'}});
   const sc=x.staff.filter(s=>s.active&&staffIssues(s).length);if(sc.length)A_.push({icon:'badge',tone:'md',title:tt('staffCompN',{n:sc.length}),sub:tt('staffCompSub'),tag:{tone:'warn',label:tt('a_ca')},act:'ed_go',data:{v:'stf',t:'comp'}})}
@@ -40,20 +41,20 @@ function attnItems(){const A_=[];const x=X();if(!x)return A_;const wd=today().ge
  return A_}
 const bellName=k=>/^p\d/.test(k)?tt('periodN',{n:k.slice(1)}):tt('bell_'+k);
 const setupSteps=()=>{const x=X();return[['prog',x.programs.length,'account_tree','acad','prog',canM()],['sec',x.sections.length,'class','acad','sec',canE()],['term',x.terms.length,'date_range','acad','yr',canM()],['stu',x.students.length,'groups','stu','dir',canE()],['stf',x.staff.length,'badge','stf','dir',canE()]]};
-AV.dash=()=>{['att','adm','bill','com','sens'].forEach(k=>LD[k]());const x=X();const ac=acad();const steps=setupSteps();const fresh=steps.some(s=>!s[1]);
+AV.dash=()=>{['att','adm','bill','com','rec','sens'].forEach(k=>LD[k]());const x=X();const ac=acad();const steps=setupSteps();const fresh=steps.some(s=>!s[1]);
  const AXd=AX();const td=iso(today());const tk=AXd?ac.filter(s=>(AXd.day[s.id]||{})[td]):[];const pres=tk.filter(s=>'PT'.includes(AXd.day[s.id][td])).length;
  const ar=BX()?sum(BX().fams.map(f=>Math.max(0,BX().acct(f).bal))):null;const ad=ready('adm');const ev=ready('com')?ready('com').edEvents.filter(e=>pd(e.endsOn||e.startsOn)>=today()).slice(0,5):[];
  return areaHead('dash','',esc(fFull(today())))+
  (fresh?card(`<div class="t-title-m">${et('setupT')}</div><div class="t-body-m muted" style="margin:4px 0 12px">${et('setupSub')}</div>${list(steps.map(([k,n,ic,a,tab,can_])=>row(lead(n?'check_circle':ic,n?'pri':'lo'),et('step_'+k),n?et('stepDone',{n}):et('stepTodo'),n?tg('ok',tt('done')):(can_?btn('tonal','ed_go',null,tt('start'),{v:a,t:tab}):tg('neutral',tt('askAdmin'))))))}`)+'<div style="height:16px"></div>':'')+
  statTiles([['groups',active().length,tt('activeStu')],['fact_check',tk.length?pct(pres,tk.length)+'%':'—',tt('presentToday')],['account_balance_wallet',ar==null?'—':usd(ar),tt('arTotal')],['how_to_reg',ad?ad.edApplications.filter(a=>!['enrolled'].includes(a.stage)&&a.decision!=='declined').length:'—',tt('inPipeline')]])+`
  <div class="cols"><section class="section">${secH(et('needsAttn'))}${list(attnItems().map(li))||MH.emptyView('task_alt',tt('allClear'),tt('allClearSub'))}</section>
- <section class="section">${secH(et('bellToday'),btn('text','ed_area','calendar_view_week',tt('a_sch'),{v:'sch'}))}<div class="list ed_bell">${BELL.map(b=>`<div class="li ed_bl ${b[0]==='dh'?'dh':''}"><span class="num t-label-l ed_bt1">${b[1]}${b[2]?'–'+b[2]:''}</span><span class="grow t-body-m">${b[0]==='dh'?ms('mosque','sm')+' ':''}${esc(bellName(b[0]))}</span></div>`).join('')}</div></section></div>
+ ${hasAcademy()?`<section class="section">${secH(et('bellToday'),btn('text','ed_area','calendar_view_week',tt('a_sch'),{v:'sch'}))}<div class="list ed_bell">${BELL.map(b=>`<div class="li ed_bl ${b[0]==='dh'?'dh':''}"><span class="num t-label-l ed_bt1">${b[1]}${b[2]?'–'+b[2]:''}</span><span class="grow t-body-m">${b[0]==='dh'?ms('mosque','sm')+' ':''}${esc(bellName(b[0]))}</span></div>`).join('')}</div></section>`:''}</div>
  <section class="section">${secH(et('upcoming'),btn('text','ed_area','calendar_month',tt('a_cal'),{v:'cal'}))}${list(ev.map(e=>li({date:pd(e.startsOn),title:e.title,sub:tt('ek_'+e.kind)})))||MH.emptyView('event',tt('noEvents'),tt('noEventsSub'),E(canE(),btn('tonal','ed_evDlg','add',tt('addEvent'))))}</section>
  ${canE()?`<section class="section">${secH(et('quick'))}<div class="ed_qa">${[['ed_take','fact_check','takeAtt'],['ed_newApp','person_add','newApp'],['ed_payDlg','add_card','recordPay'],['ed_incDlg','report','logInc'],['ed_annDlg','campaign','newAnn'],['ed_stuDlg','person_add','addStu']].map(([a,i,k])=>`<button class="ed_qb st" data-act="${a}">${ms(i)}<span>${et(k)}</span></button>`).join('')}</div></section>`:''}`};
 w({sections:['Education sections','أقسام التعليم'],back:['Back','رجوع'],err:['This page could not load.','تعذر تحميل هذه الصفحة.'],
  a_dash:['Dashboard','لوحة المتابعة'],a_adm:['Admissions','القبول والتسجيل'],a_stu:['Students','الطلاب'],a_acad:['Academics','الشؤون الأكاديمية'],a_sch:['Master schedule','الجدول الرئيسي'],a_att:['Attendance','الحضور والغياب'],a_gb:['Gradebook','سجل الدرجات'],
- a_rc:['Report cards','الشهادات والتقارير'],a_cls:['Classroom','الفصل الافتراضي'],a_beh:['Behavior','السلوك'],a_hz:['Hifz','التحفيظ'],a_stf:['Staff','الموظفون'],a_bill:['Billing','الرسوم والفواتير'],a_com:['Communication','التواصل'],
- a_cal:['Calendar','التقويم'],a_svc:['Lunch, carpool, library','الغداء والسيارات والمكتبة'],a_rep:['Reports','التقارير'],a_ca:['California compliance','الامتثال لقوانين كاليفورنيا'],
+ a_rc:['Academic records','السجلات الأكاديمية'],a_beh:['Behavior','السلوك'],a_hz:['Hifz','التحفيظ'],a_stf:['Staff','الموظفون'],a_bill:['Billing','الرسوم والفواتير'],a_com:['Communication','التواصل'],
+ a_cal:['Calendar','التقويم'],a_dis:['Dismissal','الانصراف'],subsNeededN:['{n} classes need a substitute today','{n} حصص تحتاج إلى معلم بديل اليوم'],a_rep:['Reports','التقارير'],a_ca:['California compliance','الامتثال لقوانين كاليفورنيا'],
  attNotTaken:['Daily attendance not taken for {n} grades','لم يُسجَّل الحضور اليومي في {n} صفوف'],review:['Review','مراجعة'],
  chronicN:['{n} students chronically absent','{n} طلاب غيابهم مزمن'],chronicSub:['Absent {p}% or more of recorded school days','غابوا {p}% أو أكثر من أيام الدراسة المسجلة'],alert:['Alert','تنبيه'],immN:['{n} students with incomplete immunizations','{n} طلاب سجلات تطعيمهم غير مكتملة'],immSub:['Follow up before the due date','تجب المتابعة قبل الموعد المحدد'],health:['Health','الصحة'],
  appsN:['{n} new applications to review','{n} طلبات التحاق جديدة للمراجعة'],collN:['{n} families 31+ days past due','{n} أسر متأخرة أكثر من 30 يومًا'],pastDue:['Past due','متأخر السداد'],staffCompN:['{n} staff with compliance items','{n} موظفين لديهم متطلبات امتثال'],staffCompSub:['Fingerprints, training or TB screening','البصمات أو التدريب أو فحص السل'],

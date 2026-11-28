@@ -107,5 +107,12 @@ mutation EdSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   ev1: edEvent_insert(data: {orgId: $orgId, title: "Hifz recital night", startsOn: "2026-12-04", kind: "event"})
   ev2: edEvent_insert(data: {orgId: $orgId, title: "Quarter 2 ends · report cards", startsOn: "2026-12-18", kind: "acad"})
   ev3: edEvent_insert(data: {orgId: $orgId, title: "Winter break", startsOn: "2026-12-21", endsOn: "2027-01-01", kind: "off"})
+  re1: edReportEntry_insert(data: {orgId: $orgId, studentId_expr: "response.sSa.id", sectionId_expr: "response.g3m.id", termId_expr: "response.q1.id", comment: "Sara explains her thinking clearly and helps classmates. Next step: check her work before turning it in.", conduct: 4, effort: 4})
+  re2: edReportEntry_insert(data: {orgId: $orgId, studentId_expr: "response.sA.id", sectionId_expr: "response.g3m.id", termId_expr: "response.q1.id", comment: "Ali understands place value. Please help him turn in homework on time.", conduct: 3, effort: 2})
+  rn1: edReenrollment_insert(data: {orgId: $orgId, studentId_expr: "response.sSa.id", schoolYear: "2027-28", intent: "returning", nextGrade: 4, feePaid: true, contractSigned: true})
+  rn2: edReenrollment_insert(data: {orgId: $orgId, studentId_expr: "response.sY.id", schoolYear: "2027-28", intent: "returning", nextGrade: 5, feePaid: false, contractSigned: true})
+  rn3: edReenrollment_insert(data: {orgId: $orgId, studentId_expr: "response.sI.id", schoolYear: "2027-28", intent: "undecided", nextGrade: 5, note: "Family may move to Sacramento. Call in February."})
+  cv1: edCoverage_insert(data: {orgId: $orgId, day: "2026-12-02", absentId_expr: "response.s2.id", sectionId_expr: "response.g4e.id", reason: "training", status: "open"})
+  cv2: edCoverage_insert(data: {orgId: $orgId, day: "2026-12-02", absentId_expr: "response.s2.id", sectionId_expr: "response.g4m.id", subId_expr: "response.s3.id", reason: "training", status: "covered"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "seed.demo", entity: "org", summary: "Sample school data", actorEmail_expr: "auth.token.email"})
 }

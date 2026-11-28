@@ -1,7 +1,7 @@
 /* ---------- attendance: daily register by grade (EC 48222), class sessions, chronic absence ---------- */
 const attDay=()=>ui('attDay',iso(today()));
 AV.att=()=>{const w_=need('att');const tab=ui('att','today');const head_=areaHead('att',E(canE(),btn('filled','ed_take','fact_check',tt('takeAtt'))),tt('attSub'));if(w_)return head_+w_;
- return head_+tabsK('att',[['today',tt('dailyReg')],['ses',tt('sessions')],['chronic',tt('chronic'),chronicList().length],['rep',tt('attReports')],['req',tt('parentReports')]],tab)+({today:attToday,ses:attSes,chronic:attChronic,rep:attRep,req:()=>soon('reqSoon')}[tab])()};
+ return head_+tabsK('att',[['today',tt('dailyReg')],['ses',tt('sessions')],['chronic',tt('chronic'),chronicList().length],['rep',tt('attReports')]],tab)+({today:attToday,ses:attSes,chronic:attChronic,rep:attRep}[tab])()};
 const dayPicker=()=>`<div class="ed_tools" style="margin-bottom:12px"><label class="tf ed_gsel"><input id="ed_attDay" type="date" value="${esc(attDay())}" max="${iso(today())}"><span class="lbl">${et('date')}</span></label><span class="t-body-m muted">${esc(fFull(pd(attDay())))}</span></div>`;
 function dayCounts(day){const c={P:0,T:0,E:0,U:0};acad().forEach(s=>{const v=(AX().day[s.id]||{})[day];if(v)c[v]++});return c}
 function attToday(){const G=grades().filter(g=>inGrade(g).length);if(!G.length)return MH.emptyView('fact_check',tt('noAcadStu'),tt('noAcadStuSub'));const day=attDay();const c=dayCounts(day);
