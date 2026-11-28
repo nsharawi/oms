@@ -244,7 +244,7 @@ function coiTab(){const p=LP();if(!p||!p.data)return p&&p.status==='error'?MH.er
 function profileCard(){const s=M.set;const mg=canM();
  const rows=[kv('event_repeat',t('bd_fy_end'),esc(t('bd_fy_end_v',{m:monthName(s.fyEndMonth)}))),kv('account_balance',t('bd_entity'),esc(t('bd_et_'+s.entityType))),kv('mosque',t('bd_church'),esc(t(s.churchStatus?'bd_yes':'bd_no'))),kv('payments',t('bd_small'),esc(t(s.smallOrg?'bd_yes':'bd_no'))),kv('history_edu',t('bd_inc'),esc(s.incMonth&&s.incYear?monthName(s.incMonth)+' '+s.incYear:t('bd_not_set')))].join('');
  return`<div class="card outlined">${M.configured?'':`<div class="phone-note bd_note bd_warnnote">${ms('tune')}<div class="t-body-m grow">${t('bd_setup_first')}</div></div>`}<div class="bd_kvgrid">${rows}</div>
- ${mg?`<div class="btn-row" style="margin-top:8px"><button class="btn tonal has-icon st" data-act="bd_settings">${ms('tune')}${t('bd_edit_profile')}</button></div>`:`<p class="t-body-m muted">${t('bd_manage_only')}</p>`}</div>`}
+ ${mg?`<div class="btn-row" style="margin-top:8px"><button class="btn tonal has-icon st" data-act="bd_settings">${ms('edit')}${t('bd_edit')}</button></div>`:`<p class="t-body-m muted">${t('bd_manage_only')}</p>`}</div>`}
 function filingsTab(){const cal=calendar();const ed=canE();
  const card=c=>{const {k,ap,n,s}=c;const src=SRC[k].map(([l,h])=>LINK(h,l)).join(' ');
   let status,body,act='';
