@@ -42,7 +42,7 @@ const LD=()=>MH.loader('dawah.data',()=>MH.db.q('DwData',{}));
 const LP=()=>canE()?MH.loader('dawah.private',()=>MH.db.q('DwPrivate',{})):null;
 const EMPTY={members:[],visits:[],camps:[],items:[],moves:[],partners:[],pcs:[],cv:[],touches:[],priv:false};
 let M=EMPTY;
-function sync(){const a=LD(),p=LP();if(!a.data){M=EMPTY;return null}const pd=p&&p.data;
+function sync(){const a=LD(),p=LP();if(!a.data){M=cache?cache.m:EMPTY;return null}const pd=p&&p.data;
  if(cache&&cache.a===a.data&&cache.p===pd){M=cache.m;return M}
  const d=a.data,m={priv:!!pd};
  m.members=d.dwMembers.map(x=>({id:x.id,n:x.name,g:x.gender,guide:!!x.canGuide,mentor:!!x.canMentor,lang:x.languages||'',email:x.email||'',ph:x.phone||'',active:!!x.active}));
@@ -393,6 +393,7 @@ function memView(id){const x=mem(id);st.redraw=null;const ms_=M.priv?M.cv.filter
 const INV=['dawah.'];
 const run=(op,vars,el,success,icon,close=true)=>MH.mutate(op,vars,{btn:el,success,icon,invalidate:INV,close});
 const busy=async(el,fn)=>{if(el)el.disabled=true;try{await fn();return true}catch(e){snack(e.message||t('dw_err'),'error');return false}finally{MH.invalidate('dawah.');render();if(el&&el.isConnected)el.disabled=false}};
+const afterLoad=fn=>{const t0=Date.now();const tick=()=>{const a=LD(),p=LP();if(a.data&&(!p||p.data)){sync();fn()}else if(Date.now()-t0<15000)setTimeout(tick,120)};tick()};
 const dueVars=sh=>Object.fromEntries(CADENCE.map(([k,fn],i)=>['d'+(i+1),fn(sh).toISOString()]));
 const A={
  dw_retry:()=>{MH.invalidate('dawah.');render()},
@@ -466,7 +467,10 @@ const A={
   if(Object.keys(e).length)return campDlg(d.id,e);
   const v={name:S('name'),kind:st.f.kind,startsAt:when.toISOString(),location:S('loc'),notes:S('notes')};if(S('lead'))v.leadId=S('lead');
   if(!d.id)await run('DwCreateCampaign',v,el,t('dw_c_created'),'campaign');
-  else{const c=camp(d.id);await run('DwUpdateCampaign',{...v,id:d.id,leadId:S('lead')||null,status:st.f.status||c.status,conversations:conv??c.conv,contacts:cont??c.cont,shahadas:shah??c.shah},el,t('dw_saved'),'campaign')}},
+  else{const c=camp(d.id);delete v.leadId;const lead=S('lead');
+   const ok=await busy(el,async()=>{await MH.db.m('DwUpdateCampaign',{...v,id:d.id,status:st.f.status||c.status,conversations:conv??c.conv,contacts:cont??c.cont,shahadas:shah??c.shah});
+    if(lead!==c.lead)await MH.db.m(lead?'DwSetCampaignLead':'DwClearCampaignLead',lead?{id:d.id,leadId:lead}:{id:d.id})});
+   if(ok){closeDlg();snack(t('dw_saved'),'campaign')}}},
  /* literature */
  dw_itemnew:()=>{st.f={name:'',kind:'quran',lang:'',qty:'0',low:'10'};if(MH.view!=='dawah'){st.tab='lit';go('dawah')}itemDlg('')},
  dw_item:d=>{const i=item(d.id);st.f={name:i.name,kind:i.kind,lang:i.lang,low:String(i.low),active:i.active};itemDlg(d.id)},
@@ -489,7 +493,7 @@ const A={
  dw_log:d=>{st.f={date:iso(today()),method:'meeting',summary:'',next:'',nextAt:''};logDlg(d.id)},
  dw_logok:async(d,el)=>{const e={};const dt=pISO(S('date'));const na=S('nextAt')?pISO(S('nextAt')):null;if(!dt)e.date=t('dw_e_date');if(S('summary').length<2)e.summary=t('dw_e_summary');if(S('nextAt')&&!na)e.nextAt=t('dw_e_date');
   if(Object.keys(e).length)return logDlg(d.id,e);const v={partnerId:d.id,contactedAt:dt.toISOString(),method:st.f.method,summary:S('summary'),nextStep:S('next')};if(na)v.nextAt=na.toISOString();
-  const r=await run('DwLogContact',v,el,t('dw_logged'),'add_comment',false);if(r)partnerDlg(d.id)},
+  const r=await run('DwLogContact',v,el,t('dw_logged'),'add_comment',false);if(r)afterLoad(()=>partnerDlg(d.id))},
  dw_nsdone:async(d,el)=>{await run('DwDoneNextStep',{id:d.id},el,t('dw_ns_done'),'flag',false)},
  /* team */
  dw_memnew:()=>{st.f={name:'',g:'',ph:'',email:'',lang:'',roles:['guide']};if(MH.view!=='dawah'){st.tab='team';go('dawah')}memDlg('')},
