@@ -212,7 +212,7 @@ module.exports = async function (t) {
     await tab('services');
     await t.waitText(/Public Visitor/);
     await click('.rl_pub [data-act="rl_book"]');
-    await waitDlg(/Request an imam service.*What do you need/);
+    await waitDlg(/Request an imam service.*the form community members see/);
     await click('#dlg [data-act="rl_bwSv"][data-v="consult"]');
     await waitDlg(/Pick a day.*Pick a time/);
     await click('#dlg [data-act="rl_bwTime"]');

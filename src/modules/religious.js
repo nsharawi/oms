@@ -3,7 +3,7 @@
    Data: Firebase SQL Connect (dataconnect/schema/religious.gql, dataconnect/connectors/religious/religious.gql). */
 (function(){
 'use strict';
-const {register,t,esc,ms,listItem,closeDlg,head,snack,fDay,fFull,fTime,kv}=MH;
+const {register,t,esc,ms,listItem,closeDlg,head,snack,fDay,fFull,fTime,kv,deptHead}=MH;
 const openDlg=h=>MH.openDlg(h.replace('class="dlg-body"','class="dlg-body rl_d"'));
 
 /* ---------- strings ---------- */
