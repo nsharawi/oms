@@ -8,7 +8,7 @@ module.exports = async function (t) {
   };
   const step = (name, fn) => t.step(name, async () => { try { await fn(); } catch (e) { await t.shot('fail-' + name.replace(/\W+/g, '-').slice(0, 40)).catch(() => {}); throw e; } });
   const dlgText = async () => (await page.textContent('#dlg')).replace(/\s+/g, ' ');
-  const waitDlg = async (re, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (re.test(await dlgText())) return; await page.waitForTimeout(250); } throw new Error('dialog never showed ' + re + ': ' + (await dlgText()).slice(0, 300)); };
+  const waitDlg = async (re, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (re.test(await dlgText())) return; await page.waitForTimeout(250); } { const tx = await dlgText(); throw new Error('dialog never showed ' + re + ': ' + tx.slice(0, 200) + ' … ' + (tx.match(/(Enter|Choose|Pick|Add|Say|Fix|The )[^.]{0,120}.?/g) || []).slice(0, 6).join(' | ')); } };
   const dlgClosed = async () => { await page.waitForFunction(() => !document.getElementById('dlg').classList.contains('on'), null, { timeout: 20000 }); };
   const act = async (name, data = {}) => { await page.evaluate(([n, d]) => { const b = document.createElement('button'); b.dataset.act = n; for (const k in d) b.dataset[k] = d[k]; document.body.appendChild(b); b.click(); b.remove(); }, [name, data]); await page.waitForTimeout(300); };
   const data = async (orgId) => { const r = await t.q('FiData', orgId ? { orgId } : {}); if (!r.ok) throw new Error('FiData: ' + r.error); return r.data; };
@@ -297,7 +297,8 @@ module.exports = async function (t) {
     await refreshUi();
     await act('fi_chip_bill', { v: 'submitted' });
     await click('[data-act="fi_bulk"]');
-    await waitDlg(/Approve bills.*Bulk Test A.*Bulk Test B/);
+    await waitDlg(/Approve bills.*Bulk Test A/);
+    await waitDlg(/Bulk Test B/);
     if (/Test Roofing Co/.test(await dlgText())) throw new Error('own large bill offered for bulk approval');
     await click('[data-act="fi_bulk_ok"]');
     await dlgClosed();

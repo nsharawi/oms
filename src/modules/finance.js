@@ -125,7 +125,8 @@ const busyData=()=>{const l=LD();return l.status!=='ready'||!!l.refreshing};
 /* remembered choices (session only) */
 const lastBank=()=>{const b=banks();return(b.find(a=>a.id===st.last.bank)||b[0]||{}).id||''};
 const lastMethod=()=>st.last.method||'check';
-const lastFund=()=>M.F[st.last.fund]&&M.F[st.last.fund].active?st.last.fund:defFund();
+/* Zakat funds are never offered as the remembered default: spending Zakat must always be a deliberate choice. */
+const lastFund=()=>{const f=M.F[st.last.fund];return f&&f.active&&!isZakatFund(f)?f.id:defFund()};
 const remember=o=>{for(const k in o)if(o[k])st.last[k]=o[k]};
 /* Run an action once fresh data has loaded (deep links from Home, search and notifications). */
 function whenReady(fn,tries=60){const l=LD();if(l.status==='ready'&&!l.refreshing&&sync())return fn();if(l.status==='error')return snack(l.error.message,'error');if(tries>0)setTimeout(()=>whenReady(fn,tries-1),150)}
