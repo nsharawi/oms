@@ -49,9 +49,10 @@ async function fbInit(){
  if(isLocal)cfg={apiKey:'demo-api-key',projectId:'demo-oms',authDomain:'127.0.0.1',appId:'1:0:web:demo'};
  else{const r=await fetch('/__/firebase/init.json',{cache:'no-store'});if(!r.ok)throw Object.assign(new Error('config'),{code:'cfg'});cfg=await r.json()}
  const app=FB.initializeApp(cfg);const auth=FB.getAuth(app);
- const dc=FB.getDataConnect(app,{connector:'oms',service:'oms',location:'us-central1'});
- if(isLocal){FB.connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});FB.connectDataConnectEmulator(dc,'127.0.0.1',9399)}
- FBX={app,auth,dc};
+ if(isLocal)FB.connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+ // One SQL Connect connector per module (Google limits one connector's source to 800 KB); the core uses 'oms'.
+ const dcs={};const dcOf=c=>dcs[c]||(dcs[c]=(()=>{const d=FB.getDataConnect(app,{connector:c,service:'oms',location:'us-central1'});if(isLocal)FB.connectDataConnectEmulator(d,'127.0.0.1',9399);return d})());
+ FBX={app,auth,dcOf};
  if(isLocal)window.__omsTest={signIn:(e,p)=>FB.signInWithEmailAndPassword(auth,e,p),db};
 }
 function normErr(e){
@@ -66,11 +67,14 @@ function normErr(e){
  msg=String(msg).split('\n').map(x=>x.replace(/\s*\((?:aborted|rolled back)\)\s*$/,'').trim()).filter(Boolean)[0]||'';
  const m=msg.match(/^(?:.*?:\s)?([A-Z][^:]{8,200})$/);const human=m?m[1]:'';
  return {__norm:true,kind,message:human&&kind!=='offline'?human:t(kind==='offline'?'offline':kind==='perm'?'permErr':'genericErr'),raw:msg,code}}
+/* Which connector an operation lives in: its module prefix (EvListEvents → events); anything else is core ('oms'). */
+const OP_CONNECTOR={Ev:'events',Gv:'giving',Pp:'people',Rl:'religious',Fc:'facility',Ed:'education',Vl:'volunteers',Fn:'funeral',Fi:'finance',Dw:'dawah',Fm:'family',Bd:'board',St:'staff',Vn:'vendors',Pj:'projects'};
+const dcFor=name=>FBX.dcOf(/^[A-Z][a-z][A-Z]/.test(name)&&OP_CONNECTOR[name.slice(0,2)]||'oms');
 const db={
  async q(name,vars={},opts={}){if(!FBX)throw normErr({code:'cfg',message:'not ready'});const v=opts.org===false||!SESSION.org||'orgId' in vars?vars:{...vars,orgId:SESSION.org.id};
-  try{const r=await FB.executeQuery(FB.queryRef(FBX.dc,name,v));return r.data}catch(e){console.warn('[db] '+name,e);throw normErr(e)}},
+  try{const r=await FB.executeQuery(FB.queryRef(dcFor(name),name,v));return r.data}catch(e){console.warn('[db] '+name,e);throw normErr(e)}},
  async m(name,vars={},opts={}){if(!FBX)throw normErr({code:'cfg',message:'not ready'});const v=opts.org===false||!SESSION.org||'orgId' in vars?vars:{...vars,orgId:SESSION.org.id};
-  try{const r=await FB.executeMutation(FB.mutationRef(FBX.dc,name,v));return r.data}catch(e){console.warn('[db] '+name,e&&e.message,JSON.stringify(e&&e.response||{}).slice(0,500));throw normErr(e)}}
+  try{const r=await FB.executeMutation(FB.mutationRef(dcFor(name),name,v));return r.data}catch(e){console.warn('[db] '+name,e&&e.message,JSON.stringify(e&&e.response||{}).slice(0,500));throw normErr(e)}}
 };
 /* Loaders: cached async reads, keyed per organization. Re-render when they settle. */
 const LOADS={};

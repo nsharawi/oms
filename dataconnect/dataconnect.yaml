@@ -8,4 +8,4 @@ schema:
       database: "oms"
       cloudSql:
         instanceId: "salahos-oms-fdc"
-connectorDirs: ["./connector"]
+connectorDirs: ["./connector", "./connectors/events", "./connectors/giving", "./connectors/people", "./connectors/religious", "./connectors/facility", "./connectors/education", "./connectors/volunteers", "./connectors/funeral", "./connectors/finance", "./connectors/dawah", "./connectors/family", "./connectors/board", "./connectors/staff", "./connectors/vendors", "./connectors/projects"]

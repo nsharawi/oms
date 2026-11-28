@@ -1,10 +1,10 @@
-"""Generate dataconnect/connector/education.gql (Education module operations).
+"""Generate dataconnect/connectors/education/education.gql (Education module operations).
 Run: python3 src/modules/education-src/gen_connector.py
 Every operation checks Access(org, auth.uid, "education"). Writes need edit (or manage) and write an AuditEvent
 in the same transaction. Updates and deletes always filter by orgId; referenced records are checked to belong to the org."""
 import os
 R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-OUT = os.path.join(R, 'dataconnect', 'connector', 'education.gql')
+OUT = os.path.join(R, 'dataconnect', 'connectors', 'education', 'education.gql')
 ORG = '{orgId: {eq: $orgId}}'
 ACC = 'access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"})'
 NOACC = '@check(expr: "this != null", message: "You do not have access to Education")'

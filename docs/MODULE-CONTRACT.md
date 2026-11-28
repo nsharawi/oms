@@ -8,7 +8,7 @@ Read these first: `docs/UI-SPEC.md` (binding UI rules, including the owner's dec
 | Path | What |
 |---|---|
 | `dataconnect/schema/<key>.gql` | Your tables |
-| `dataconnect/connector/<key>.gql` | Your queries and mutations |
+| `dataconnect/connectors/<key>/<key>.gql` (+ `connector.yaml` with `connectorId: "<key>"`) | Your queries and mutations, in your own connector |
 | `src/modules/<key>.js` (+ `src/modules/<key>-parts/*`, `<key>-data/*`) | Your module |
 | `tests/modules/<key>.js` | Your end-to-end test, run by `tests/run.js` |
 | `seed/<key>.json` | Optional demo data for demo organizations |
