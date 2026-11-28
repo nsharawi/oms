@@ -209,6 +209,7 @@ module.exports = async function (t) {
     if (x.ok) throw new Error('set a lead through another organization');
     const y = await t.m('DwClearCampaignLead', { id });
     if (!y.ok) throw new Error('clear lead: ' + y.error);
+    await page.evaluate(() => { MH.invalidate('dawah.'); MH.render(); });
     await tab('outreach');
     await click('[data-act="dw_ochip"][data-v="past"]');
     await t.waitText(/Library dawah table.*18 conversations/);
