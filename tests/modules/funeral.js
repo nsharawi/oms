@@ -481,7 +481,7 @@ module.exports = async function (t) {
 
   await t.step('ghusl: one assigned lead plus up to 2 helpers, family wishes, own washers; policy shown to staff', async () => {
     const ids = [];
-    for (const n of ['Sister Lead', 'Sister Two', 'Sister Three', 'Sister Four']) ids.push(must(await t.m('FnAddTeamMember', { orgId: t.orgId, name: n, gender: 'f', phone: '4085550170' }), 'FnAddTeamMember').fnTeamMember_insert.id);
+    for (const n of ['Brother Lead', 'Brother Two', 'Brother Three', 'Brother Four']) ids.push(must(await t.m('FnAddTeamMember', { orgId: t.orgId, name: n, gender: 'm', phone: '4085550170' }), 'FnAddTeamMember').fnTeamMember_insert.id);
     deny(await t.m('FnSaveGhuslPolicy', { orgId: t.orgId, ghuslPolicy: 'x'.repeat(2001) }), 'oversize policy');
     must(await t.m('FnSaveGhuslPolicy', { orgId: t.orgId, ghuslPolicy: 'Ghusl follows the family\'s wishes; the lead decides on the day.' }), 'FnSaveGhuslPolicy');
     await page.evaluate((id) => { MH.invalidate('funeral.'); MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'over'; MH.go('funeral'); }, caseId);
@@ -494,7 +494,7 @@ module.exports = async function (t) {
     for (const id of ids.slice(1)) await click(`[data-act="fn_tsel"][data-id="${id}"]`);
     await waitDlg(/at most 3: the lead and up to 2 helpers/);
     await click('[data-act="fn_teamSave"]');
-    await until(async () => /Contact Sister Lead yourself.*no one else was messaged/.test(await t.snackText()), 'lead-only snack');
+    await until(async () => /Contact Brother Lead yourself.*no one else was messaged/.test(await t.snackText()), 'lead-only snack');
     deny(await t.m('FnAssignTeamMember', { orgId: t.orgId, caseId, memberId: ids[3] }), 'fourth team member', /at most 3/);
     const d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
     const x = d.fnCaseExtras.find((r) => r.funeralCase.id === caseId);
@@ -519,8 +519,8 @@ module.exports = async function (t) {
     const link = d.fnFamilyLinks.find((x) => x.funeralCase.id === hid);
     if (!link || JSON.stringify(link).includes(token) || JSON.stringify(link).includes(h)) throw new Error('token or hash exposed to staff list');
     if (new Date(link.expiresAt) < new Date(Date.now() + 2.5 * 86400e3)) throw new Error('expiry not set server-side: ' + link.expiresAt);
-    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId: hid, h, days: 30, answers: '{}' }), 'link valid longer than 14 days');
-    deny(await t.m('FnCreateFamilyLink', { orgId: t.otherOrgId, caseId: hid, h, days: 3, answers: '{}' }), 'cross-org link', /not found/);
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId: hid, h, days: 30, answers: '{}', changed: '[]' }), 'link valid longer than 14 days');
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.otherOrgId, caseId: hid, h, days: 3, answers: '{}', changed: '[]' }), 'cross-org link', /not found/);
     // the family, signed out
     await page.evaluate(async () => { const b = document.createElement('button'); b.dataset.act = 'signOut'; document.body.appendChild(b); b.click(); b.remove(); });
     await t.waitText(/Sign in/);
@@ -563,8 +563,8 @@ module.exports = async function (t) {
     const bogus = 'a'.repeat(64);
     const g = must(await t.q('FnFamilyGet', { h: bogus }), 'FnFamilyGet bogus');
     if (g.fnFamilyLinks.length) throw new Error('a made-up token returned data');
-    deny(await t.m('FnFamilySave', { orgId: t.orgId, h: bogus, answers: '{}' }), 'save with a made-up token', /expired|turned off/);
-    deny(await t.m('FnFamilySave', { orgId: t.otherOrgId, h, answers: '{}' }), 'save with the right token but another org');
+    deny(await t.m('FnFamilySave', { orgId: t.orgId, h: bogus, answers: '{}', changed: '[]' }), 'save with a made-up token', /expired|turned off/);
+    deny(await t.m('FnFamilySave', { orgId: t.otherOrgId, h, answers: '{}', changed: '[]' }), 'save with the right token but another org');
     deny(await t.m('FnFamilyConfirm', { orgId: t.orgId, h, answers: '{}', signName: 'Sara Karim', attest: true, sigData: '{"x":1}' }), 'confirm without a real signature record');
     deny(await t.q('FnWave5', { orgId: t.orgId }), 'staff data while signed out');
     // staff again
@@ -625,7 +625,7 @@ module.exports = async function (t) {
     deny(await t.m('FnAddPriceItem', { orgId: t.orgId, code: 'basic', name: 'X', priceCents: 1, unit: 'flat', descr: null }), 'FnAddPriceItem as viewer', /Manage access/);
     deny(await t.m('FnCheckItem', { orgId: t.orgId, caseId, listKey: 'rep', item: 'certs', note: null }), 'FnCheckItem as viewer', /Edit access/);
     deny(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5 as viewer', /Edit access/);
-    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId, h: 'b'.repeat(64), days: 3, answers: '{}' }), 'family link as viewer', /Edit access/);
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId, h: 'b'.repeat(64), days: 3, answers: '{}', changed: '[]' }), 'family link as viewer', /Edit access/);
     deny(await t.m('FnAddAmendment', { orgId: t.orgId, caseId, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'amendment as viewer', /Edit access/);
     await t.go('funeral');
     await t.waitText(/Janazah announcements.*Amina Yusuf/);
