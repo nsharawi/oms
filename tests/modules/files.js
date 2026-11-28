@@ -159,6 +159,8 @@ module.exports = async function (t) {
     await page.setViewportSize({ width: 400, height: 860 });
     await page.click('.fl-card [data-act="fl_scan"]');
     await page.waitForSelector('#fl_scan [data-sc-in="pick"]', { state: 'attached', timeout: 15000 });
+    // Wait until the camera check has finished (it repaints the capture view once: camera or "not available").
+    await page.waitForFunction(() => { const el = document.querySelector('#fl_scan'); return el && (el.querySelector('video') || /camera is not available/i.test(el.innerText)); }, null, { timeout: 15000 });
     const mk = (color) => ev((c) => { const cv = document.createElement('canvas'); cv.width = 600; cv.height = 800; const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 600, 800); x.fillStyle = c; x.fillRect(60, 60, 480, 120); return cv.toDataURL('image/png').split(',')[1]; }, color);
     await page.setInputFiles('#fl_scan [data-sc-in="pick"]', [
       { name: 'p1.png', mimeType: 'image/png', buffer: Buffer.from(await mk('#000'), 'base64') },
