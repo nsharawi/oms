@@ -7,6 +7,8 @@
 #   EvRegistration.section "" | "bro" | "sis" | "fam"
 #   EvWaitlist.status      "waiting" | "accepted" | "removed" | "left"
 #   EvMessage.delivery     "not_connected" (email/SMS sending is not connected yet)
+#   EvMessage.audience     "all" | "notin" | "wait" | "in" (checked in; used by the post-event thank-you)
+#   EvWrapUp.sessionKey    "" for a one-time event, "YYYY-MM-DD" for one session of a weekly event
 # Money is Int cents. Amounts due are computed from ticket prices × quantities, never sent by the client.
 #
 # EvRegistration, EvRegItem and EvWaitlist are written by the public registration flow, which may run
@@ -25,6 +27,10 @@ type EvEvent @table {
   description: String
   seating: String! @default(value: "open")
   status: String! @default(value: "draft")
+  # Registration form (wave 3, optional): one extra question asked at registration, and when registration closes
+  regQuestion: String
+  regQuestionRequired: Boolean
+  regClosesAt: Timestamp
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -59,6 +65,8 @@ type EvRegistration @table {
   # Payment recorded by staff at the door (online card payment is not connected yet)
   paidAt: Timestamp
   paidMethod: String
+  # Answer to the event's registration question (wave 3, optional)
+  answer: String
   ownerUid: String @default(expr: "auth.uid")
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String @default(expr: "auth.uid")
@@ -101,6 +109,24 @@ type EvMessage @table {
   body: String!
   recipientCount: Int!
   delivery: String! @default(value: "not_connected")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Post-event wrap-up (wave 3): what actually happened, for the organizers' records and next year's planning.
+# One per one-time event, or one per session of a weekly event. Expenses are a total in cents; receipts are files.
+type EvWrapUp @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  event: EvEvent!
+  sessionKey: String! @default(value: "")
+  headcount: Int!
+  walkIns: Int! @default(value: 0)
+  expensesCents: Int! @default(value: 0)
+  wentWell: String
+  improve: String
+  nextSteps: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")

@@ -8,7 +8,7 @@ query EvListEvents($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
     @check(expr: "this != null", message: "You do not have access to Events") { level }
   evEvents(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}], limit: 5000) {
-    id title category startsAt endsAt repeatWeekly location host description seating status updatedAt
+    id title category startsAt endsAt repeatWeekly location host description seating status updatedAt regQuestion regQuestionRequired regClosesAt
     ticketTypes: evTicketTypes_on_event(orderBy: [{sortOrder: ASC}], limit: 5000) { id name priceCents capacity sortOrder }
   }
   # Ticket counts only (no names): one row per ticket line of an active registration
@@ -16,6 +16,9 @@ query EvListEvents($orgId: UUID!) @auth(level: USER) {
     quantity event { id } ticketType { id } registration { sessionDate }
   }
   evWaitlists(where: {orgId: {eq: $orgId}, status: {eq: "waiting"}}, limit: 5000) { id quantity sessionDate event { id } }
+  # Facts for the "Get started" checklist and "needs wrap-up" tags: ids only, no names or notes
+  ins: evRegistrations(where: {orgId: {eq: $orgId}, checkedIn: {eq: true}}, limit: 1) { id }
+  evWrapUps(where: {orgId: {eq: $orgId}}, limit: 5000) { id sessionKey event { id } }
 }
 
 query EvAttendees($orgId: UUID!, $eventId: UUID!) @auth(level: USER) {
@@ -24,7 +27,7 @@ query EvAttendees($orgId: UUID!, $eventId: UUID!) @auth(level: USER) {
     level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to see attendees")
   }
   evRegistrations(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{createdAt: DESC}], limit: 5000) {
-    id name email phone section status checkedIn checkedInAt paidAt paidMethod sessionDate createdAt
+    id name email phone section status checkedIn checkedInAt paidAt paidMethod sessionDate createdAt answer
     evRegItems_on_registration(limit: 5000) { quantity ticketType { id name priceCents } }
   }
   evWaitlists(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}, status: {eq: "waiting"}}, orderBy: [{createdAt: ASC}], limit: 5000) {
@@ -32,6 +35,9 @@ query EvAttendees($orgId: UUID!, $eventId: UUID!) @auth(level: USER) {
   }
   evMessages(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{createdAt: DESC}], limit: 5000) {
     id audience subject recipientCount delivery createdAt
+  }
+  evWrapUps(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{sessionKey: DESC}], limit: 500) {
+    id sessionKey headcount walkIns expensesCents wentWell improve nextSteps updatedAt
   }
 }
 
@@ -51,8 +57,9 @@ query EvMine($orgId: UUID!) @auth(level: USER) {
 
 # ---------- Events and ticket types ----------
 mutation EvCreateEvent($orgId: UUID!, $title: String!, $category: String!, $startsAt: Timestamp!, $endsAt: Timestamp!, $repeatWeekly: Boolean!,
-  $location: String, $host: String, $description: String, $seating: String!, $status: String!)
-  @auth(expr: "vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family'] && vars.status in ['draft', 'published']") @transaction {
+  $location: String, $host: String, $description: String, $seating: String!, $status: String!,
+  $regQuestion: String, $regQuestionRequired: Boolean, $regClosesAt: Timestamp)
+  @auth(expr: "vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family'] && vars.status in ['draft', 'published'] && (!has(vars.regQuestion) || vars.regQuestion == null || vars.regQuestion.size() <= 200)") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
       @check(expr: "this != null", message: "You do not have access to Events") {
@@ -60,13 +67,15 @@ mutation EvCreateEvent($orgId: UUID!, $title: String!, $category: String!, $star
     }
   }
   evEvent_insert(data: {orgId: $orgId, title: $title, category: $category, startsAt: $startsAt, endsAt: $endsAt, repeatWeekly: $repeatWeekly,
-    location: $location, host: $host, description: $description, seating: $seating, status: $status})
+    location: $location, host: $host, description: $description, seating: $seating, status: $status,
+    regQuestion: $regQuestion, regQuestionRequired: $regQuestionRequired, regClosesAt: $regClosesAt})
   auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.create", entity: "event", entityId_expr: "string(response.evEvent_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
 }
 
 mutation EvUpdateEvent($orgId: UUID!, $id: UUID!, $title: String!, $category: String!, $startsAt: Timestamp!, $endsAt: Timestamp!, $repeatWeekly: Boolean!,
-  $location: String, $host: String, $description: String, $seating: String!)
-  @auth(expr: "vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family']") @transaction {
+  $location: String, $host: String, $description: String, $seating: String!,
+  $regQuestion: String, $regQuestionRequired: Boolean, $regClosesAt: Timestamp)
+  @auth(expr: "vars.title.size() >= 1 && vars.title.size() <= 160 && vars.category in ['lectures', 'youth', 'sisters', 'family', 'fundraiser', 'dawah'] && vars.seating in ['open', 'split', 'family'] && (!has(vars.regQuestion) || vars.regQuestion == null || vars.regQuestion.size() <= 200)") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
       @check(expr: "this != null", message: "You do not have access to Events") {
@@ -76,7 +85,8 @@ mutation EvUpdateEvent($orgId: UUID!, $id: UUID!, $title: String!, $category: St
       @check(expr: "this.size() == 1", message: "This event was not found in your organization") { id }
   }
   evEvent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, category: $category, startsAt: $startsAt, endsAt: $endsAt,
-    repeatWeekly: $repeatWeekly, location: $location, host: $host, description: $description, seating: $seating, updatedAt_expr: "request.time"})
+    repeatWeekly: $repeatWeekly, location: $location, host: $host, description: $description, seating: $seating,
+    regQuestion: $regQuestion, regQuestionRequired: $regQuestionRequired, regClosesAt: $regClosesAt, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.update", entity: "event", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
 }
 
@@ -142,17 +152,19 @@ mutation EvDeleteTicketType($orgId: UUID!, $id: UUID!) @auth(level: USER) @trans
 # same order) are added with EvPublicAddRegItem, which only accepts a new line for a registration created in the
 # last 10 minutes, for a ticket type of the same event, one line per ticket type, at most 10 lines.
 mutation EvPublicRegister($orgId: UUID!, $id: UUID!, $eventId: UUID!, $sessionDate: Date, $name: String!, $email: String!, $phone: String,
-  $section: String!, $ticketTypeId: UUID!, $quantity: Int!)
-  @auth(expr: "vars.name.size() >= 1 && vars.name.size() <= 120 && vars.email.size() <= 160 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && (!has(vars.phone) || vars.phone == null || vars.phone.size() <= 40) && vars.section in ['', 'bro', 'sis', 'fam'] && vars.quantity >= 1 && vars.quantity <= 10")
+  $section: String!, $ticketTypeId: UUID!, $quantity: Int!, $answer: String)
+  @auth(expr: "vars.name.size() >= 1 && vars.name.size() <= 120 && vars.email.size() <= 160 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && (!has(vars.phone) || vars.phone == null || vars.phone.size() <= 40) && (!has(vars.answer) || vars.answer == null || vars.answer.size() <= 500) && vars.section in ['', 'bro', 'sis', 'fam'] && vars.quantity >= 1 && vars.quantity <= 10")
   @transaction {
   query @redact {
     evEvents(where: {id: {eq: $eventId}, orgId: {eq: $orgId}, status: {eq: "published"}}, limit: 1)
       @check(expr: "this.size() == 1", message: "This event is not open for registration") { id }
+    closed: evEvents(where: {id: {eq: $eventId}, orgId: {eq: $orgId}, regClosesAt: {le_expr: "request.time"}}, limit: 1)
+      @check(expr: "this.size() == 0", message: "Registration for this event has closed. Contact the organizers if you still want to come.") { id }
     evTicketTypes(where: {id: {eq: $ticketTypeId}, orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, limit: 1)
       @check(expr: "this.size() == 1", message: "This ticket type is not available") { id }
   }
   evRegistration_insert(data: {id: $id, orgId: $orgId, eventId: $eventId, sessionDate: $sessionDate, name: $name, email: $email, phone: $phone, section: $section,
-    status: "registered", checkedIn: false})
+    answer: $answer, status: "registered", checkedIn: false})
   evRegItem_insert(data: {orgId: $orgId, eventId: $eventId, registrationId: $id, ticketTypeId: $ticketTypeId, quantity: $quantity})
   auditEvent_insert(data: {orgId: $orgId, module: "events", action: "registration.create", entity: "registration", entityId_expr: "string(vars.id)", summary: $name, actorUid: "public"})
 }
@@ -284,7 +296,7 @@ mutation EvWaitlistRemove($orgId: UUID!, $id: UUID!) @auth(level: USER) @transac
 
 # Messages are recorded only: email/SMS sending is not connected yet (delivery = "not_connected").
 mutation EvRecordMessage($orgId: UUID!, $eventId: UUID!, $audience: String!, $subject: String!, $body: String!, $recipientCount: Int!)
-  @auth(expr: "vars.audience in ['all', 'notin', 'wait'] && vars.subject.size() >= 1 && vars.subject.size() <= 200 && vars.body.size() >= 1 && vars.body.size() <= 5000 && vars.recipientCount >= 0")
+  @auth(expr: "vars.audience in ['all', 'notin', 'wait', 'in'] && vars.subject.size() >= 1 && vars.subject.size() <= 200 && vars.body.size() >= 1 && vars.body.size() <= 5000 && vars.recipientCount >= 0")
   @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
@@ -298,6 +310,43 @@ mutation EvRecordMessage($orgId: UUID!, $eventId: UUID!, $audience: String!, $su
   auditEvent_insert(data: {orgId: $orgId, module: "events", action: "message.record", entity: "event", entityId_expr: "string(vars.eventId)", summary: $subject, actorEmail_expr: "auth.token.email"})
 }
 
+# ---------- Post-event wrap-up (wave 3) ----------
+# One wrap-up per one-time event ("" session key) or per session of a weekly event ("YYYY-MM-DD").
+mutation EvSaveWrapUp($orgId: UUID!, $eventId: UUID!, $sessionKey: String!, $headcount: Int!, $walkIns: Int!, $expensesCents: Int!,
+  $wentWell: String, $improve: String, $nextSteps: String)
+  @auth(expr: "(vars.sessionKey == '' || vars.sessionKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) && vars.headcount >= 0 && vars.headcount <= 100000 && vars.walkIns >= 0 && vars.walkIns <= 100000 && vars.expensesCents >= 0 && vars.expensesCents <= 100000000 && (!has(vars.wentWell) || vars.wentWell == null || vars.wentWell.size() <= 4000) && (!has(vars.improve) || vars.improve == null || vars.improve.size() <= 4000) && (!has(vars.nextSteps) || vars.nextSteps == null || vars.nextSteps.size() <= 4000)")
+  @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evEvents(where: {id: {eq: $eventId}, orgId: {eq: $orgId}, startsAt: {le_expr: "request.time"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "You can wrap up an event once it has started") { id }
+    dup: evWrapUps(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}, sessionKey: {eq: $sessionKey}}, limit: 1)
+      @check(expr: "this.size() == 0", message: "This event already has a wrap-up. Reload the page and change that one instead.") { id }
+  }
+  evWrapUp_insert(data: {orgId: $orgId, eventId: $eventId, sessionKey: $sessionKey, headcount: $headcount, walkIns: $walkIns, expensesCents: $expensesCents,
+    wentWell: $wentWell, improve: $improve, nextSteps: $nextSteps})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.wrapup", entity: "event", entityId_expr: "string(vars.eventId)", summary: $sessionKey, actorEmail_expr: "auth.token.email"})
+}
+
+mutation EvUpdateWrapUp($orgId: UUID!, $id: UUID!, $headcount: Int!, $walkIns: Int!, $expensesCents: Int!, $wentWell: String, $improve: String, $nextSteps: String)
+  @auth(expr: "vars.headcount >= 0 && vars.headcount <= 100000 && vars.walkIns >= 0 && vars.walkIns <= 100000 && vars.expensesCents >= 0 && vars.expensesCents <= 100000000 && (!has(vars.wentWell) || vars.wentWell == null || vars.wentWell.size() <= 4000) && (!has(vars.improve) || vars.improve == null || vars.improve.size() <= 4000) && (!has(vars.nextSteps) || vars.nextSteps == null || vars.nextSteps.size() <= 4000)")
+  @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"})
+      @check(expr: "this != null", message: "You do not have access to Events") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Events to do this")
+    }
+    evWrapUps(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "This wrap-up was not found in your organization") { id }
+  }
+  evWrapUp_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {headcount: $headcount, walkIns: $walkIns, expensesCents: $expensesCents,
+    wentWell: $wentWell, improve: $improve, nextSteps: $nextSteps, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "events", action: "event.wrapup.update", entity: "wrapup", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
 # ---------- Demo sample data (demo organizations only; organization admins) ----------
 mutation EvSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   query @redact {
@@ -309,7 +358,7 @@ mutation EvSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   }
   e1: evEvent_insert(data: {orgId: $orgId, title: "Friday Night Tafsir Halaqa", category: "lectures", startsAt_expr: "request.time + duration('30h')", endsAt_expr: "request.time + duration('31.5h')", repeatWeekly: true, location: "Main prayer hall", host: "Sh. Ahmad Karim", description: "A weekly halaqa going through Surat Al-Kahf verse by verse, with time for questions. Tea and dates after the session.", seating: "split", status: "published"})
   e2: evEvent_insert(data: {orgId: $orgId, title: "Youth Basketball Night", category: "youth", startsAt_expr: "request.time + duration('54h')", endsAt_expr: "request.time + duration('56.5h')", repeatWeekly: false, location: "Multipurpose hall", host: "Youth committee", description: "Pickup games for ages 13 to 18, Maghrib in congregation and pizza after. Bring indoor shoes.", seating: "open", status: "published"})
-  e3: evEvent_insert(data: {orgId: $orgId, title: "Family Winter Dinner", category: "family", startsAt_expr: "request.time + duration('200h')", endsAt_expr: "request.time + duration('202.5h')", repeatWeekly: false, location: "Community hall", host: "Events committee", description: "Dinner after Maghrib, a short reminder and activities for children. Proceeds support the winter coat drive.", seating: "family", status: "published"})
+  e3: evEvent_insert(data: {orgId: $orgId, title: "Family Winter Dinner", category: "family", startsAt_expr: "request.time + duration('200h')", endsAt_expr: "request.time + duration('202.5h')", repeatWeekly: false, location: "Community hall", host: "Events committee", description: "Dinner after Maghrib, a short reminder and activities for children. Proceeds support the winter coat drive.", seating: "family", status: "published", regQuestion: "Any food allergies we should know about?", regQuestionRequired: false})
   e4: evEvent_insert(data: {orgId: $orgId, title: "Open House: Visit Our Masjid", category: "dawah", startsAt_expr: "request.time + duration('380h')", endsAt_expr: "request.time + duration('382h')", repeatWeekly: false, location: "Main entrance", host: "Dawah team", description: "Neighbors and friends of all faiths are invited for a tour, questions and refreshments.", seating: "open", status: "published"})
   e5: evEvent_insert(data: {orgId: $orgId, title: "New Muslim Brunch", category: "dawah", startsAt_expr: "request.time + duration('520h')", endsAt_expr: "request.time + duration('522h')", repeatWeekly: false, location: "Community hall", host: "Imam Bilal Hassan", description: "A relaxed brunch for new Muslims and their mentors.", seating: "split", status: "draft"})
   t1: evTicketType_insert(data: {orgId: $orgId, eventId_expr: "response.e1.id", name: "General admission", priceCents: 0, capacity: 120, sortOrder: 0})
