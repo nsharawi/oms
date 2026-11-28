@@ -25,7 +25,7 @@ module.exports = async function (t) {
     await t.go('family');
     await t.waitText(/No marriage files yet/);
     await act('fm_tab', { v: 'divorce' });
-    await t.waitText(/No divorce files yet.*religious divorce is not a civil divorce/);
+    await t.waitText(/religious divorce is not a civil divorce.*No divorce files yet/);
     await act('fm_tab', { v: 'marriage' });
     await t.shot('empty');
   });
@@ -204,8 +204,8 @@ module.exports = async function (t) {
     if (/Bilal|Khalid/.test(await t.text())) throw new Error('viewer sees case names');
     await page.fill('#gq', 'Bilal');
     await page.waitForTimeout(500);
-    const res = await page.textContent('#gres');
-    if (/Bilal/.test(res || '')) throw new Error('global search shows a case to a view user');
+    const hits = await page.$$eval('#gres .sr', (els) => els.map((e) => e.textContent).join(' | '));
+    if (/Bilal/.test(hits)) throw new Error('global search shows a case to a view user: ' + hits);
     await page.fill('#gq', '');
   });
 
