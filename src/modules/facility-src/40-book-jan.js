@@ -46,24 +46,6 @@ function bkDlg(id){const b=BK.find(x=>x.id===id);if(!b)return closeDlg();st.dlgR
  ${f.total?kv('payments',et('fees'),esc(tt('feeBreak',{r:money(f.rent),h:f.h,k:money(f.kitchen),d:money(f.dep)}))+' · '+tag('neutral',tt('dep_'+b.deposit))):''}
  ${is.hard.map(i=>`<div class="fc_errbox" role="alert">${ms('warning')}<span>${esc(issueTxt(i))}</span></div>`).join('')}${is.warn.map(i=>`<div class="fc_warnbox">${ms('info')}<span>${esc(issueTxt(i))}</span></div>`).join('')}
  ${ws.length?`<div class="divider"></div>${sh(tt('setupWOs'))}<div class="list fc_mini">${ws.map(w=>woRow(w)).join('')}</div>`:hasSetup(b)&&b.status==='pending'?`<p class="t-body-s muted">${ms('auto_awesome','sm')} ${et('autoSetup')}</p>`:''}
+ ${filesCard('booking',b.id,tt('bkDocs'),b.type==='rental')}${wfBox({module:'facility',entity:'booking',entityId:b.id,entityLabel:tx(b.title)+' · '+fDay(b.day)})}
  </div><div class="dlg-foot">${b.status==='pending'?btn('text','fc_bkNo',tt('decline'),'',{id})+btn('filled','fc_bkOk',tt('approve'),'',{id},is.hard.length?'disabled':''):btn('text','fc_bkDel',tt(b.series?'cancelOne':'bkCancel'),'',{id})+btn('filled','closeDlg',tt('done'))}</div>`)}
-function bkForm(e={}){st.redraw=bkForm;const f=st.f,pub=false;const rooms=bookable();
- const tog=k=>`<button type="button" class="chip st ${f['su_'+k]?'on':''}" data-act="fc_fset" data-k="su_${k}" data-v="${f['su_'+k]?'':'1'}" aria-pressed="${!!f['su_'+k]}">${f['su_'+k]?ms('check'):''}${et('su_'+k)}</button>`;
- dlgForm(pub?tt('pubReq'):tt('book'),`${pub?`<div class="phone-note">${ms('public','muted')}<div class="t-body-m muted">${et('pubNote')}</div></div>`:''}`+
-  fld(tt('fEvent')+' *',inp('title','text','maxlength="80" data-autofocus'),e.title,tt('hEvent'))+
-  (pub?r2(fld(tt('fName')+' *',inp('org','text','autocomplete="name"'),e.org),fld(tt('contactL')+' *',inp('contact','text','dir="ltr" autocomplete="email"'),e.contact,tt('contactH2'))):'')+
-  r2(fld(tt('fRoom'),sel('room',rooms.map(id=>[id,`${roomN(id)} (${room(id).cap})`]))),fld(tt('fDate')+' *',inp('day','date'),e.day))+
-  r2(fld(tt('fStart')+' *',inp('s','time','step="900"'),e.s),fld(tt('fEnd')+' *',inp('e','time','step="900"'),e.e))+
-  (e.clash?`<div class="fc_errbox" role="alert">${ms('event_busy')}<div>${e.clash.map(x=>`<div>${esc(x)}</div>`).join('')}<div class="fc_free">${e.free&&e.free.length?et('freeRooms')+' '+e.free.map(r=>`<button type="button" class="chip st" data-act="fc_fset" data-k="room" data-v="${r}">${esc(roomN(r))}</button>`).join(''):''}</div></div></div>`:'')+
-  (e.warn&&e.warn.length?`<div class="fc_warnbox">${ms('info')}<div>${e.warn.map(x=>`<div>${esc(x)}</div>`).join('')}</div></div>`:'')+
-  (pub?'':r2(fld(tt('fOrg')+' *',inp('org','text','maxlength="60"'),e.org),fld(tt('contact'),inp('contact','text','dir="ltr"'))))+
-  r2(fld(tt('fPeople')+' *',inp('ppl','number','min="1" inputmode="numeric"'),e.ppl),pub?fld(tt('evType'),sel('etype',['nikah','aqiqah','meeting','class','other'].map(k=>[k,tt('et_'+k)]))):fld(tt('bkType'),sel('type',[['internal',tt('internal')],['rental',tt('rental')]])))+
-  `<div><div class="t-label-m muted fc_lbl">${et('setupReq')}</div><div class="chips fc_wrap">${tog('av')}${tog('partition')}${tog('kitchen')}</div></div>`+
-  r2(fld(tt('nChairsL'),inp('chairs','number','min="0" inputmode="numeric"'),e.chairs),fld(tt('nTablesL'),inp('tables','number','min="0" inputmode="numeric"'),e.tables))+
-  (pub?'':r2(fld(tt('setupMins'),sel('setupMins',[0,30,45,60,90,120].map(n=>[n,tt('mins',{n})]))),fld(tt('tearMins'),sel('tearMins',[0,30,45,60,90].map(n=>[n,tt('mins',{n})])))))+
-  (pub?'':r2(fld(tt('repeat'),sel('rep',[['none',tt('rec_none')],['week',tt('rec_week')]])),f.rep==='week'?fld(tt('until')+' *',inp('until','date'),e.until):'<span></span>'))+
-  (e.series?`<div class="fc_warnbox">${ms('event_busy')}<div>${esc(e.series)}</div></div>`:'')+(f.rep==='week'&&f.skipShown?ckF('skip',tt('skipClash')):'')+
-  fld(tt('fSetup'),ta('notes',tt('phSetup')))+(pub?`<div class="total-row">${esc(tt('estFee'))}<b class="num">${money(fee(formBk()||{type:'none'}).total||0)}</b></div>`+ckF('agree',tt('agreePolicy'),e.agree):segF('status',tt('fStatus'),[['ok',tt('confirmed')],['pending',tt('pendingReq')]])),
-  pub?'fc_bkPubSave':'fc_bkSave',pub?tt('sendReq'):tt('bookBtn'),e)}
-function formBk(){const f=st.f,day=pd(f.day),s=toM(f.s),e=toM(f.e);if(!day||s==null||e==null)return null;return{room:f.room,day,s,e,ppl:+f.ppl||0,type:f.pub?'rental':f.type,setup:{chairs:+f.chairs||0,tables:+f.tables||0,av:!!f.su_av,partition:!!f.su_partition,kitchen:!!f.su_kitchen},setupMins:f.pub?(f.su_kitchen||+f.chairs?60:30):+f.setupMins||0,tearMins:f.pub?(f.su_kitchen||+f.chairs?60:30):+f.tearMins||0}}
 

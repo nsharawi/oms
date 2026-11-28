@@ -10,8 +10,15 @@ const VIEWS={dash:()=>vDash(),req:()=>vReq(),wo:()=>vWO(),my:()=>vMy(),pm:()=>vP
 let hydratedFrom=null;
 const load=()=>MH.loader('facility.all',()=>MH.db.q('FcLoad',{}));
 function ready(){const l=load();if(l.data&&l.data!==hydratedFrom){hydratedFrom=l.data;try{hydrate(l.data)}catch(e){console.error('[facility] hydrate',e)}
-  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)st.dlgFn()},0)}
- return l}
+  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)redrawKeep(st.dlgFn)},0)}
+ if(!wfT)wfT=setTimeout(paintWf,0);return l}
+/* a background redraw of an open record dialog keeps what the person was typing (fields marked data-keep, and form fields) */
+function redrawKeep(fn){const keep=[...document.querySelectorAll('#dlg [data-keep]')].map(e=>[e.id,e.value]);if(document.querySelector('#dlg [data-f]'))grab();fn();
+ keep.forEach(([id,val])=>{const e=document.getElementById(id);if(e&&e.closest('#dlg')&&val!==''&&e.value!==val)e.value=val})}
+/* workflow cards inside a dialog load on their own; repaint them in place when their data arrives (they hold no inputs) */
+let wfT=0;function paintWf(){wfT=0;document.querySelectorAll('#dlg.on .fc_wfbox').forEach(el=>{let o;try{o=JSON.parse(el.dataset.wf)}catch(e){return}const h=MH.workflowCard(o);if(el.__h!==h){el.__h=h;el.innerHTML=h}})}
+const wfBox=o=>`<div class="fc_wfbox" data-wf="${esc(JSON.stringify(o))}">${MH.workflowCard(o)}</div>`;
+const filesCard=(entity,id,title,sensitive)=>MH.files.attach({module:'facility',entity,entityId:id,title,sensitive:!!sensitive,onChange:entity==='workorder'?(l=>{st.fileN[id]=l.length}):undefined});
 function view(){const l=ready();
  if(!l.data)return MH.deptHead(tt('mod'))+(l.status==='error'?MH.errorView(l.error,'fc_reload'):MH.loadingView());
  const m=MAIN[st.sec];
@@ -28,41 +35,40 @@ const MH_isDesk=()=>matchMedia('(min-width:840px)').matches;
 const dbm=(op,vars)=>MH.db.m(op,vars);
 /* run one or more saved steps; on success refresh the data and show a message; on failure show the server's message */
 async function seq(el,fn,ok,icon,opt={}){const b=el&&el.tagName==='BUTTON'?el:null;if(b){b.disabled=true;b.setAttribute('aria-busy','true')}
- try{const r=await fn();if(opt.close)closeDlg();if(opt.after)st.afterLoad=()=>opt.after(r);if(ok)snack(ok,icon||'check_circle');return r===undefined?true:r}
+ const gen=MH.dlgGen(),fromDlg=MH.dlgIsOpen()&&(!b||!!b.closest('#dlg'));
+ try{const r=await fn();if(opt.close&&fromDlg&&MH.dlgIsOpen()&&MH.dlgGen()===gen)closeDlg();if(opt.after)st.afterLoad=()=>opt.after(r);if(ok)snack(ok,icon||'check_circle');return r===undefined?true:r}
  catch(e){snack((e&&e.message)||t('genericErr'),'error');return null}
- finally{MH.invalidate('facility.');MH.render();if(b&&b.isConnected){b.disabled=false;b.removeAttribute('aria-busy')}}}
-const WRITE=new Set(['fc_woNew','fc_woEdit','fc_woSave','fc_woSt','fc_done','fc_signSave','fc_ck','fc_photo','fc_cmt','fc_tStart','fc_tStop','fc_labAdd','fc_ptAdd','fc_procPick','fc_procAdd','fc_rqOk','fc_rqNo','fc_rqNoGo','fc_rqMerge','fc_rqMergeGo','fc_pmGen','fc_pmGenAll','fc_pmOn','fc_pmNew','fc_pmEdit','fc_pmSave','fc_mRead','fc_mSave','fc_astNew','fc_astEdit','fc_astSave','fc_bldNew','fc_bldSave','fc_roomNew','fc_roomEdit','fc_roomSave','fc_partNew','fc_partEdit','fc_partSave','fc_adj','fc_adjSave','fc_lowPO','fc_poNew','fc_poAdd','fc_poDel','fc_poGo','fc_venNew','fc_venEdit','fc_venSave','fc_bkNew','fc_bkSave','fc_bkOk','fc_bkNo','fc_bkDel','fc_dep','fc_compLib','fc_compSave','fc_compWO','fc_main','fc_inspWO']);
+ finally{MH.refresh('facility.');MH.render();if(b&&b.isConnected){b.disabled=false;b.removeAttribute('aria-busy')}}}
+const WRITE=new Set(['fc_woNew','fc_woEdit','fc_woSave','fc_woSt','fc_done','fc_signSave','fc_ck','fc_wzCampus','fc_rqEdit','fc_bulkSt','fc_bulkWho','fc_bulkWhoGo','fc_cmt','fc_tStart','fc_tStop','fc_labAdd','fc_ptAdd','fc_procPick','fc_procAdd','fc_rqOk','fc_rqNo','fc_rqNoGo','fc_rqMerge','fc_rqMergeGo','fc_pmGen','fc_pmGenAll','fc_pmOn','fc_pmNew','fc_pmEdit','fc_pmSave','fc_mRead','fc_mSave','fc_astNew','fc_astEdit','fc_astSave','fc_bldNew','fc_bldSave','fc_roomNew','fc_roomEdit','fc_roomSave','fc_partNew','fc_partEdit','fc_partSave','fc_adj','fc_adjSave','fc_lowPO','fc_poNew','fc_poAdd','fc_poDel','fc_poGo','fc_venNew','fc_venEdit','fc_venSave','fc_bkNew','fc_bkOk','fc_bkNo','fc_bkDel','fc_dep','fc_compLib','fc_compSave','fc_compWO','fc_main','fc_inspWO']);
 const MANAGE=new Set(['fc_poCancel']);
 
 /* ---------- actions ---------- */
 const A={
  fc_reload:()=>{MH.invalidate('facility.');MH.render()},
- fc_sec:d=>goSec(d.v),fc_go:d=>{closeDlg();goSec(d.sec||'dash')},fc_goTab:d=>{closeDlg();const k={book:'bkTab',safe:'safeTab',inv:'invTab'}[d.sec];goSec(d.sec,k?{[k]:d.tab}:{})},
+ fc_sec:d=>{st.sel.clear();goSec(d.v)},fc_go:d=>{closeDlg();goSec(d.sec||'dash')},fc_goTab:d=>{closeDlg();const k={book:'bkTab',safe:'safeTab',inv:'invTab'}[d.sec];goSec(d.sec,k?{[k]:d.tab}:{})},
  fc_main:()=>{const m=MAIN[st.sec];if(m)A[m[0]]({id:''})},
  fc_fset:d=>{grab();st.f[d.k]=d.v;st.redraw({})},
  /* work orders */
- fc_woF:d=>{st.woF=d.v;rr()},fc_woX:d=>{st.woX[d.v]=!st.woX[d.v];rr()},fc_woT:d=>{st.woX.type=st.woX.type===d.v?'':d.v;rr()},
+ fc_woF:d=>{st.woF=d.v;st.sel.clear();rr()},fc_woX:d=>{st.woX[d.v]=!st.woX[d.v];rr()},fc_woT:d=>{st.woX.type=st.woX.type===d.v?'':d.v;rr()},
  fc_wo:d=>woDlg(d.id),
- fc_woNew:d=>{const a=d.asset&&asset(d.asset);openWOForm(a?{asset:a.id,room:a.room,ven:a.ven}:d.room?{room:d.room}:d.ven?{ven:d.ven}:{})},
+ fc_woNew:d=>{closeDlg();const a=d.asset&&asset(d.asset);openWOForm(a?{asset:a.id,room:a.room,ven:a.ven}:d.room?{room:d.room}:d.ven?{ven:d.ven}:null)},
  fc_woEdit:d=>{const w=wo(d.id);st.f={id:w.id,title:w.title,desc:w.desc,type:w.type,recur:w.recur,pri:w.pri,room:w.room,asset:w.asset,who:w.who,team:w.team,ven:w.ven,due:iso(w.due),steps:w.steps.map(s=>s.t).join('\n')};woForm()},
  fc_woSave:async(d,el)=>{grab();const f=st.f,e={},due=pd(f.due);if((f.title||'').trim().length<3)e.title=tt('eTitle');if(!f.room&&ROOMS.length)e.room=tt('eLoc');if(!due)e.due=tt('eDate');else if(!f.id&&dd(due)<0)e.due=tt('ePast');
   if(hasErr(e))return woForm(e);const steps=stepsOf(f.steps);const o={title:f.title.trim(),desc:f.desc.trim(),pri:f.pri,type:f.type,room:f.room,asset:f.asset,who:f.who.trim(),team:f.team,ven:f.ven,due,recur:f.recur};
   if(f.id){const w=wo(f.id);await seq(el,async()=>{await dbm('FcUpdateWorkOrder',{id:w.id,title:o.title,description:o.desc||null,priority:o.pri,kind:o.type,roomId:o.room||null,assetId:o.asset||null,assignee:o.who||null,team:o.team,vendorId:o.ven||null,dueOn:iso(due),recur:o.recur});
     for(const s of w.steps)if(!steps.includes(s.t))await dbm('FcDeleteWoStep',{id:s.id});
-    let pos=Math.max(0,...w.steps.map(s=>s.pos));for(const s of steps)if(!w.steps.some(x=>x.t===s))await dbm('FcAddWoStep',{woId:w.id,position:++pos,text:s})},tt('saved'),null,{after:()=>woDlg(w.id)});st.f={};return}
-  const id=await seq(el,()=>createWO({...o,steps,src:'staff'}),null);if(id){st.f={};closeDlg();snack(tt('created',{c:'WO-'+String(st.lastN).padStart(4,'0')}),'assignment');if(!['wo','my','loc','dash'].includes(st.sec))st.sec='wo';st.woF='active';st.woX={};goSec(st.sec)}},
+    let pos=Math.max(0,...w.steps.map(s=>s.pos));for(const s of steps)if(!w.steps.some(x=>x.t===s))await dbm('FcAddWoStep',{woId:w.id,position:++pos,text:s})},tt('saved'),null,{after:()=>woDlg(w.id)});st.f={};return}},
  fc_woSt:(d,el)=>setStatus(wo(d.id),d.s,el),
  fc_done:d=>signDlg(d.id),
  fc_signSave:async(d,el)=>{grab();const w=wo(st.f.wo),e={};if(w.steps.some(x=>!x.d))e.steps=1;if(!(st.f.by||'').trim())e.by=tt('eName');if(!st.f.ok)e.ok=tt('eSafe');if(hasErr(e))return signDlg(w.id,e);
   const by=st.f.by.trim(),note=st.f.note.trim();const r=await seq(el,()=>completeWO(w,by,note),null,null,{after:()=>woDlg(w.id)});if(r!==null){st.f={};snack(r?tt('doneNext',{c:'WO-'+String(st.lastN).padStart(4,'0')}):tt('doneMsg',{c:code(w)}),'task_alt')}},
  fc_ck:(d,el)=>{const w=wo(d.id),s=w.steps[+d.i];seq(el,()=>dbm('FcSetWoStep',{id:s.id,done:!s.d}))},
- fc_photo:(d,el)=>{const w=wo(d.id),p={...w.photos,[d.k]:!w.photos[d.k]};seq(el,()=>dbm('FcSetWoExtras',{id:w.id,photoBefore:p.before,photoAfter:p.after,vendorCostCents:cents(w.vcost)}),p[d.k]?tt('photoMarked'):null,'image')},
- fc_cmt:(d,el)=>{const w=wo(d.id),x=v('#fc_cm').trim();if(!x){st.cmErr=true;woDlg(w.id);return}seq(el,()=>dbm('FcAddWoComment',{woId:w.id,text:x}),tt('commented'),'chat')},
+ fc_cmt:(d,el)=>{const w=wo(d.id),x=v('#fc_cm').trim();if(!x){st.cmErr=true;redrawKeep(()=>woDlg(w.id));return}seq(el,()=>dbm('FcAddWoComment',{woId:w.id,text:x}),tt('commented'),'chat').then(r=>{const c=$('#fc_cm');if(r&&c)c.value=''})},
  fc_tStart:(d,el)=>{const w=wo(d.id);const u=(st.sec==='my'&&MH.view==='facility'&&!$('#dlg').classList.contains('on'))?st.as:(v('#fc_lab_u')||w.who||st.as);const p=startTimer(w,u);if(p)seq(el,()=>p,tt('timerStarted'),'timer');else{rr();if($('#dlg').classList.contains('on'))woDlg(w.id);snack(tt('timerStarted'),'timer')}},
  fc_tStop:(d,el)=>{const w=wo(d.id);seq(el,()=>stopTimer(w)).then(m=>{if(m)snack(tt('timeLogged',{n:m}),'timer_off')})},
- fc_labAdd:(d,el)=>{const w=wo(d.id),m=+v('#fc_lab_m'),r=v('#fc_lab_r'),u=v('#fc_lab_u').trim();if(!Number.isInteger(m)||m<1||m>720||!u||(r!==''&&!(+r>=0))){st.labErr=true;woDlg(w.id);return}seq(el,()=>dbm('FcAddWoLabor',{woId:w.id,person:u,minutes:m,rateCents:cents(r)}),tt('timeLogged',{n:m}),'timer')},
- fc_ptAdd:(d,el)=>{const w=wo(d.id),p=part(v('#fc_pt_p')),q=+v('#fc_pt_q');if(!Number.isInteger(q)||q<1){st.ptErr=tt('eQty');woDlg(w.id);return}if(q>p.qty){st.ptErr=tt('eStock',{n:p.qty,u:p.u});woDlg(w.id);return}
-  seq(el,()=>dbm('FcUseWoPart',{woId:w.id,partId:p.id,qty:q,unitCostCents:cents(p.cost)}),p.qty-q<=p.min?tt('nowLow',{n:p.name}):tt('partUsed'),p.qty-q<=p.min?'warning':'build')},
+ fc_labAdd:(d,el)=>{const w=wo(d.id),m=+v('#fc_lab_m'),r=v('#fc_lab_r'),u=v('#fc_lab_u').trim();if(!Number.isInteger(m)||m<1||m>720||!u||(r!==''&&!(+r>=0))){st.labErr=true;redrawKeep(()=>woDlg(w.id));return}seq(el,()=>dbm('FcAddWoLabor',{woId:w.id,person:u,minutes:m,rateCents:cents(r)}),tt('timeLogged',{n:m}),'timer').then(x=>{const i=$('#fc_lab_m');if(x&&i)i.value=''})},
+ fc_ptAdd:(d,el)=>{const w=wo(d.id),p=part(v('#fc_pt_p')),q=+v('#fc_pt_q');if(!Number.isInteger(q)||q<1){st.ptErr=tt('eQty');redrawKeep(()=>woDlg(w.id));return}if(q>p.qty){st.ptErr=tt('eStock',{n:p.qty,u:p.u});redrawKeep(()=>woDlg(w.id));return}
+  seq(el,()=>dbm('FcUseWoPart',{woId:w.id,partId:p.id,qty:q,unitCostCents:cents(p.cost)}),p.qty-q<=p.min?tt('nowLow',{n:p.name}):tt('partUsed'),p.qty-q<=p.min?'warning':'build').then(x=>{const i=$('#fc_pt_q');if(x&&i)i.value='1'})},
  fc_procPick:d=>procDlg(d.id),fc_procRetry:()=>{st.procs.status='idle';if(st.procFor&&$('#dlg').classList.contains('on'))procDlg(st.procFor);else loadProcs(rr)},
  fc_procAdd:(d,el)=>{const w=wo(d.id),p=st.procs.list.find(x=>x.id===d.p);let pos=Math.max(0,...w.steps.map(s=>s.pos));
   seq(el,async()=>{for(const s of p.steps)await dbm('FcAddWoStep',{woId:w.id,position:++pos,text:L(s)})},tt('procAdded'),'checklist',{after:()=>woDlg(w.id)})},
@@ -82,7 +88,7 @@ const A={
  fc_sSend:async(d,el)=>{grabS();const s=st.s,a=asset(s.asset||s.item),loc=(a?roomN(a.room)!=='—'?roomN(a.room):a.name:(s.loc||'').trim());
   s.err={issue:!s.issue,room:loc.length<2,contact:s.contact.trim()&&!okEmail(s.contact.trim())&&!okPhone(s.contact)};if(s.err.issue||s.err.room||s.err.contact)return drawScan();
   /* the public insert: same operation a QR sticker uses for people who are not signed in */
-  try{el.disabled=true;const res=await MH.db.m('FcSubmitRequest',{orgId:MH.org.id,issue:s.issue,location:loc.slice(0,120),assetTag:a?a.tag:null,urgent:!!s.urgent,note:s.note.trim()||null,reporterName:s.name.trim()||null,contact:s.contact.trim()||null,source:s.asset?'qr':'form'});s.done={id:(res&&res.fcRequest_insert&&res.fcRequest_insert.id)||'',urgent:s.urgent};MH.invalidate('facility.');drawScan();MH.render()}
+  try{el.disabled=true;const res=await MH.db.m('FcSubmitRequest',{orgId:MH.org.id,issue:s.issue,location:loc.slice(0,120),assetTag:a?a.tag:null,urgent:!!s.urgent,note:s.note.trim()||null,reporterName:s.name.trim()||null,contact:s.contact.trim()||null,source:s.asset?'qr':'form'});s.done={id:(res&&res.fcRequest_insert&&res.fcRequest_insert.id)||'',urgent:s.urgent};MH.refresh('facility.');drawScan();MH.render()}
   catch(e){snack(e.message||t('genericErr'),'error');if(el.isConnected)el.disabled=false}},
  /* PM */
  fc_pmView:d=>{st.pmView=d.v;rr()},fc_pmMon:d=>{st.pmMonth=addM(st.pmMonth,+d.d);rr()},
@@ -106,7 +112,7 @@ const A={
  fc_astView:d=>{st.astView=d.v;rr()},fc_astF:d=>{st.astF=d.v;rr()},fc_tree:d=>{st.open[d.id]=st.open[d.id]===0?1:0;rr()},
  fc_asset:d=>assetDlg(d.id),
  fc_print:()=>snack(tt('printSoon'),'print'),
- fc_astNew:()=>{st.f={name:'',cat:'hvac',room:'',cond:'good',ven:'',buy:iso(TODAY),warr:'',cost:'',life:'15',repl:'',mu:''};astForm()},
+ fc_astNew:()=>{closeDlg();astWizard().open()},
  fc_astEdit:d=>{const a=asset(d.id);st.f={id:a.id,tag:a.tag,name:a.name,cat:a.cat,room:a.room,cond:a.cond,ven:a.ven,buy:iso(a.buy),warr:iso(a.warr),cost:a.cost?String(a.cost):'',life:String(a.life),repl:a.repl?String(a.repl):'',mu:a.meter?a.meter.unit:''};astForm()},
  fc_astSave:async(d,el)=>{grab();const f=st.f,e={},b=pd(f.buy),w=pd(f.warr),life=+f.life;if(!(f.name||'').trim())e.name=tt('eName');if(!f.room&&ROOMS.length)e.room=tt('eLoc');if(!b)e.buy=tt('eDate');else if(dd(b)>0)e.buy=tt('eFuture');if(f.cost!==''&&!(+f.cost>=0))e.cost=tt('eCost');if(f.repl!==''&&!(+f.repl>=0))e.repl=tt('eCost');if(!Number.isInteger(life)||life<1||life>60)e.life=tt('eLife');if(b&&w&&w<b)e.warr=tt('eWarr');
   if(hasErr(e))return astForm(e);const tag2=f.id?f.tag:nextTag();const vars={tag:tag2,name:f.name.trim(),category:f.cat,roomId:f.room||null,condition:f.cond,vendorId:f.ven||null,purchasedOn:f.buy,costCents:cents(f.cost),lifeYears:life,replacementCents:cents(f.repl||f.cost),warrantyEnds:f.warr||null,meterUnit:f.mu||null};
@@ -116,7 +122,7 @@ const A={
  fc_room:d=>{const r=room(d.id);if(!r)return;closeDlg();st.floor=r.f;st.room=r.id;goSec('loc');const p=document.querySelector('.fc_rp');if(p&&!MH_isDesk())p.scrollIntoView({block:'start'})},
  fc_bldNew:()=>{st.f={name:''};bldForm()},
  fc_bldSave:async(d,el)=>{grab();if(!(st.f.name||'').trim())return bldForm({name:tt('eName')});const r=await seq(el,()=>dbm('FcAddBuilding',{name:st.f.name.trim()}),tt('bldAdded'),'apartment',{close:true});if(r)st.f={}},
- fc_roomNew:()=>{if(!BLDG.length)return A.fc_bldNew();const f=FLOORS.find(x=>x.id===st.floor);st.f={b:f?f.b:BLDG[0].id,floor:f?f.n:'',name:'',kind:'class',cap:'',sqft:'',rate:'',bookable:''};roomForm()},
+ fc_roomNew:()=>{if(!BLDG.length)return A.fc_wzCampus();const f=FLOORS.find(x=>x.id===st.floor);st.f={b:f?f.b:BLDG[0].id,floor:f?f.n:'',name:'',kind:'class',cap:'',sqft:'',rate:'',bookable:''};roomForm()},
  fc_roomEdit:d=>{const r=room(d.id);st.f={id:r.id,b:r.b,floor:r.fl,name:r.n,kind:r.type,cap:String(r.cap||''),sqft:String(r.sqft||''),rate:r.rate?String(r.rate):'',bookable:r.bookable?'1':''};roomForm()},
  fc_roomSave:async(d,el)=>{grab();const f=st.f,e={},int0=x=>x===''||(Number.isInteger(+x)&&+x>=0);if(!(f.name||'').trim())e.name=tt('eName');if(!(f.floor||'').trim())e.floor=tt('eFloor');if(!int0(f.cap))e.cap=tt('eNum');if(!int0(f.sqft))e.sqft=tt('eNum');if(f.rate!==''&&!(+f.rate>=0))e.rate=tt('eCost');if(hasErr(e))return roomForm(e);
   const vars={floor:f.floor.trim(),name:f.name.trim(),kind:f.kind,capacity:+f.cap||0,sqft:+f.sqft||0,bookable:!!f.bookable,rentalRateCents:cents(f.rate)};
@@ -155,17 +161,7 @@ const A={
  fc_bkTab:d=>{st.bkTab=d.v;rr()},
  fc_day:d=>{st.day=+d.d?add(st.day,+d.d):TODAY;rr()},
  fc_bkO:d=>bkDlg(d.id),
- fc_bkNew:d=>{const ids=bookable();if(!ids.length){snack(tt('emBkT'),'info');return}const h=+d.h||18;st.f={title:'',room:d.room&&ids.includes(d.room)?d.room:ids[0],day:iso(d.h?st.day:dd(st.day)<0?TODAY:st.day),s:hm(h*60),e:hm(Math.min(23,h+1)*60),org:'',contact:'',ppl:'20',type:'internal',chairs:'',tables:'',setupMins:'0',tearMins:'0',rep:'none',until:'',notes:'',status:'ok'};bkForm()},
- fc_bkSave:async(d,el)=>{grab();const f=st.f,e={},b=formBk(),r=room(f.room),n=+f.ppl;bkValid(f,e,b,r,n);if(!(f.org||'').trim())e.org=tt('eOrg');
-  const until=pd(f.until);if(f.rep==='week'){if(!until)e.until=tt('eDate');else if(b&&until<=b.day)e.until=tt('eUntil')}
-  let dates=[];if(!hasErr(e)&&b){const is=bkIssues(b);if(is.hard.length&&f.rep!=='week'){e.clash=is.hard.map(issueTxt);e.free=bookable().filter(id=>id!==f.room&&room(id).cap>=n&&!bkIssues({...b,room:id}).hard.length)}if(is.warn.length&&!f.warnOk){e.warn=is.warn.map(issueTxt);f.warnOk=1;if(!e.clash){return bkForm(e)}}
-   if(f.rep==='week'){for(let x=b.day;x<=until&&dates.length<52;x=add(x,7))dates.push(x);const bad=dates.filter(x=>bkIssues({...b,day:x}).hard.length);if(bad.length)f.skipShown=1;if(bad.length&&!f.skip)e.series=tt('seriesClash',{n:bad.length,d:bad.slice(0,4).map(fMD).join(', ')});if(bad.length===dates.length)e.series=tt('seriesAll');dates=dates.filter(x=>!bad.includes(x))}}
-  if(hasErr(e))return bkForm(e);
-  const sid=f.rep==='week'?'s'+Date.now().toString(36):null;const days=f.rep==='week'?dates:[b.day];const status=f.status;
-  const base={roomId:f.room,title:f.title.trim(),organizer:f.org.trim(),contact:(f.contact||'').trim()||null,startMin:b.s,endMin:b.e,status,kind:f.type,people:n,chairs:b.setup.chairs,tables:b.setup.tables,av:b.setup.av,partition:b.setup.partition,kitchen:b.setup.kitchen,setupMins:b.setupMins,teardownMins:b.tearMins,series:sid,notes:(f.notes||'').trim()||null};
-  let nWo=0;const r2v=await seq(el,async()=>{let first=null;for(const x of days){const r=await dbm('FcAddBooking',{...base,day:iso(x)});if(!first)first={id:r.fcBooking_insert.id,...b,title:base.title,day:x}}
-   if(status==='ok'&&first){first.wos=[];nWo=await genSetupWOs(first)}},null,null,{close:true});
-  if(r2v){st.day=b.day;st.bkTab='day';st.f={};goSec('book');snack(f.rep==='week'?tt('seriesMade',{n:days.length}):status==='ok'?(nWo?tt('bkMadeWO',{n:nWo}):tt('bkMade')):tt('bkReq'),'event_available')}},
+ fc_bkNew:d=>{closeDlg();if(!bkRooms().length){snack(tt('emBkNoRooms'),'info');return}const h=+d.h;const pre={};if(d.room)pre.room=d.room;if(h){pre.day=iso(st.day);pre.s=hm(h*60);pre.e=hm(Math.min(23,h+1)*60)}const w=bkWizard();if(Object.keys(pre).length)w.open(pre);else w.open()},
  fc_bkOk:async(d,el)=>{const b=BK.find(x=>x.id===d.id),is=bkIssues(b,b.id);if(is.hard.length){bkDlg(b.id);snack(tt('cantAppr'),'event_busy');return}
   let n=0;await seq(el,async()=>{await dbm('FcSetBookingStatus',{id:b.id,status:'ok'});n=await genSetupWOs(b)},null,null,{close:true}).then(r=>{if(r)snack(n?tt('bkApprWO',{n}):tt('bkApproved'),'event_available')})},
  fc_bkNo:(d,el)=>seq(el,()=>dbm('FcSetBookingStatus',{id:d.id,status:'declined'}),tt('bkDeclined'),'event_busy',{close:true}),
@@ -177,12 +173,23 @@ const A={
  fc_compLib:(d,el)=>{const miss=libMissing();if(!miss.length)return;seq(el,async()=>{for(const x of miss)await dbm('FcAddCompliance',{code:x[0],category:x[1],title:x[2],months:x[3],lastDone:null,source:x[4],url:x[5],verified:x[6]})},tt('libAdded',{n:miss.length}),'library_add').then(()=>{st.safeTab='comp';if(st.sec!=='safe')goSec('safe')})},
  fc_compSave:async(d,el)=>{grab();const c=COMP.find(x=>x.id===d.id),dt=pd(st.f.date),e={};if(!dt)e.date=tt('eDate');else if(dd(dt)>0)e.date=tt('eFuture');if(hasErr(e))return compDlg(c.id,e);
   const r=await seq(el,()=>dbm('FcRecordCompliance',{id:c.id,lastDone:st.f.date,note:(st.f.note||'').trim()||null}),tt('compRecorded',{d:fDay(addM(dt,c.months))}),'task_alt');if(r)st.f={}},
- fc_compWO:d=>{const c=COMP.find(x=>x.id===d.id),a=asset(c.asset);openWOForm({title:c.title,type:'safety',pri:compState(c)==='over'?'high':'med',room:a?a.room:'',asset:c.asset||'',ven:c.ven,due:iso(dd(compNext(c))<0?add(TODAY,7):compNext(c)),desc:c.src})}
+ fc_compWO:d=>{const c=COMP.find(x=>x.id===d.id),a=asset(c.asset);openWOForm({title:c.title,type:'safety',pri:compState(c)==='over'?'high':'med',room:a?a.room:'',asset:c.asset||'',ven:c.ven,due:iso(dd(compNext(c))<0?add(TODAY,7):compNext(c)),desc:c.src})},
+ /* bulk actions on the work order list (Gmail-style selection) */
+ fc_selT:d=>{st.sel.has(d.id)?st.sel.delete(d.id):st.sel.add(d.id);rr()},
+ fc_selAll:()=>{woList().filter(isOpen).slice(0,60).forEach(w=>st.sel.add(w.id));rr()},
+ fc_selClr:()=>{st.sel.clear();rr()},
+ fc_bulkSt:(d,el)=>{const ids=[...st.sel].filter(id=>wo(id)&&isOpen(wo(id))&&wo(id).status!==d.s);if(!ids.length){snack(tt('bulkNone'),'info');return}
+  seq(el,async()=>{for(const id of ids)await dbm('FcSetWoStatus',{id,status:d.s,note:d.s})},tt('bulkDone',{n:ids.length,s:tt('s_'+d.s)}),'done_all').then(r=>{if(r)st.sel.clear()})},
+ fc_bulkWho:()=>{st.f={who:'',team:''};bulkForm()},
+ fc_bulkWhoGo:(d,el)=>{grab();const who=(st.f.who||'').trim(),ids=[...st.sel].filter(id=>wo(id));if(!who)return bulkForm({who:tt('eWho')});
+  seq(el,async()=>{for(const id of ids){const w=wo(id);await dbm('FcAssignWorkOrder',{id,assignee:who,team:st.f.team||w.team,vendorId:w.ven||null})}},tt('bulkAssigned',{n:ids.length,p:who}),'person',{close:true}).then(r=>{if(r){st.sel.clear();st.f={}}})}
 };
+Object.assign(A,WZA);
 /* gate writes: hide in the UI (btn) and refuse here too; the server enforces the same rules */
 for(const k in A){const f=A[k];if(WRITE.has(k)||MANAGE.has(k))A[k]=(d,el)=>{if(!(MANAGE.has(k)?canM():canE())){snack(t('permErr'),'lock');return}return f(d,el)}}
 function bkValid(f,e,b,r,n){if((f.title||'').trim().length<3)e.title=tt('eTitle');const day=pd(f.day);if(!day)e.day=tt('eDate');else if(dd(day)<0)e.day=tt('ePast');const s=toM(f.s),en=toM(f.e);if(s==null)e.s=tt('eTimeR');if(en==null)e.e=tt('eTimeR');else if(s!=null&&en<=s)e.e=tt('eTime');
  if(!(Number.isInteger(n)&&n>=1))e.ppl=tt('eNum1');else if(r&&r.cap&&n>r.cap)e.ppl=tt('eCap',{r:r.n,n:r.cap});['chairs','tables'].forEach(k=>{if(f[k]!==''&&f[k]!=null&&!(Number.isInteger(+f[k])&&+f[k]>=0))e[k]=tt('eNum')})}
+function bulkForm(e={}){st.redraw=bulkForm;dlgForm(tt('bulkWhoT',{n:st.sel.size}),fld(tt('fWho')+' *',whoInp('who'),e.who,tt('hBulkWho'))+fld(tt('team'),sel('team',[['',tt('keepTeam')],...teamOpts()])),'fc_bulkWhoGo',tt('assign'),e)}
 function poNewForm(e={}){st.redraw=poNewForm;dlgForm(tt('newPO'),fld(tt('vendor'),sel('ven',venOpts())),'fc_poNewSave',tt('create'),e)}
 
 /* ---------- loader and registration ---------- */
@@ -204,6 +211,7 @@ function search(q){if(!MH.org)return[];const l=ready();if(!l.data)return[];const
  COMP.forEach(c=>{if(match(q,c.title,c.src))R.push({icon:'gavel',title:c.title,sub:c.src,act:'fc_comp',data:{id:c.id}})});
  const seen=new Set();return R.filter(r=>{const k=r.act+r.data.id;if(seen.has(k))return false;seen.add(k);return true}).slice(0,5)}
 function onInput(e){const id=e.target.id||'';
+ if(id==='fc_w_due'){e.target.dataset.auto='0';return true}
  if(id==='fc_q'){st.q[st.sec]=e.target.value;rr(true);return true}
  return id.startsWith('fc_')}
 function onChange(e){const id=e.target.id||'';
@@ -211,19 +219,34 @@ function onChange(e){const id=e.target.id||'';
   seq(null,()=>dbm('FcAssignWorkOrder',{id:w.id,assignee:nv.who||null,team:nv.team,vendorId:nv.ven||null}),id==='fc_wo_who'?(nv.who?tt('log_assign',{n:nv.who}):tt('log_unassign')):tt('saved'),'person');return true}
  if(id==='fc_vc'){if(!canE())return true;const w=wo(e.target.dataset.id);seq(null,()=>dbm('FcSetWoExtras',{id:w.id,photoBefore:w.photos.before,photoAfter:w.photos.after,vendorCostCents:cents(Math.max(0,+e.target.value||0))}),tt('saved'));return true}
  if(id.startsWith('fc_pol_')){if(!canE())return true;const p=POS.find(x=>x.id===e.target.dataset.id),l=p.lines[+e.target.dataset.k],q=+e.target.value;if(Number.isInteger(q)&&q>=1&&q!==l.q)seq(null,()=>dbm('FcUpdatePoLine',{id:l.id,qty:q}));else poDlg(p.id,Number.isInteger(q)&&q>=1?'':tt('eQty'));return true}
+ if(id==='fc_w_asset'&&e.target.value){const a=asset(e.target.value),r=$('#fc_w_room');if(a&&r&&a.room&&(!r.value||r.value!==a.room))r.value=a.room;return true}
+ if(id==='fc_w_pri'){const d=$('#fc_w_due');if(d&&d.dataset.auto==='1')d.value=dueFor(e.target.value);return true}
+ if(id==='fc_w_file'){const files=[...e.target.files];e.target.value='';if(files.length)wzAddFiles(files);return true}
  if(id==='fc_f_asset'&&e.target.value){const a=asset(e.target.value),l2=$('#fc_f_room');if(a&&l2&&!l2.value)l2.value=a.room;return true}
  if(id==='fc_f_rep'){grab();st.redraw({});return true}
  if(id==='fc_as'){st.as=e.target.value;rr();return true}
  if(id==='fc_s_item'){st.s.item=e.target.value;return true}
  return id.startsWith('fc_')}
+/* "Get started" checklist: the first things a new masjid sets up (Limble / UpKeep onboarding order: locations, assets, work orders) */
+function onboarding(){const l=ready(),has=f=>l.data?f():null;return[
+ {id:'rooms',title:tt('ob1'),sub:tt('ob1s'),done:()=>has(()=>ROOMS.length>0),act:'fc_wzCampus'},
+ {id:'asset',title:tt('ob2'),sub:tt('ob2s'),done:()=>has(()=>ASSETS.length>0),act:'fc_astNew'},
+ {id:'wo',title:tt('ob3'),sub:tt('ob3s'),done:()=>has(()=>WOS.length>0),act:'fc_woNew'},
+ {id:'book',title:tt('ob4'),sub:tt('ob4s'),done:()=>has(()=>BK.length>0),act:'fc_bkNew'},
+ {id:'comp',title:tt('ob5'),sub:tt('ob5s'),done:()=>has(()=>COMP.length>0),act:'fc_compLib'}]}
+/* the Workflows page opens a linked record here */
+function openRecord(entity,id){const map={workorder:['wo',woDlg],asset:['assets',assetDlg],booking:['book',bkDlg],vendor:['vend',venDlg],compliance:['safe',x=>{st.f={};compDlg(x)}]},m=map[entity];if(!m)return MH.go('facility');
+ st.sec=m[0];if(MH.view!=='facility')MH.go('facility');else rr();const open=()=>m[1](id);const l=ready();if(l.data)setTimeout(open,0);else st.afterLoad=open}
 function boot(){if(booted)return;booted=true;buildI18n();
- MH.onOrgChange(()=>{hydratedFrom=null;Object.assign(st,{sec:'dash',q:{},f:{},room:'',floor:'',as:'',timers:{},dlgRefresh:null,afterLoad:null,lastN:0});[BLDG,FLOORS,ROOMS,VEND,ASSETS,PARTS,POS,WOS,PMS,METERLOG,REQS,BK,SERIES,COMP]=[[],[],[],[],[],[],[],[],[],[],[],[],[],[]]});
- register({key:'facility',icon:'home_repair_service',core:true,order:50,i18n:FC_I18N,css:CSS,view,seed:'FcSeedDemo',
+ MH.onOrgChange(()=>{hydratedFrom=null;Object.assign(st,{sec:'dash',q:{},f:{},room:'',floor:'',as:'',timers:{},dlgRefresh:null,afterLoad:null,lastN:0,last:{},sel:new Set(),fileN:{},wzWo:null});for(const k in PEND)delete PEND[k];[BLDG,FLOORS,ROOMS,VEND,ASSETS,PARTS,POS,WOS,PMS,METERLOG,REQS,BK,SERIES,COMP]=[[],[],[],[],[],[],[],[],[],[],[],[],[],[]]});
+ register({key:'facility',icon:'home_repair_service',core:true,order:50,i18n:FC_I18N,css:CSS+CSS_W,view,seed:'FcSeedDemo',onboarding,openRecord,
   summary(){if(!MH.org)return'';const l=ready();return l.data?tt('sum',{n:openWOs().length,m:REQS.filter(r=>r.status==='new').length}):''},
   home:homeHook,search,
-  create(){return canE()?[{icon:'assignment',label:tt('newWO'),act:'fc_woNew'},{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}},{icon:'meeting_room',label:tt('book'),act:'fc_bkNew'}]:[{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}}]},
+  create(){return canE()?[{icon:'assignment',label:tt('newWO'),act:'fc_woNew'},{icon:'inventory',label:tt('addAsset'),act:'fc_astNew'},{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}},{icon:'meeting_room',label:tt('book'),act:'fc_bkNew'}]:[{icon:'qr_code_scanner',label:tt('report'),act:'fc_scan',data:{id:''}}]},
   fab(){const l=MH.org&&ready();if(!l||!l.data||!canE())return null;const m=MAIN[st.sec];return m?{icon:m[1],label:tt(m[2]),act:m[0]}:null},
   actions:A,onInput,onChange});
+ /* Enter in a one-line field of a Facility dialog form saves it (the wizard has its own Enter = Next) */
+ document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.shiftKey||e.isComposing||e.defaultPrevented)return;const x=e.target;if(!x.matches||!x.matches('#dlg .fc_f input:not([type=checkbox]):not([type=radio]):not([type=file])'))return;const b=document.querySelector('#dlg .dlg-foot .btn.filled');if(b&&!b.disabled){e.preventDefault();b.click()}});
  if(location.hash.slice(1)==='facility'&&MH.view!=='facility')setTimeout(()=>{if(MH.view!=='facility')MH.go('facility')},0)}
 /* the bilingual strings live in modules/facility-parts/i18n.js to keep this file well under 250 KB */
 function loadParts(){if(window.MH_FC_I18N)return boot();const sc=document.createElement('script');sc.src=FC_BASE+'facility-parts/i18n.js';sc.onload=boot;sc.onerror=()=>{console.error('[facility] could not load strings');boot()};document.head.appendChild(sc)}

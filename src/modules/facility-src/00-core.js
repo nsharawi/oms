@@ -37,7 +37,7 @@ const sameDay=(a,b)=>iso(a)===iso(b);
 let BLDG=[],FLOORS=[],ROOMS=[],VEND=[],ASSETS=[],PARTS=[],POS=[],WOS=[],PMS=[],METERLOG=[],REQS=[],BK=[],SERIES=[],COMP=[];
 const TEAMS=['maint','jan','av','ops'];
 const PRAY={dhuhr:13*60+30,asr:15*60+15,maghrib:17*60+6,isha:19*60+30};
-const st=MH.state.facility={sec:'dash',woF:'active',woX:{},q:{},f:{},redraw:null,s:null,as:'',timers:{},floor:'',room:'',day:TODAY,bkTab:'day',pmView:'list',pmMonth:new Date(TODAY.getFullYear(),TODAY.getMonth(),1),astView:'tree',open:{},safeTab:'comp',invTab:'parts',reqTab:'new',vendF:'all',procs:{status:'idle',list:[]},cmErr:false,dlgRefresh:null,afterLoad:null};
+const st=MH.state.facility={sec:'dash',woF:'active',woX:{},q:{},f:{},redraw:null,s:null,as:'',timers:{},floor:'',room:'',day:TODAY,bkTab:'day',pmView:'list',pmMonth:new Date(TODAY.getFullYear(),TODAY.getMonth(),1),astView:'tree',open:{},safeTab:'comp',invTab:'parts',reqTab:'new',vendF:'all',procs:{status:'idle',list:[]},cmErr:false,dlgRefresh:null,afterLoad:null,last:{},sel:new Set(),fileN:{},wzWo:null};
 const canE=()=>MH.can('facility','edit'),canM=()=>MH.can('facility','manage');
 
 const room=id=>ROOMS.find(r=>r.id===id);
