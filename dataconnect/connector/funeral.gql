@@ -19,6 +19,7 @@ query FnWorkspace($orgId: UUID!) @auth(level: USER) {
       janazahAt janazahPrayer janazahPlace announcedAt tazWhere tazDays tazTimes cemKind cemDirId cemName cemCity cemState
       costKafan costTransport costPlot costOpen costPermit fundCents familyPaid coronerStatus medicalCertifiedAt refrigerated gplGiven containerRule
       feName feLicense feAddress fdName fdLicense rtcName rtcRelation rtcCategory createdAt
+      costOther permitReturnedAt destKind destPlace repConsulate repAirline repFlight repReceiver
   }
   fnCaseSteps(where: {orgId: {eq: $orgId}}) { funeralCase { id } step responsible doneAt doneByEmail }
   fnContacts(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id funeralCase { id } name relation phone }
@@ -33,6 +34,13 @@ query FnWorkspace($orgId: UUID!) @auth(level: USER) {
   fnTrips(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}]) { id funeralCase { id } kind vehicle { id } driver { id } fromPlace toPlace startsAt durationMin status permitOnBoard }
   fnCustodies(where: {orgId: {eq: $orgId}}, orderBy: [{at: ASC}]) { id funeralCase { id } at fromParty toParty staffName note }
   fnAnnouncements(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) { id funeralCase { id } channels status createdAt }
+  fnFirstCalls(where: {orgId: {eq: $orgId}}) { funeralCase { id } receivedAt takenBy callerName callerPhone callerRelation pronouncedBy hospice facilityContact facilityPhone pickupAddress readyAt weightLbs stairs priceAsked notes }
+  fnArrangements(where: {orgId: {eq: $orgId}}) { funeralCase { id } heldAt attendees gplGivenAt guideGivenAt embalming viewing container payment announceOk notes }
+  fnChecklistItems(where: {orgId: {eq: $orgId}}) { funeralCase { id } list item doneAt doneByEmail note }
+  fnPriceItems(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id code name priceCents unit descr active }
+  fnGplInfos(where: {orgId: {eq: $orgId}}) { providerName address phone effectiveDate }
+  fnPlotDeeds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id section { id } number deedNo ownerName ownerPhone issuedAt status prevDeedNo spouseConsent note }
+  fnVehicleLogs(where: {orgId: {eq: $orgId}}, orderBy: [{at: DESC}], limit: 300) { id vehicle { id } kind at miles passed failed costCents staffName note }
 }
 
 mutation FnCreateCase($orgId: UUID!, $name: String!, $gender: String!, $age: Int, $diedAt: Timestamp!, $placeType: String!, $placeName: String, $releaseStatus: String!, $coordinator: String, $nokName: String!, $nokRelation: String, $nokPhone: String!) @auth(expr: "vars.gender in ['m', 'f'] && vars.placeType in ['hosp', 'home', 'care', 'other'] && vars.releaseStatus in ['pending', 'released', 'coroner'] && vars.name.size() > 0 && vars.nokName.size() > 0") @transaction {
@@ -445,6 +453,193 @@ mutation FnSaveDocument($orgId: UUID!, $caseId: UUID!, $doc: String!, $status: S
 }
 
 # Demo organizations only: fictional sample records. Requires organization admin (manage) and isDemo.
+# First call: opens the case and stores the intake answers in one transaction
+mutation FnFirstCall($orgId: UUID!, $name: String!, $gender: String!, $age: Int, $diedAt: Timestamp!, $placeType: String!, $placeName: String, $releaseStatus: String!, $coronerStatus: String!, $receivedAt: Timestamp!, $takenBy: String!, $callerName: String!, $callerPhone: String!, $callerRelation: String, $pronouncedBy: String, $hospice: Boolean!, $facilityContact: String, $facilityPhone: String, $pickupAddress: String, $readyAt: Timestamp, $weightLbs: Int, $stairs: Boolean!, $priceAsked: Boolean!, $notes: String) @auth(expr: "vars.gender in ['m', 'f'] && vars.placeType in ['hosp', 'home', 'care', 'other'] && vars.releaseStatus in ['pending', 'released', 'coroner'] && vars.coronerStatus in ['unknown', 'no', 'yes'] && vars.name.size() > 0 && vars.callerName.size() > 0 && vars.callerPhone.size() > 0 && vars.takenBy.size() > 0 && (!has(vars.weightLbs) || vars.weightLbs == null || (vars.weightLbs > 0 && vars.weightLbs < 1500))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+  }
+  fnCase_insert(data: {orgId: $orgId, name: $name, gender: $gender, age: $age, diedAt: $diedAt, placeType: $placeType, placeName: $placeName, releaseStatus: $releaseStatus, coronerStatus: $coronerStatus, nokName: $callerName, nokRelation: $callerRelation, nokPhone: $callerPhone})
+  fnFirstCall_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.fnCase_insert.id", receivedAt: $receivedAt, takenBy: $takenBy, callerName: $callerName, callerPhone: $callerPhone, callerRelation: $callerRelation, pronouncedBy: $pronouncedBy, hospice: $hospice, facilityContact: $facilityContact, facilityPhone: $facilityPhone, pickupAddress: $pickupAddress, readyAt: $readyAt, weightLbs: $weightLbs, stairs: $stairs, priceAsked: $priceAsked, notes: $notes})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.firstcall", entity: "case", entityId_expr: "response.fnCase_insert.id", summary: "First call taken; case opened", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnSaveFirstCall($orgId: UUID!, $caseId: UUID!, $receivedAt: Timestamp!, $takenBy: String!, $callerName: String!, $callerPhone: String!, $callerRelation: String, $pronouncedBy: String, $hospice: Boolean!, $facilityContact: String, $facilityPhone: String, $pickupAddress: String, $readyAt: Timestamp, $weightLbs: Int, $stairs: Boolean!, $priceAsked: Boolean!, $notes: String) @auth(expr: "vars.callerName.size() > 0 && vars.callerPhone.size() > 0 && vars.takenBy.size() > 0 && (!has(vars.weightLbs) || vars.weightLbs == null || (vars.weightLbs > 0 && vars.weightLbs < 1500))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnFirstCall_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, receivedAt: $receivedAt, takenBy: $takenBy, callerName: $callerName, callerPhone: $callerPhone, callerRelation: $callerRelation, pronouncedBy: $pronouncedBy, hospice: $hospice, facilityContact: $facilityContact, facilityPhone: $facilityPhone, pickupAddress: $pickupAddress, readyAt: $readyAt, weightLbs: $weightLbs, stairs: $stairs, priceAsked: $priceAsked, notes: $notes, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.firstcall.edit", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnSaveArrangement($orgId: UUID!, $caseId: UUID!, $heldAt: Timestamp!, $attendees: String, $gplGivenAt: Timestamp, $guideGivenAt: Timestamp, $embalming: String!, $viewing: String!, $container: String!, $payment: String, $announceOk: Boolean!, $notes: String, $gplGiven: Boolean!) @auth(expr: "vars.embalming in ['unknown', 'declined', 'approved'] && vars.viewing in ['none', 'family'] && vars.container in ['shroud', 'alt', 'casket'] && (!has(vars.payment) || vars.payment == null || vars.payment in ['family', 'fund', 'mixed'])") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnArrangement_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, heldAt: $heldAt, attendees: $attendees, gplGivenAt: $gplGivenAt, guideGivenAt: $guideGivenAt, embalming: $embalming, viewing: $viewing, container: $container, payment: $payment, announceOk: $announceOk, notes: $notes, updatedAt_expr: "request.time"})
+  fnCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {gplGiven: $gplGiven, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.arrangement", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnCheckItem($orgId: UUID!, $caseId: UUID!, $list: String!, $item: String!, $note: String) @auth(expr: "vars.list in ['rep'] && vars.item.size() > 0 && vars.item.size() <= 20") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnChecklistItem_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, list: $list, item: $item, note: $note, doneAt_expr: "request.time", doneByEmail_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "check.done", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.item", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnUncheckItem($orgId: UUID!, $caseId: UUID!, $list: String!, $item: String!) @auth(expr: "vars.list in ['rep']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnChecklistItem_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, list: $list, item: $item, doneAt: null, doneByEmail: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "check.undo", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.item", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnSetDestination($orgId: UUID!, $caseId: UUID!, $destKind: String!, $destPlace: String, $repConsulate: String, $repAirline: String, $repFlight: String, $repReceiver: String) @auth(expr: "vars.destKind in ['local', 'oos', 'intl'] && (vars.destKind == 'local' || (has(vars.destPlace) && vars.destPlace != null && vars.destPlace.size() > 0))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {destKind: $destKind, destPlace: $destPlace, repConsulate: $repConsulate, repAirline: $repAirline, repFlight: $repFlight, repReceiver: $repReceiver, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.destination", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.destKind", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnPermitReturned($orgId: UUID!, $caseId: UUID!, $at: Timestamp!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+    burial: fnCaseSteps(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, step: {eq: "burial"}, doneAt: {isNull: false}})
+      @check(expr: "this.size() > 0", message: "Record the burial first. The endorsed permit is returned after interment (HSC §103080).") { step }
+  }
+  fnCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {permitReturnedAt: $at, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.permit.returned", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+# Itemized statement: case totals per bucket plus the line items (kept on the sgs document)
+mutation FnSaveStatement($orgId: UUID!, $caseId: UUID!, $lines: Any!, $status: String!, $costKafan: Int!, $costTransport: Int!, $costPlot: Int!, $costOpen: Int!, $costPermit: Int!, $costOther: Int!, $fundCents: Int!, $familyPaid: Boolean!) @auth(expr: "vars.status in ['ip', 'cp', 'fd'] && vars.costKafan >= 0 && vars.costTransport >= 0 && vars.costPlot >= 0 && vars.costOpen >= 0 && vars.costPermit >= 0 && vars.costOther >= 0 && vars.fundCents >= 0 && vars.fundCents <= vars.costKafan + vars.costTransport + vars.costPlot + vars.costOpen + vars.costPermit + vars.costOther") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {costKafan: $costKafan, costTransport: $costTransport, costPlot: $costPlot, costOpen: $costOpen, costPermit: $costPermit, costOther: $costOther, fundCents: $fundCents, familyPaid: $familyPaid, updatedAt_expr: "request.time"})
+  fnDocument_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, doc: "sgs", status: $status, values: $lines, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.statement", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnAddPriceItem($orgId: UUID!, $code: String!, $name: String!, $priceCents: Int!, $unit: String!, $descr: String) @auth(expr: "vars.code.size() > 0 && vars.code.size() <= 12 && vars.name.size() > 0 && vars.priceCents >= 0 && vars.unit in ['flat', 'mile', 'hour']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Funeral services")
+    }
+  }
+  fnPriceItem_insert(data: {orgId: $orgId, code: $code, name: $name, priceCents: $priceCents, unit: $unit, descr: $descr})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "price.add", entity: "price", entityId_expr: "response.fnPriceItem_insert.id", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnUpdatePriceItem($orgId: UUID!, $id: UUID!, $code: String!, $name: String!, $priceCents: Int!, $unit: String!, $descr: String, $active: Boolean!) @auth(expr: "vars.code.size() > 0 && vars.code.size() <= 12 && vars.name.size() > 0 && vars.priceCents >= 0 && vars.unit in ['flat', 'mile', 'hour']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Funeral services")
+    }
+    fnPriceItems(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This price was not found in your organization") { id }
+  }
+  fnPriceItem_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {code: $code, name: $name, priceCents: $priceCents, unit: $unit, descr: $descr, active: $active, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "price.update", entity: "price", entityId_expr: "vars.id", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnSaveGplInfo($orgId: UUID!, $providerName: String!, $address: String!, $phone: String!, $effectiveDate: Date!) @auth(expr: "vars.providerName.size() > 0 && vars.address.size() > 0 && vars.phone.size() > 0") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Funeral services")
+    }
+  }
+  fnGplInfo_upsert(data: {orgId: $orgId, providerName: $providerName, address: $address, phone: $phone, effectiveDate: $effectiveDate, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "gpl.info", entity: "org", entityId_expr: "vars.orgId", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnIssueDeed($orgId: UUID!, $sectionId: UUID!, $number: Int!, $deedNo: String!, $ownerName: String!, $ownerPhone: String, $issuedAt: Date!, $note: String) @auth(expr: "vars.number >= 1 && vars.deedNo.size() > 0 && vars.ownerName.size() > 0") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Funeral services")
+    }
+    fnSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}, plotCount: {ge: $number}}) @check(expr: "this.size() > 0", message: "This plot was not found in your organization") { id }
+    active: fnPlotDeeds(where: {sectionId: {eq: $sectionId}, number: {eq: $number}, orgId: {eq: $orgId}, status: {eq: "active"}}) @check(expr: "this.size() == 0", message: "This plot already has an active deed. Record a transfer instead.") { id }
+  }
+  fnPlotDeed_insert(data: {orgId: $orgId, sectionId: $sectionId, number: $number, deedNo: $deedNo, ownerName: $ownerName, ownerPhone: $ownerPhone, issuedAt: $issuedAt, status: "active", note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "deed.issue", entity: "plot", entityId_expr: "response.fnPlotDeed_insert.id", summary: $deedNo, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnTransferDeed($orgId: UUID!, $deedId: UUID!, $deedNo: String!, $ownerName: String!, $ownerPhone: String, $issuedAt: Date!, $spouseConsent: String!, $note: String) @auth(expr: "vars.deedNo.size() > 0 && vars.ownerName.size() > 0 && vars.spouseConsent in ['na', 'yes']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Funeral services")
+    }
+    old: fnPlotDeeds(where: {id: {eq: $deedId}, orgId: {eq: $orgId}, status: {eq: "active"}}) @check(expr: "this.size() > 0", message: "This deed is not active in your organization") { section { id } number deedNo }
+  }
+  fnPlotDeed_update(first: {where: {id: {eq: $deedId}, orgId: {eq: $orgId}}}, data: {status: "transferred", updatedAt_expr: "request.time"})
+  fnPlotDeed_insert(data: {orgId: $orgId, sectionId_expr: "response.query.old[0].section.id", number_expr: "response.query.old[0].number", prevDeedNo_expr: "response.query.old[0].deedNo", deedNo: $deedNo, ownerName: $ownerName, ownerPhone: $ownerPhone, issuedAt: $issuedAt, spouseConsent: $spouseConsent, status: "active", note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "deed.transfer", entity: "plot", entityId_expr: "vars.deedId", summary: $deedNo, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnLogVehicle($orgId: UUID!, $vehicleId: UUID!, $kind: String!, $at: Timestamp!, $miles: Int, $passed: Boolean!, $failed: String, $costCents: Int!, $staffName: String!, $note: String, $vehicleMiles: Int, $serviceDue: Date, $inMaintenance: Boolean!) @auth(expr: "vars.kind in ['inspect', 'service', 'repair'] && vars.costCents >= 0 && vars.staffName.size() > 0 && (!has(vars.miles) || vars.miles == null || vars.miles >= 0)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnVehicles(where: {id: {eq: $vehicleId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This vehicle was not found in your organization") { id }
+  }
+  fnVehicleLog_insert(data: {orgId: $orgId, vehicleId: $vehicleId, kind: $kind, at: $at, miles: $miles, passed: $passed, failed: $failed, costCents: $costCents, staffName: $staffName, note: $note})
+  fnVehicle_update(first: {where: {id: {eq: $vehicleId}, orgId: {eq: $orgId}}}, data: {miles: $vehicleMiles, serviceDue: $serviceDue, inMaintenance: $inMaintenance, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "vehicle.log", entity: "vehicle", entityId_expr: "vars.vehicleId", summary_expr: "vars.kind", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FnCancelTrip($orgId: UUID!, $tripId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnTrips(where: {id: {eq: $tripId}, orgId: {eq: $orgId}, status: {eq: "sched"}}) @check(expr: "this.size() > 0", message: "Only a scheduled trip that has not left can be cancelled") { id }
+  }
+  fnTrip_update(first: {where: {id: {eq: $tripId}, orgId: {eq: $orgId}}}, data: {status: "cancel", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "trip.cancel", entity: "trip", entityId_expr: "vars.tripId", actorEmail_expr: "auth.token.email"})
+}
+
 mutation FnSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
@@ -492,5 +687,25 @@ mutation FnSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   h2: fnCustody_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.c1.id", at_expr: "request.time - duration('5h')", fromParty: "Yusuf Ibrahim, First-call van", toParty: "Masjid ghusl room", staffName: "Yusuf Ibrahim"})
   r1: fnTrip_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.c1.id", kind: "cem", vehicleId_expr: "response.v1.id", driverId_expr: "response.d1.id", fromPlace: "Masjid main hall", toPlace: "Al-Rahma Muslim Cemetery (sample)", startsAt_expr: "request.time + duration('6h')", durationMin: 90, status: "sched"})
   a1: fnAnnouncement_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.c1.id", deceasedName: "Abdullah Mahmoud (sample)", janazahAt_expr: "request.time + duration('5h')", janazahPrayer: "asr", place: "hall", burialPlace: "Al-Rahma Muslim Cemetery (sample)", channels: "display,sms,email", status: "not_sent"})
+  c3: fnCase_insert(data: {orgId: $orgId, name: "Yusuf Haddad (sample)", gender: "m", age: 66, diedAt_expr: "request.time - duration('20h')", placeType: "hosp", placeName: "Valley Medical Center (sample)", releaseStatus: "released", coordinator: "Hamza Ali",
+    nokName: "Rania Haddad", nokRelation: "Wife", nokPhone: "(408) 555-0188", coronerStatus: "no", destKind: "intl", destPlace: "Jordan", repConsulate: "Consulate (sample) – call for document list", repAirline: "Cargo airline (sample)", repReceiver: "Receiving funeral home in Amman (sample)"})
+  fc1: fnFirstCall_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.c2.id", receivedAt_expr: "request.time - duration('3h')", takenBy: "Hamza Ali", callerName: "Layla Salem", callerPhone: "(408) 555-0119", callerRelation: "Daughter", pronouncedBy: "Hospice nurse (sample)", hospice: true, pickupAddress: "Sample address, San Jose, CA", weightLbs: 120, stairs: true, priceAsked: true, notes: "Family asked for the price list; prices read from the General Price List."})
+  ar1: fnArrangement_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.c1.id", heldAt_expr: "request.time - duration('9h')", attendees: "Mahmoud Abdullah (son), Samira Mahmoud (daughter)", gplGivenAt_expr: "request.time - duration('9h')", guideGivenAt_expr: "request.time - duration('9h')", embalming: "declined", viewing: "none", container: "shroud", payment: "mixed", announceOk: true})
+  gi: fnGplInfo_insert(data: {orgId: $orgId, providerName: "Al-Noor Funeral Services (sample)", address: "Sample address, San Jose, CA", phone: "(408) 555-0100", effectiveDate: "2026-01-01"})
+  pi1: fnPriceItem_insert(data: {orgId: $orgId, code: "basic", name: "Basic services of funeral director and staff", priceCents: 120000})
+  pi2: fnPriceItem_insert(data: {orgId: $orgId, code: "transfer", name: "Transfer of remains to the funeral home (within 25 miles)", priceCents: 35000})
+  pi3: fnPriceItem_insert(data: {orgId: $orgId, code: "prep", name: "Other preparation: Islamic washing (ghusl) and shrouding", priceCents: 25000})
+  pi4: fnPriceItem_insert(data: {orgId: $orgId, code: "facil", name: "Use of facilities and staff for the janazah prayer", priceCents: 0})
+  pi5: fnPriceItem_insert(data: {orgId: $orgId, code: "grave", name: "Equipment and staff for graveside service", priceCents: 30000})
+  pi6: fnPriceItem_insert(data: {orgId: $orgId, code: "hearse", name: "Hearse", priceCents: 30000})
+  pi7: fnPriceItem_insert(data: {orgId: $orgId, code: "fwd", name: "Forwarding remains to another funeral home", priceCents: 110000})
+  pi8: fnPriceItem_insert(data: {orgId: $orgId, code: "recv", name: "Receiving remains from another funeral home", priceCents: 90000})
+  pi9: fnPriceItem_insert(data: {orgId: $orgId, code: "immed", name: "Immediate burial (with shroud)", priceCents: 240000})
+  pi10: fnPriceItem_insert(data: {orgId: $orgId, code: "merch", name: "Kafan (plain white cotton shroud)", priceCents: 15000})
+  pi11: fnPriceItem_insert(data: {orgId: $orgId, code: "obc", name: "Concrete grave liner", priceCents: 90000})
+  pi12: fnPriceItem_insert(data: {orgId: $orgId, code: "cpermit", name: "Permit and certified copies (county fees, passed through)", priceCents: 9500})
+  dd1: fnPlotDeed_insert(data: {orgId: $orgId, sectionId_expr: "response.sA.id", number: 3, deedNo: "A-3-0001 (sample)", ownerName: "Yusuf and Mariam Ibrahim (sample)", ownerPhone: "(408) 555-0170", issuedAt: "2024-05-12", status: "active"})
+  vl1: fnVehicleLog_insert(data: {orgId: $orgId, vehicleId_expr: "response.v1.id", kind: "inspect", at_expr: "request.time - duration('2h')", miles: 61240, passed: true, staffName: "Khalid Mansour"})
+  vl2: fnVehicleLog_insert(data: {orgId: $orgId, vehicleId_expr: "response.v3.id", kind: "inspect", at_expr: "request.time - duration('26h')", miles: 102300, passed: false, failed: "brakes", staffName: "Yusuf Ibrahim", note: "Brake noise; sent to the shop (sample)"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "seed.demo", entity: "org", summary: "Funeral sample data added", actorEmail_expr: "auth.token.email"})
 }

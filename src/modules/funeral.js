@@ -16,7 +16,7 @@ const steps=(o)=>{const s=S0();for(const k in o)s[k]=o[k];return s};
 
 /* ---------- state (UI only) and data from SQL Connect ---------- */
 const st=MH.state.funeral={tab:'cases',filter:'active',caseId:null,sec:null,pv:'display',note:'',ch:{display:true,sms:true,email:true},jd:null,sel:[],paidTmp:false,ng:'m',ctab:'over',day:0,
- dir:{q:'',state:'',type:'all',res:null,err:''},pickCem:null,_src:null,cases:[],members:[],plots:[],sections:[],fund:{entries:[]},vehicles:[],staff:[],trips:[]};
+ dir:{q:'',state:'',type:'all',res:null,err:''},pickCem:null,_src:null,cases:[],members:[],plots:[],sections:[],fund:{entries:[]},vehicles:[],staff:[],trips:[],prices:[],gpl:null,deeds:[],vlogs:[]};
 const canE=()=>MH.can('funeral','edit'),canM=()=>MH.can('funeral','manage');
 const wsLoad=()=>MH.loader('funeral.ws',()=>MH.db.q('FnWorkspace',{}));
 const annLoad=()=>MH.loader('funeral.ann',()=>MH.db.q('FnAnnouncements',{}));
@@ -24,7 +24,7 @@ const TP=x=>P(x||'',x||'');
 const tsd=x=>x?new Date(x):null;
 function hydrate(d){if(!d||st._src===d)return;st._src=d;
  const by=(rows,f)=>{const o={};for(const r of rows||[]){const k=f(r);(o[k]=o[k]||[]).push(r)}return o};
- const steps=by(d.fnCaseSteps,r=>r.funeralCase.id),team=by(d.fnCaseTeams,r=>r.funeralCase.id),con=by(d.fnContacts,r=>r.funeralCase.id),docs=by(d.fnDocuments,r=>r.funeralCase.id),cus=by(d.fnCustodies,r=>r.funeralCase.id);
+ const steps=by(d.fnCaseSteps,r=>r.funeralCase.id),team=by(d.fnCaseTeams,r=>r.funeralCase.id),con=by(d.fnContacts,r=>r.funeralCase.id),docs=by(d.fnDocuments,r=>r.funeralCase.id),cus=by(d.fnCustodies,r=>r.funeralCase.id),fcs=by(d.fnFirstCalls,r=>r.funeralCase.id),arrs=by(d.fnArrangements,r=>r.funeralCase.id),chks=by(d.fnChecklistItems,r=>r.funeralCase.id);
  const prow={};for(const r of d.fnPlots||[])prow[r.section.id+':'+r.number]=r;
  st.sections=d.fnSections||[];st.plots=[];const plotOfCase={};
  for(const sc of st.sections)for(let n=1;n<=sc.plotCount;n++){const r=prow[sc.id+':'+n];const p={id:sc.id+':'+n,secId:sc.id,sec:sc.code,n,st:r?r.status:'avail',caseId:r&&r.funeralCase?r.funeralCase.id:null,holder:r&&r.holderName?TP(r.holderName):null,phone:r&&r.holderPhone||'',since:r?tsd(r.reservedAt):null};
@@ -32,11 +32,15 @@ function hydrate(d){if(!d||st._src===d)return;st._src=d;
  if(!st.sections.find(x=>x.id===st.sec))st.sec=st.sections[0]?st.sections[0].id:null;
  st.members=(d.fnTeamMembers||[]).map(m=>({id:m.id,n:TP(m.name),g:m.gender,on:m.onCall,lead:m.isLead,phone:m.phone}));
  st.cases=(d.fnCases||[]).map(x=>{const S=S0();for(const r of steps[x.id]||[])S[r.step]={by:r.responsible||'',at:tsd(r.doneAt)};
-  const dc={vs11:'ns',vs9:'ns',rtc:'ns',sgs:'ns',auth:'ns'},v={};for(const r of docs[x.id]||[]){dc[r.doc]=r.status;if(r.values&&typeof r.values==='object')Object.assign(v,r.values)}
+  const dc={vs11:'ns',vs9:'ns',rtc:'ns',sgs:'ns',auth:'ns'},v={};let lines=null;for(const r of docs[x.id]||[]){dc[r.doc]=r.status;if(r.doc==='sgs'){if(r.values&&Array.isArray(r.values.lines))lines=r.values.lines}else if(r.values&&typeof r.values==='object')Object.assign(v,r.values)}
+  const fc=(fcs[x.id]||[])[0],ar=(arrs[x.id]||[])[0],chk={};for(const r of chks[x.id]||[])if(r.doneAt)chk[r.list+':'+r.item]={at:new Date(r.doneAt),by:r.doneByEmail||'',note:r.note||''};
   return {id:x.id,name:TP(x.name),g:x.gender,age:x.age,dod:new Date(x.diedAt),pt:x.placeType,place:TP(x.placeName||'—'),rel:x.releaseStatus,coord:x.coordinator||'',
    nok:{name:TP(x.nokName),rel:TP(x.nokRelation||'—'),phone:x.nokPhone},contacts:(con[x.id]||[]).map(k=>({name:TP(k.name),rel:TP(k.relation||'—'),phone:k.phone})),
    steps:S,team:(team[x.id]||[]).map(r=>r.member.id),jan:x.janazahAt?{at:new Date(x.janazahAt),pr:x.janazahPrayer,place:x.janazahPlace||'hall'}:null,announced:!!x.announcedAt,
-   plot:plotOfCase[x.id]||null,cost:{kafan:x.costKafan/100,transport:x.costTransport/100,plot:x.costPlot/100,open:x.costOpen/100,permit:x.costPermit/100},fund:x.fundCents/100,paid:x.familyPaid,
+   plot:plotOfCase[x.id]||null,cost:{kafan:x.costKafan/100,transport:x.costTransport/100,plot:x.costPlot/100,open:x.costOpen/100,permit:x.costPermit/100,other:(x.costOther||0)/100},lines,chk,retAt:tsd(x.permitReturnedAt),
+   dest:{kind:x.destKind||'local',place:x.destPlace||'',cons:x.repConsulate||'',air:x.repAirline||'',flt:x.repFlight||'',recv:x.repReceiver||''},
+   fc:fc?{at:new Date(fc.receivedAt),by:fc.takenBy,name:fc.callerName,phone:fc.callerPhone,rel:fc.callerRelation||'',pron:fc.pronouncedBy||'',hospice:fc.hospice,fcon:fc.facilityContact||'',fph:fc.facilityPhone||'',addr:fc.pickupAddress||'',ready:tsd(fc.readyAt),lbs:fc.weightLbs,stairs:fc.stairs,price:fc.priceAsked,notes:fc.notes||''}:null,
+   arr:ar?{at:new Date(ar.heldAt),who:ar.attendees||'',gplAt:tsd(ar.gplGivenAt),guideAt:tsd(ar.guideGivenAt),emb:ar.embalming,view:ar.viewing,box:ar.container,pay:ar.payment||'',ann:ar.announceOk,notes:ar.notes||''}:null,fund:x.fundCents/100,paid:x.familyPaid,
    taz:x.tazWhere?{where:TP(x.tazWhere),days:TP(x.tazDays),times:TP(x.tazTimes)}:null,dob:x.birthDate?new Date(x.birthDate+'T12:00'):null,cor:x.coronerStatus,medAt:tsd(x.medicalCertifiedAt),
    refrig:x.refrigerated,gpl:x.gplGiven,box:x.containerRule,fe:{name:x.feName||'',lic:x.feLicense||'',addr:x.feAddress||''},fd:{name:x.fdName||'',lic:x.fdLicense||''},rtc:{name:x.rtcName||'',rel:x.rtcRelation||'',cat:x.rtcCategory||0},
    docs:dc,v,cem:x.cemKind==='own'?{kind:'own'}:x.cemKind==='dir'?{kind:'dir',id:x.cemDirId,name:x.cemName,city:x.cemCity,state:x.cemState}:null,
@@ -44,6 +48,9 @@ function hydrate(d){if(!d||st._src===d)return;st._src=d;
  st.fund={entries:(d.fnFundEntries||[]).map(e=>({id:e.id,kind:e.kind,amt:e.amountCents/100,src:e.source?TP(e.source):null,d:new Date(e.receivedAt)}))};
  st.vehicles=(d.fnVehicles||[]).map(v=>({id:v.id,kind:v.kind,name:TP(v.name),plate:v.plate,cap:v.capacity,maint:v.inMaintenance,miles:v.miles,svc:v.serviceDue?new Date(v.serviceDue+'T12:00'):null}));
  st.staff=(d.fnStaffs||[]).map(x=>({id:x.id,n:TP(x.name),role:x.role,lic:x.license||'',est:x.isEstablishment}));
+ st.prices=(d.fnPriceItems||[]).map(x=>({id:x.id,code:x.code,name:x.name,cents:x.priceCents,unit:x.unit,descr:x.descr||'',active:x.active}));const gi=(d.fnGplInfos||[])[0];st.gpl=gi?{name:gi.providerName,addr:gi.address,phone:gi.phone,eff:new Date(gi.effectiveDate+'T12:00')}:null;
+ st.deeds=(d.fnPlotDeeds||[]).map(x=>({id:x.id,secId:x.section.id,n:x.number,no:x.deedNo,owner:x.ownerName,phone:x.ownerPhone||'',at:new Date(x.issuedAt+'T12:00'),status:x.status,prev:x.prevDeedNo||'',spouse:x.spouseConsent,note:x.note||''}));
+ st.vlogs=(d.fnVehicleLogs||[]).map(x=>({id:x.id,veh:x.vehicle.id,kind:x.kind,at:new Date(x.at),miles:x.miles,passed:x.passed,failed:x.failed?x.failed.split(','):[],cost:x.costCents/100,by:x.staffName,note:x.note||''}));
  st.trips=(d.fnTrips||[]).map(x=>({id:x.id,caseId:x.funeralCase.id,kind:x.kind,veh:x.vehicle.id,drv:x.driver.id,from:TP(x.fromPlace),to:TP(x.toPlace),at:new Date(x.startsAt),dur:x.durationMin,status:x.status,permit:x.permitOnBoard}));
  if(st.caseId&&!st.cases.find(c=>c.id===st.caseId))st.caseId=null}
 const ready=()=>{if(!canE())return false;const l=wsLoad();if(l.data)hydrate(l.data);return !!l.data};
@@ -60,7 +67,7 @@ const doneN=c=>STEPS.filter(k=>c.steps[k].at).length;
 const nextK=c=>STEPS.find(k=>!c.steps[k].at);
 const active=()=>st.cases.filter(c=>!isDone(c));
 const teamName=g=>t(g==='m'?'fn_bros':'fn_sis');
-const total=c=>CK.reduce((a,k)=>a+(+c.cost[k]||0),0);
+const total=c=>CK.reduce((a,k)=>a+(+c.cost[k]||0),0)+(+c.cost.other||0);
 const famPays=c=>Math.max(0,total(c)-c.fund);
 const bal=()=>st.fund.entries.reduce((a,g)=>a+g.amt,0)-st.cases.reduce((a,c)=>a+c.fund,0);
 const who=b=>b||'';
@@ -82,10 +89,10 @@ const plotCls=p=>p.st==='avail'?'':p.st==='occ'?'occ':p.caseId?'case':'res';
 
 /* ---------- list page ---------- */
 function caseRow(c){const n=doneN(c),k=nextK(c);
- const tag=isDone(c)?`<span class="tag neutral">${ms('check')}${t('fn_fDone')}</span>`:c.rel!=='released'?relTag(c.rel):c.announced?`<span class="tag info">${t('fn_announced')}</span>`:`<span class="tag warn">${t('fn_notAnn')}</span>`;
+ const od=overdue(c);const tag=od?`<span class="tag bad">${ms('schedule','sm')}${t('fn_odTag')}</span>`:isDone(c)?`<span class="tag neutral">${ms('check')}${t('fn_fDone')}</span>`:c.rel!=='released'?relTag(c.rel):c.announced?`<span class="tag info">${t('fn_announced')}</span>`:`<span class="tag warn">${t('fn_notAnn')}</span>`;
  const sub=isDone(c)?t('fn_buried',{d:fDay(c.steps.burial.at)}):t('fn_next',{s:t('fn_s_'+k)})+' · '+t('fn_stepOf',{a:n,b:7});
  return `<button class="li st" data-act="fn_open" data-id="${c.id}"><span class="avatar">${esc(initials(L(c.name)))}</span><span class="grow"><div class="t-body-l">${esc(L(c.name))}</div><div class="t-body-m muted">${esc(sub)}</div><div class="bar" style="margin-top:6px;max-width:240px"><i style="width:${n/7*100}%"></i></div></span>${tag}</button>`}
-function casesTab(){if(!st.cases.length)return MH.emptyView('mosque',t('fn_emptyCases'),t('fn_emptyCasesSub'),`<button class="btn filled has-icon st" data-act="fn_new">${ms('add')}${t('fn_newCase')}</button>`);const f=st.filter;const list=st.cases.filter(c=>f==='all'||(f==='done')===isDone(c)).sort((a,b)=>isDone(a)-isDone(b)||b.dod-a.dod);
+function casesTab(){if(!st.cases.length)return MH.emptyView('mosque',t('fn_emptyCases'),t('fn_emptyCasesSub'),`<div class="btn-row" style="justify-content:center"><button class="btn filled has-icon st" data-act="fn_new">${ms('add')}${t('fn_newCase')}</button><button class="btn tonal has-icon st" data-act="fn_fc">${ms('phone_in_talk')}${t('fn_fcBtn')}</button></div>`);const f=st.filter;const list=st.cases.filter(c=>f==='all'||(f==='done')===isDone(c)).sort((a,b)=>isDone(a)-isDone(b)||b.dod-a.dod);
  return `<div class="chips" role="group">${['active','done','all'].map(k=>`<button class="chip st ${f===k?'on':''}" data-act="fn_filter" data-v="${k}" aria-pressed="${f===k}">${f===k?ms('check'):''}${t('fn_f'+k[0].toUpperCase()+k.slice(1))}</button>`).join('')}</div>
  <div class="list" style="margin-top:12px">${list.map(caseRow).join('')||`<div class="empty">${t('fn_noCases')}</div>`}</div>`}
 function teamCard(g){const ms_=st.members.filter(m=>m.g===g);const busy=new Set(active().flatMap(c=>c.team));
@@ -103,16 +110,16 @@ function plotsTab(){const addSec=canM()?`<button class="btn tonal has-icon st" d
  return `<div class="card outlined fn-card"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><span class="lead sq ter">${ms('landscape')}</span><div style="min-width:0;flex:1"><div class="t-title-m">${esc(so.cemetery)}</div><div class="t-body-m muted">${esc(so.address||'')}</div></div>${addSec}</div>
  <div class="divider"></div>${secChips('fn_sec')}<div style="margin:12px 0 8px">${legend()}</div>${grid(st.sec,'fn_plot')}</div>
  <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_preRes')}</div><button class="btn text has-icon st desk-only" data-act="fn_reserve">${ms('bookmark_add')}${t('fn_reservePlot')}</button></div>
- <div class="list">${pre.map(p=>listItem({icon:'bookmark',tone:'md',sq:true,title:L(p.holder),sub:plotLbl(p.id)+(p.since?' · '+t('fn_since',{d:fDay(p.since)}):''),act:'fn_plot',data:{id:p.id}})).join('')||`<div class="empty">${t('fn_noPre')}</div>`}</div></section>`}
+ <div class="list">${pre.map(p=>listItem({icon:'bookmark',tone:'md',sq:true,title:L(p.holder),sub:plotLbl(p.id)+(p.since?' · '+t('fn_since',{d:fDay(p.since)}):''),act:'fn_plot',data:{id:p.id}})).join('')||`<div class="empty">${t('fn_noPre')}</div>`}</div></section>${deedsSection()}`}
 function fundTab(){const raised=st.fund.entries.filter(g=>g.kind==='gift').reduce((a,g)=>a+g.amt,0),out=st.cases.reduce((a,c)=>a+c.fund,0);
  const led=[...st.fund.entries.map(g=>({d:g.d,ic:g.kind==='opening'?'account_balance':'add_circle',tone:g.kind==='opening'?'ter':'pri',ti:g.src?L(g.src):t(g.kind==='opening'?'fn_opening':'fn_anon'),amt:'+'+money(g.amt)})),...st.cases.filter(c=>c.fund>0).map(c=>({d:c.steps.burial.at||c.dod,ic:'remove_circle',tone:'lo',ti:t('fn_payout',{n:L(c.name)}),amt:'−'+money(c.fund),id:c.id}))].sort((a,b)=>b.d-a.d);
  return `<div class="feature"><div class="section-h"><div><div class="t-label-l muted">${t('fn_balance')}</div><div class="t-display num">${money(bal())}</div></div><button class="btn tonal has-icon st desk-only" data-act="fn_gift">${ms('add')}${t('fn_gift')}</button></div>
  <div class="mini-stats" style="margin:0"><div><b class="num">${money(raised)}</b><span>${t('fn_raised')}</span></div><div><b class="num">${money(out)}</b><span>${t('fn_paidOut')}</span></div><div><b class="num">${st.cases.filter(c=>c.fund>0).length}</b><span>${t('fn_helped')}</span></div></div></div>
  <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_caseCosts')}</div></div><div class="list">${st.cases.map(c=>`<button class="li st" data-act="fn_cost" data-id="${c.id}"><span class="lead sq lo">${ms('receipt_long')}</span><span class="grow"><div class="t-body-l">${esc(L(c.name))}</div><div class="t-body-m muted num">${t('fn_total')} ${money(total(c))} · ${t('fn_fundCovers')} ${money(c.fund)}</div></span>${c.paid||!famPays(c)?`<span class="tag ok">${t('fn_paid')}</span>`:`<span class="tag warn num">${esc(t('fn_due',{a:money(famPays(c))}))}</span>`}</button>`).join('')||`<div class="empty">${t('fn_noCases')}</div>`}</div></section>
  <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_activity')}</div></div><div class="list">${led.map(x=>`<div class="li"><span class="lead ${x.tone}">${ms(x.ic)}</span><span class="grow"><div class="t-body-l">${esc(x.ti)}</div><div class="t-body-m muted">${esc(fDay(x.d))}</div></span><span class="t-label-l num">${x.amt}</span></div>`).join('')||MH.emptyView('savings',t('fn_emptyFund'),t('fn_emptyFundSub'),`<button class="btn tonal has-icon st" data-act="fn_gift">${ms('add')}${t('fn_gift')}</button>`)}</div></section>`}
-function listView(){const tabs=[['cases',active().length],['teams',st.members.filter(m=>m.on).length],['dispatch',st.trips.filter(x=>x.status!=='deliv').length],['plots',avail().length],['dir',null],['fund',null],['rules',null]];
- const body=st.tab==='teams'?teamsTab():st.tab==='plots'?plotsTab():st.tab==='fund'?fundTab():st.tab==='dispatch'?dispatchTab():st.tab==='dir'?dirTab():st.tab==='rules'?rulesTab():casesTab();
- return deptHead(t('mod_funeral'),'go','departments',`<button class="btn filled has-icon st desk-only" data-act="fn_new">${ms('add')}${t('fn_newCase')}</button>`)+
+function listView(){const tabs=[['cases',active().length],['teams',st.members.filter(m=>m.on).length],['dispatch',st.trips.filter(x=>!['deliv','cancel'].includes(x.status)).length],['plots',avail().length],['dir',null],['fund',null],['prices',null],['rules',null]];
+ const body=st.tab==='teams'?teamsTab():st.tab==='plots'?plotsTab():st.tab==='fund'?fundTab():st.tab==='dispatch'?dispatchTab():st.tab==='dir'?dirTab():st.tab==='rules'?rulesTab():st.tab==='prices'?pricesTab():casesTab();
+ return deptHead(t('mod_funeral'),'go','departments',`<button class="btn tonal has-icon st desk-only" data-act="fn_fc">${ms('phone_in_talk')}${t('fn_fcBtn')}</button><button class="btn filled has-icon st desk-only" data-act="fn_new">${ms('add')}${t('fn_newCase')}</button>`)+
  MH.tiles([['assignment',active().length,t('fn_tActive')],['landscape',avail().length,t('fn_tPlots')],['volunteer_activism',st.members.filter(m=>m.on).length,t('fn_tOnCall')],['savings',money(bal()),t('fn_tFund')]])+
  `<div class="tabs section" role="tablist">${tabs.map(([k,n])=>`<button class="tab st ${st.tab===k?'on':''}" role="tab" aria-selected="${st.tab===k}" data-act="fn_tab" data-v="${k}">${t('fn_'+k)}${n!=null?`<span class="count num">${n}</span>`:''}</button>`).join('')}</div>${body}`}
 
@@ -140,8 +147,8 @@ function caseView(){const c=cur();if(!c){st.caseId=null;return listView()}
   <div><div class="bar thick"><i style="width:${n/7*100}%"></i></div><div class="t-body-s muted num" style="margin-top:4px">${t('fn_stepOf',{a:n,b:7})}</div></div>
   ${next}
   <div class="btn-row"><button class="btn tonal has-icon st" data-act="fn_jan">${ms('event')}${t('fn_schedule')}</button><button class="btn tonal has-icon st" data-act="fn_ann">${ms('campaign')}${t('fn_announce')}</button><button class="btn outlined has-icon st" data-act="fn_sheet">${ms('article')}${t('fn_sheet')}</button></div></div>
- <div class="tabs section" role="tablist">${[['over',null],['comp',compBad(c)],['docs',FORMS.filter(f=>!['cp','fd'].includes(c.docs[f.id])).length],['cust',c.custody.length]].map(([k,n])=>`<button class="tab st ${st.ctab===k?'on':''}" role="tab" aria-selected="${st.ctab===k}" data-act="fn_ctab" data-v="${k}">${t('fn_ct_'+k)}${n?`<span class="count num">${n}</span>`:''}</button>`).join('')}</div>
- ${st.ctab==='comp'?compTab(c):st.ctab==='docs'?docsTab(c):st.ctab==='cust'?custodyTab(c):overview(c)}`}
+ <div class="tabs section" role="tablist">${[['over',null],['comp',compBad(c)],['docs',FORMS.filter(f=>!['cp','fd'].includes(c.docs[f.id])).length],...(c.dest.kind!=='local'?[['rep',repOpen(c)]]:[]),['cust',c.custody.length]].map(([k,n])=>`<button class="tab st ${st.ctab===k?'on':''}" role="tab" aria-selected="${st.ctab===k}" data-act="fn_ctab" data-v="${k}">${t('fn_ct_'+k)}${n?`<span class="count num">${n}</span>`:''}</button>`).join('')}</div>
+ ${st.ctab==='comp'?compTab(c):st.ctab==='docs'?docsTab(c):st.ctab==='cust'?custodyTab(c):st.ctab==='rep'&&c.dest.kind!=='local'?repTab(c):overview(c)}`}
 function overview(c){const done=isDone(c),tm=c.team.map(mOf).filter(Boolean);
  const plot=c.cem?`<div class="t-body-l">${esc(c.cem.kind==='own'?((c.plot?secOf(pOf(c.plot).secId):st.sections[0])||{cemetery:''}).cemetery:c.cem.name)}</div><div class="t-body-m muted">${esc(c.cem.kind==='own'?(c.plot?plotLbl(c.plot):t('fn_noPlot')):[c.cem.city,c.cem.state].filter(Boolean).join(', '))}</div>`:`<div class="t-body-m muted">${t('fn_noCemYet')}</div>`;
  const contacts=[{...c.nok,nok:true},...c.contacts].map(x=>`<div class="fn-mem"><span class="avatar">${esc(initials(L(x.name)))}</span><div class="grow"><div class="t-body-l">${esc(L(x.name))}</div><div class="t-body-s muted">${esc(L(x.rel))} · <span dir="ltr">${esc(x.phone)}</span></div></div>${x.nok?`<span class="tag info">${t('fn_nok')}</span>`:''}</div>`).join('');
@@ -151,8 +158,11 @@ function overview(c){const done=isDone(c),tm=c.team.map(mOf).filter(Boolean);
    ${sideCard('mosque',t('fn_janazah'),c.jan?`<div class="t-body-l">${esc(janLine(c))}</div><div class="t-body-m muted">${t(c.jan.place==='yard'?'fn_yard':'fn_hall')}</div>`:`<div class="t-body-m muted">${t('fn_notSched')}</div>`,tbtn('fn_jan',t(c.jan?'fn_change':'fn_schedShort')))}
    ${sideCard('group',t('fn_team')+' · '+teamName(c.g),tm.length?tm.map(m=>`<div class="t-body-l">${esc(L(m.n))}${m.lead?` <span class="tag info">${t('fn_lead')}</span>`:''}</div>`).join(''):`<div class="t-body-m muted">${t('fn_noTeam')}</div>`,done?'':tbtn('fn_team',t('fn_assign'),'person_add'))}
    ${sideCard('landscape',t('fn_cemT'),plot+(done?'':`<div class="btn-row"><button class="btn text has-icon st" data-act="fn_pickDir">${ms('travel_explore')}${t('fn_dirBtn')}</button><button class="btn text has-icon st" data-act="fn_useOwn">${ms('grid_view')}${t('fn_ownBtn')}</button></div>`))}
-   ${sideCard('payments',t('fn_costs'),`<div class="fn-amt"><span>${t('fn_total')}</span><b class="num">${money(total(c))}</b></div><div class="fn-amt"><span>${t('fn_fundCovers')}</span><b class="num">${money(c.fund)}</b></div><div class="fn-amt"><span>${t('fn_famPays')}</span><span>${c.paid||!famPays(c)?`<span class="tag ok">${t('fn_paid')}</span>`:`<b class="num">${money(famPays(c))}</b>`}</span></div>`,tbtn('fn_cost',t('fn_edit')))}
+   ${arrCard(c)}
+   ${sideCard('payments',t('fn_costs'),`<div class="fn-amt"><span>${t('fn_total')}</span><b class="num">${money(total(c))}</b></div><div class="fn-amt"><span>${t('fn_fundCovers')}</span><b class="num">${money(c.fund)}</b></div><div class="fn-amt"><span>${t('fn_famPays')}</span><span>${c.paid||!famPays(c)?`<span class="tag ok">${t('fn_paid')}</span>`:`<b class="num">${money(famPays(c))}</b>`}</span></div><div class="btn-row">${tbtn('fn_stmt',t('fn_stmtBtn'),'receipt_long')}${tbtn('fn_cost',t('fn_fundBtn'),'savings')}</div>`)}
+   ${fcCard(c)}
    ${sideCard('family_restroom',t('fn_family'),contacts,tbtn('fn_contact',t('fn_addContact'),'person_add'))}
+   ${destCard(c)}
    ${sideCard('info',t('fn_details'),`${kv('location_on',t('fn_place'),esc(t('fn_pt_'+c.pt)+' · '+L(c.place)))}${kv('badge',t('fn_coord'),esc(who(c.coord)))}<div style="margin-top:8px">${sel('fn_rel',t('fn_relLbl'),['released','pending','coroner'].map(r=>[r,t('fn_rel_'+r)]),c.rel)}</div>`)}
   </section></div>`}
 
@@ -192,7 +202,7 @@ function annDlg(err=''){
  openDlg(head(t('fn_composer'))+`<div class="dlg-body">${errBox(err)}
  <div class="seg full" role="tablist" style="margin-bottom:12px">${['display','sms','email'].map(k=>`<button class="st ${st.pv===k?'on':''}" role="tab" aria-selected="${st.pv===k}" data-act="fn_pv" data-v="${k}">${t('fn_'+k)}</button>`).join('')}</div>
  <div id="fn_prev">${preview()}</div>
- <div class="form" style="margin-top:20px"><label class="tf ${err===t('fn_err_note')?'err':''}"><textarea id="fn_aNote" maxlength="200" style="height:72px">${esc(st.note)}</textarea><span class="lbl">${t('fn_note')}</span><span class="help">${t(err===t('fn_err_note')?'fn_err_note':'fn_noteHelp')}</span></label></div>
+ <div class="form" style="margin-top:20px"><label class="tf ${err===t('fn_err_note')?'err':''}"><textarea id="fn_aNote" maxlength="120" style="height:72px">${esc(st.note)}</textarea><span class="lbl">${t('fn_note')}</span><span class="help">${t(err===t('fn_err_note')?'fn_err_note':'fn_noteHelp')}</span></label></div>
  <div class="t-title-s" style="margin:16px 0 4px">${t('fn_sendTo')}</div>
  <div class="fn-warn" role="note">${ms('info')}<span>${t('fn_msgNotConnected')}</span></div>
  ${['display','sms','email'].map(k=>{const on=st.ch[k];return `<button class="check-row st" role="checkbox" aria-checked="${on}" data-act="fn_ch" data-v="${k}"><span class="cb ${on?'on':''}">${on?ms('check'):''}</span><span style="flex:1"><span class="t-body-l">${t('fn_'+k)}</span><br><span class="t-body-s muted">${t('fn_notConnected')}</span></span></button>`}).join('')}</div>
@@ -209,20 +219,20 @@ function plotDlg(id,err={},v={}){const p=pOf(id);const c=p.caseId?cOf(p.caseId):
  else if(p.st==='occ')body=`<span class="tag neutral">${t('fn_occupied')}</span><p class="t-body-l">${c?esc(L(c.name)):t('fn_occTxt')}</p>${c&&c.steps.burial.at?`<p class="t-body-m muted">${esc(t('fn_buried',{d:fDay(c.steps.burial.at)}))}</p>`:''}`;
  else if(c)body=`<span class="tag ok">${t('fn_forCase')}</span><p class="t-body-l">${esc(t('fn_resFor',{n:L(c.name)}))}</p><div class="btn-row"><button class="btn tonal st" data-act="fn_open" data-id="${c.id}">${t('fn_openCase')}</button><button class="btn outlined st" data-act="fn_plotRel" data-id="${id}">${t('fn_release')}</button></div>`;
  else body=`<span class="tag warn">${t('fn_reserved')}</span><p class="t-body-l">${esc(t('fn_preFor',{n:L(p.holder)}))}</p>${p.since?`<p class="t-body-m muted">${esc(t('fn_since',{d:fDay(p.since)}))}</p>`:''}${p.phone?`<p class="t-body-m muted" dir="ltr" style="text-align:start">${esc(p.phone)}</p>`:''}<div class="divider"></div>${assignForm}<div class="divider" style="margin:20px 0"></div><button class="btn outlined st" data-act="fn_plotRel" data-id="${id}">${t('fn_release')}</button>`;
- openDlg(head(t('fn_plotT',{id:plotLbl(id)}))+`<div class="dlg-body">${body}</div>`)}
+ openDlg(head(t('fn_plotT',{id:plotLbl(id)}))+`<div class="dlg-body">${body}${deedBlock(p)}</div>`)}
 function reserveDlg(err={},v={}){
  openDlg(head(t('fn_reservePlot'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 16px">${t('fn_resHelp')}</p><div class="form">
  ${sel('fn_rPlot',t('fn_plot'),[['',t('fn_choose')],...avail().map(p=>[p.id,plotLbl(p.id)])],v.pid,err.pid)}${inp('fn_pName',t('fn_memName'),v.name,err.name,'data-autofocus')}${inp('fn_pPhone',t('fn_phone'),v.phone,err.phone,'type="tel" dir="ltr"')}</div></div>
  ${foot(`<button class="btn filled st" data-act="fn_resSave">${t('fn_reserve')}</button>`)}`)}
-function costDlg(id,err='',v){const c=cOf(id);v=v||{...c.cost,fund:c.fund};st.costId=id;
- openDlg(head(t('fn_costs')+' · '+esc(L(c.name)))+`<div class="dlg-body">${errBox(err)}<div class="form"><div class="row2">
- ${CK.map(k=>inp('fn_c_'+k,t('fn_c_'+k),v[k],'','type="number" min="0" step="0.01" inputmode="decimal"')).join('')}
+function costDlg(id,err='',v){const c=cOf(id);v=v||{...c.cost,fund:c.fund};st.costId=id;const itemized=!!(c.lines&&c.lines.length);
+ openDlg(head(t('fn_costs')+' · '+esc(L(c.name)))+`<div class="dlg-body">${errBox(err)}<div class="form">${itemized?`<div class="phone-note">${ms('receipt_long')}<div class="t-body-m">${t('fn_costItemized')}</div></div><div>${tbtn('fn_stmt',t('fn_stmtBtn'),'receipt_long')}</div>`:''}<div class="row2">
+ ${itemized?'':CK.map(k=>inp('fn_c_'+k,t('fn_c_'+k),v[k],'','type="number" min="0" step="0.01" inputmode="decimal"')).join('')}
  ${inp('fn_cFund',t('fn_fundAmt'),v.fund,'','type="number" min="0" step="0.01" inputmode="decimal"',t('fn_fundAvail',{a:money(bal()+c.fund)}))}</div>
  <div id="fn_cSum">${costSum(v)}</div>
  <div class="switch-row"><span class="t-body-l">${t('fn_famPaid')}</span><button type="button" class="switch ${st.paidTmp?'on':''}" role="switch" aria-checked="${st.paidTmp}" aria-label="${t('fn_famPaid')}" data-act="fn_paidT"></button></div></div></div>
  ${foot(`<button class="btn filled st" data-act="fn_costSave" data-id="${id}">${t('fn_save')}</button>`)}`)}
-const costVals=()=>{const v={};CK.forEach(k=>v[k]=val('fn_c_'+k));v.fund=val('fn_cFund');return v};
-function costSum(v){const tot=CK.reduce((a,k)=>a+(+v[k]||0),0),f=+v.fund||0;
+const costVals=()=>{const v={},c=cOf(st.costId);CK.forEach(k=>v[k]=$('#fn_c_'+k)?val('fn_c_'+k):(c?c.cost[k]:0));v.other=c?c.cost.other:0;v.fund=val('fn_cFund');return v};
+function costSum(v){const tot=CK.reduce((a,k)=>a+(+v[k]||0),0)+(+v.other||0),f=+v.fund||0;
  return `<div class="total-row"><span class="t-body-m">${t('fn_total')}</span><b class="num">${money(tot)}</b></div><div class="fn-amt" style="padding:8px 16px 0"><span>${t('fn_famPays')}</span><b class="num">${money(Math.max(0,tot-f))}</b></div>`}
 function sheetDlg(){const c=cur();
  const rows=[[t('fn_janazah'),c.jan?janLine(c)+' · '+t(c.jan.place==='yard'?'fn_yard':'fn_hall'):t('fn_notSched')],[t('fn_cemT'),c.cem?burialName(c):t('fn_noCemYet')]];
@@ -296,6 +306,22 @@ const RULES=[
   t:P('Itemized statement of goods and services','بيان مفصّل بالسلع والخدمات'),m:P('At the end of the arrangements, give an itemized written statement of the goods and services selected, their prices, cash advance items and the total. In California the contract must show the Bureau\'s contact information on the first page, and the Bureau\'s Consumer Guide must be given before the contract is drafted.','في ختام الترتيبات يُقدَّم بيان مكتوب مفصّل بالسلع والخدمات المختارة وأسعارها والمبالغ المدفوعة مقدّمًا للغير والإجمالي. وفي كاليفورنيا يجب أن يتضمّن العقد في صفحته الأولى بيانات التواصل مع المكتب، وأن يُسلَّم دليل المستهلك الصادر عنه قبل إعداد العقد.')},
  {id:'r_box',cite:'Cemetery and Funeral Bureau, Consumer Guide',url:CFB_GUIDE,chk:CFB_GUIDE,verify:true,
   t:P('Shroud-only burial and outer containers','الدفن بالكفن فقط والحاويات الخارجية'),m:P('The Bureau\'s guide does not list a casket as a legal requirement for burial and says outer burial containers are not always needed, but cemeteries may require them. Whether shroud-only burial is allowed depends on the cemetery\'s rules: confirm in writing with the cemetery.','لا يذكر دليل المكتب التابوت شرطًا قانونيًا للدفن، ويقول إن الحاويات الخارجية ليست لازمة دائمًا لكن المقابر قد تشترطها. والسماح بالدفن بالكفن فقط يتوقف على أنظمة المقبرة: تأكّد كتابيًا من المقبرة.')}];
+const FTC='https://www.ecfr.gov/current/title-16/chapter-I/subchapter-D/part-453/section-453.2',FAM='https://fam.state.gov/fam/07fam/07fam0250.html',CDC_HR='https://www.cdc.gov/importation/human-remains.html';
+RULES.push(
+ {id:'r_ret',cite:'Cal. Health & Safety Code §103080(a)',url:LEG(['HSC','103080']),chk:'https://california.public.law/codes/health_and_safety_code_section_103080',
+  t:P('Return the endorsed permit within 10 days','إعادة التصريح المؤشَّر عليه خلال 10 أيام'),m:P('After interment, the person in charge of the place of interment (or, if no one is in charge, the funeral director or person acting as such) signs the permit, writes the date of interment on it, and within 10 days returns the first copy to the local registrar of the district where the interment took place.','بعد الدفن يوقّع المسؤول عن مكان الدفن (أو مدير الجنائز أو من يقوم مقامه إن لم يوجد مسؤول) على التصريح ويكتب عليه تاريخ الدفن، ويعيد النسخة الأولى خلال 10 أيام إلى المسجّل المحلي في المنطقة التي جرى فيها الدفن.')},
+ {id:'r_guide',cite:'Cal. Bus. & Prof. Code §7685.5(c)',url:LEG(['BPC','7685.5']),chk:CFB_FD,
+  t:P('Give the Bureau\'s Consumer Guide before the contract','تسليم دليل المستهلك الصادر عن المكتب قبل العقد'),m:P('Give the family a copy of the Cemetery and Funeral Bureau\'s Consumer Guide before drafting a contract.','يُسلَّم للعائلة نسخة من دليل المستهلك الصادر عن مكتب المقابر والجنائز قبل إعداد العقد.')},
+ {id:'r_emb',cite:'16 Cal. Code Regs. §1214',url:CFB_FD,chk:CFB_FD,verify:true,
+  t:P('Embalming authorization in every case','تفويض التحنيط في كل حالة'),m:P('The establishment must have a signed authorization accepting or declining embalming in every case, on the correct form. Embalming itself is not required by California law (Bureau Consumer Guide). Confirm the required form wording with the Bureau.','يجب أن يكون لدى الدار تفويض موقّع بقبول التحنيط أو رفضه في كل حالة، على النموذج الصحيح. والتحنيط نفسه غير مطلوب في قانون كاليفورنيا (دليل المستهلك). تحقّق من صيغة النموذج المطلوبة لدى المكتب.')},
+ {id:'r_rep',cite:'U.S. Dept. of State, 7 FAM 259.4; CDC importation guidance',url:FAM,chk:CDC_HR,
+  t:P('Shipping remains to another state or country','نقل الجثمان إلى ولاية أو بلد آخر'),m:P('Requirements are set by the destination and the carrier and vary by country. The State Department says outbound procedures are similar to inbound ones and refers families to the destination country\'s embassy or consulate. Typical documents: certified death certificate, disposition permit, funeral director\'s affidavit, a statement that death was not from a communicable disease, a transit permit, and a leakproof or sealed container. Within the US the disposition permit travels with the remains (HSC §103075).','تحدّد جهة الوصول وشركة النقل المتطلبات، وتختلف من بلد لآخر. وتقول وزارة الخارجية الأمريكية إن إجراءات الإخراج مشابهة لإجراءات الإدخال، وتحيل العائلات إلى سفارة بلد الوصول أو قنصليته. المستندات المعتادة: نسخة مصدّقة من شهادة الوفاة، وتصريح التصرّف، وإقرار مدير الجنائز، وإفادة بأن الوفاة ليست بسبب مرض معدٍ، وتصريح عبور، وحاوية مانعة للتسرب أو محكمة الإغلاق. وداخل الولايات المتحدة يرافق تصريحُ التصرّف الجثمانَ (المادة 103075).')},
+ {id:'r_tel',cite:'16 C.F.R. §453.2(b)(1)',url:FTC,chk:'https://www.ftc.gov/business-guidance/resources/complying-funeral-rule',
+  t:P('Give prices over the phone','إعطاء الأسعار عبر الهاتف'),m:P('Callers who ask about prices must get accurate information from the price lists. You may not require the caller\'s name, address or phone number first, and you may not require a visit to get prices.','من يسأل عن الأسعار هاتفيًا يجب أن يحصل على معلومات دقيقة من قوائم الأسعار. ولا يجوز اشتراط ذكر اسمه أو عنوانه أو رقم هاتفه أولًا، ولا اشتراط الحضور للحصول على الأسعار.')},
+ {id:'r_web',cite:'Cal. Bus. & Prof. Code §7685(b)',url:LEG(['BPC','7685']),chk:'https://california.public.law/codes/business_and_professions_code_section_7685',
+  t:P('Post prices on the website','نشر الأسعار على الموقع الإلكتروني'),m:P('A licensed funeral establishment with a website must post its list of goods and services (or say that the General Price List is available on request), linked from the homepage with words such as "goods", "services" or "price information".','على دار الجنائز المرخّصة التي لها موقع إلكتروني نشر قائمة سلعها وخدماتها (أو ذكر أن قائمة الأسعار العامة متاحة عند الطلب)، برابط من الصفحة الرئيسية بكلمات مثل «السلع» أو «الخدمات» أو «معلومات الأسعار».')},
+ {id:'r_deed',cite:'Cal. Health & Safety Code §§8600–8605',url:LEG(['HSC','8602']),chk:'https://law.justia.com/codes/california/2009/hsc/8600-8605.html',verify:true,
+  t:P('Plot ownership and transfers','ملكية القبور ونقلها'),m:P('A plot conveyed to one person is presumed to be that person\'s separate property (§8600). The spouse of the owner of a plot with more than one space has a vested right of interment (§8601), which the owner cannot take away without the spouse\'s written consent (§8602). An unused plot passes to the owner\'s heirs unless the owner left a will provision or a declaration recorded with the cemetery authority (§8603). Text was checked against the 2009 code only.','يُفترض أن القبر المنقول إلى شخص واحد ملكٌ خاص له (المادة 8600). ولزوج مالك قبر يتسع لأكثر من دفن حقٌّ ثابت في الدفن فيه (8601)، ولا يملك المالك إسقاطه دون موافقة الزوج المكتوبة (8602). وينتقل القبر غير المستخدم إلى ورثة المالك ما لم يترك نصًا في وصيته أو إقرارًا مسجّلًا لدى إدارة المقبرة (8603). رُوجع النص على نسخة 2009 فقط.')});
 const RULE=id=>RULES.find(r=>r.id===id);
 const FORMS=[
  {id:'vs11',no:'VS 11',rev:null,kind:'ws',t:P('Certificate of Death (data for EDRS)','شهادة الوفاة (بيانات نظام EDRS)'),src:'https://acphd-web-media.s3-us-west-2.amazonaws.com/media/programs-services/vital-registration/docs/handbook-death-section.pdf',srcT:P('Item numbers from Alameda County death registration handbook, rev. July 2021','أرقام البنود من دليل تسجيل الوفيات في مقاطعة ألاميدا، مراجعة يوليو 2021')},
@@ -360,17 +386,27 @@ function comp(c){const now=nowD(),dod=+c.dod,done=isDone(c),A=[];
  const held=now-dod>24*H&&!done;add('ref',!held||c.refrig,RULE('r_ref'),c.refrig?t('fn_c_refYes'):held?t('fn_c_refNeed'):t('fn_c_refNot'),'fn_comp');
  add('rtc',!!c.rtc.name&&['cp','fd'].includes(c.docs.rtc),RULE('r_rtc'),c.rtc.name?t('fn_c_rtcWho',{n:c.rtc.name,k:t('fn_rtc'+c.rtc.cat)})+' · '+t('fn_ds_'+c.docs.rtc):t('fn_c_rtcNone'),c.rtc.name?'fn_doc':'fn_comp',{id:'rtc'});
  add('lic',!!(c.fe.name&&c.fe.lic&&c.fd.name&&c.fd.lic),RULE('r_lic'),c.fd.name?c.fd.name+' · '+c.fe.name:t('fn_c_licNone'),'fn_comp');
- add('gpl',c.gpl,RULE('r_gpl'),t(c.gpl?'fn_c_given':'fn_c_notGiven'),'fn_comp');
+ add('gpl',c.gpl,RULE('r_gpl'),c.arr&&c.arr.gplAt?t('fn_c_givenAt',{d:fDay(c.arr.gplAt)+' '+fTime(c.arr.gplAt)}):t(c.gpl?'fn_c_given':'fn_c_notGiven'),'fn_arr');
+ add('guide',!!(c.arr&&c.arr.guideAt),RULE('r_guide'),c.arr&&c.arr.guideAt?t('fn_c_givenAt',{d:fDay(c.arr.guideAt)}):t('fn_c_guideNo'),'fn_arr');
+ const emb=c.arr?c.arr.emb:'unknown';add('emb',emb!=='unknown'&&['cp','fd'].includes(c.docs.auth),RULE('r_emb'),emb==='unknown'?t('fn_c_embNo'):t('fn_emb_'+emb)+' · '+t('fn_ds_'+c.docs.auth),emb==='unknown'?'fn_arr':'fn_doc',{id:'auth'});
  add('sgs',['cp','fd'].includes(c.docs.sgs),RULE('r_sgs'),t('fn_ds_'+c.docs.sgs),'fn_doc',{id:'sgs'});
  add('box',c.box!=='unknown',RULE('r_box'),t('fn_box_'+c.box),'fn_comp');
+ const bur=c.steps.burial.at;if(!bur)A.push({id:'ret',ok:false,na:true,rule:RULE('r_ret'),detail:t('fn_c_retAfter')});
+ else{const due=new Date(+bur+10*DAY);add('ret',!!c.retAt,RULE('r_ret'),c.retAt?t('fn_c_doneOn',{d:fDay(c.retAt)}):t(now>due?'fn_c_overdue':'fn_c_due',{d:fDay(due)}),'fn_ret')}
+ if(c.dest.kind!=='local'){const n=repOpen(c);add('rep',!n,RULE('r_rep'),n?t('fn_c_repOpen',{n}):t('fn_c_repDone'),'fn_ctab',{v:'rep'})}
  return A}
-const compBad=c=>comp(c).filter(x=>!x.ok).length;
+const DUE=c=>{const dod=+c.dod,bur=c.steps.burial.at,R_=[];R_.push({k:'med',due:new Date(dod+15*H),done:c.medAt,na:c.rel==='coroner'&&!c.medAt});R_.push({k:'reg',due:new Date(dod+8*DAY),done:c.steps.dc.at});R_.push({k:'perm',due:null,done:c.steps.permit.at});R_.push({k:'ret',due:bur?new Date(+bur+10*DAY):null,done:c.retAt,na:!bur});return R_};
+const overdue=c=>{const now=nowD();return DUE(c).some(x=>!x.na&&!x.done&&x.due&&now>x.due)};
+const compBad=c=>comp(c).filter(x=>!x.ok&&!x.na).length;
 const citeLinks=r=>`<span class="fn-cite"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.cite)}</a>${r.verify?` <span class="tag warn">${t('fn_verifyReg')}</span>`:''}</span>`;
 const disclaimer=()=>`<div class="fn-warn" role="note">${ms('gavel')}<span>${t('fn_disclaimer')}</span></div>`;
-function compTab(c){const A=comp(c),ok=A.filter(x=>x.ok).length;
- return `${disclaimer()}<div class="section-h"><div><div class="t-title-m">${t('fn_compT')}</div><div class="t-body-m muted num">${t('fn_compN',{a:ok,b:A.length})}</div></div><button class="btn tonal has-icon st" data-act="fn_comp">${ms('edit')}${t('fn_compEdit')}</button></div>
- <div class="bar thick" style="margin-bottom:12px"><i style="width:${ok/A.length*100}%"></i></div>
- <div class="list">${A.map(x=>`<div class="li fn-ci ${x.ok?'':'bad'}"><span class="lead ${x.ok?'pri':'md'}">${ms(x.ok?'check':'priority_high')}</span><span class="grow"><div class="t-body-l">${esc(L(x.rule.t))}</div><div class="t-body-m ${x.ok?'muted':'fn-need'}">${esc(x.detail)}</div>${citeLinks(x.rule)}</span>${x.ok?`<span class="tag ok">${t('fn_pass')}</span>`:`<button class="btn text st" data-act="${x.act}" ${MH.dataAttrs(x.data||{})}>${t('fn_fix')}</button>`}</div>`).join('')}</div>`}
+function datesCard(c){const now=nowD();
+ return `<div class="card outlined fn-card"><div class="t-title-s">${t('fn_keyDates')}</div><div class="list">${DUE(c).map(x=>{const late=!x.na&&!x.done&&x.due&&now>x.due;
+  return `<div class="li fn-due"><span class="lead ${x.done?'pri':late?'hi':'lo'}">${ms(x.done?'check':late?'alarm':'schedule')}</span><span class="grow"><div class="t-body-l">${t('fn_due_'+x.k)}</div><div class="t-body-m muted num">${esc(x.done?t('fn_c_doneOn',{d:fDay(x.done)}):x.na?t(x.k==='ret'?'fn_c_retAfter':'fn_c_medCor'):x.due?t(late?'fn_c_overdue':'fn_c_due',{d:fDay(x.due)+(x.k==='med'?' '+fTime(x.due):'')}):t('fn_c_beforeBurial'))}</div></span>${late?`<span class="tag bad">${t('fn_odTag')}</span>`:''}</div>`}).join('')}</div></div>`}
+function compTab(c){const A=comp(c),ap=A.filter(x=>!x.na),ok=ap.filter(x=>x.ok).length;
+ return `${disclaimer()}${datesCard(c)}<div class="section-h section"><div><div class="t-title-m">${t('fn_compT')}</div><div class="t-body-m muted num">${t('fn_compN',{a:ok,b:ap.length})}</div></div><button class="btn tonal has-icon st" data-act="fn_comp">${ms('edit')}${t('fn_compEdit')}</button></div>
+ <div class="bar thick" style="margin-bottom:12px"><i style="width:${ap.length?ok/ap.length*100:100}%"></i></div>
+ <div class="list">${A.map(x=>`<div class="li fn-ci ${x.ok||x.na?'':'bad'}"><span class="lead ${x.ok?'pri':x.na?'lo':'md'}">${ms(x.ok?'check':x.na?'schedule':'priority_high')}</span><span class="grow"><div class="t-body-l">${esc(L(x.rule.t))}</div><div class="t-body-m ${x.ok||x.na?'muted':'fn-need'}">${esc(x.detail)}</div>${citeLinks(x.rule)}</span>${x.ok?`<span class="tag ok">${t('fn_pass')}</span>`:x.na?`<span class="tag neutral">${t('fn_notDue')}</span>`:`<button class="btn text st" data-act="${x.act}" ${MH.dataAttrs(x.data||{})}>${t('fn_fix')}</button>`}</div>`).join('')}</div>`}
 function compDlg(err={},v){const c=cur();v=v||{cor:c.cor,med:loc16(c.medAt),refrig:c.refrig,gpl:c.gpl,box:c.box,fe:c.fe.name,fel:c.fe.lic,fd:c.fd.name,fdl:c.fd.lic,rn:c.rtc.name,rr:c.rtc.rel,rc:c.rtc.cat,dob:c.dob?loc16(c.dob).slice(0,10):''};st.cv=v;
  openDlg(head(t('fn_compEdit'))+`<div class="dlg-body">${disclaimer()}<div class="form">
  <div class="t-title-s">${t('fn_g_cor')}</div>${sel('fn_kCor',t('fn_corQ'),[['unknown',t('fn_c_corUnk')],['no',t('fn_c_corNo')],['yes',t('fn_c_corRep')]],v.cor)}
@@ -407,7 +443,8 @@ function docDlg(id){const c=cur(),f=FORMS.find(x=>x.id===id);st.docId=id;
  openDlg(head(L(f.t))+`<div class="dlg-body">${body}</div><div class="dlg-foot">${f.kind==='doc'?`<button class="btn text has-icon st" data-act="fn_print">${ms('print')}${t('fn_print')}</button>`:''}<button class="btn text st" data-act="closeDlg">${t('fn_cancel')}</button><button class="btn filled st" data-act="fn_docSave">${t('fn_save')}</button></div>`)}
 function genDoc(c,id){const en=c.name.en,sig=lbl=>`<div class="fn-sig"><div class="fn-sigline"></div><div class="t-body-s">${esc(lbl)}</div></div>`;
  const hdr=`<div class="fn-doc-h"><div class="t-title-s">${esc(c.fe.name)} · ${esc(c.fe.lic)}</div><div class="t-body-s muted">${esc(c.fe.addr||'')}</div><div class="t-body-s muted">${esc(orgName())} · ${t('mod_funeral')}</div></div>`;
- if(id==='sgs'){const rows=CK.map(k=>[t('fn_c_'+k),c.cost[k]]);
+ if(id==='sgs'&&c.lines&&c.lines.length)return hdr+sgsLines(c,sig);
+ if(id==='sgs'){const rows=[...CK.map(k=>[t('fn_c_'+k),c.cost[k]]),...(c.cost.other?[[t('fn_c_other'),c.cost.other]]:[])];
   return hdr+`<div class="fn-bureau">${t('fn_bureauNote')}</div><div class="t-title-m">${t('fn_sgsT')}</div><div class="t-body-m">${t('fn_sgsFor',{n:esc(L(c.name))})}</div>
   <table class="fn-tbl"><thead><tr><th>${t('fn_item')}</th><th class="num">${t('fn_price')}</th></tr></thead><tbody>${rows.map(([a,b])=>`<tr><td>${esc(a)}</td><td class="num">${money(b)}</td></tr>`).join('')}</tbody>
   <tfoot><tr><th>${t('fn_total')}</th><th class="num">${money(total(c))}</th></tr><tr><td>${t('fn_fundCovers')}</td><td class="num">−${money(c.fund)}</td></tr><tr><th>${t('fn_famPays')}</th><th class="num">${money(famPays(c))}</th></tr></tfoot></table>
@@ -426,33 +463,34 @@ function custDlg(err={},v={}){
 const vOf=id=>st.vehicles.find(v=>v.id===id),sOf=id=>st.staff.find(s=>s.id===id);
 const tEnd=x=>+x.at+x.dur*6e4;
 const vStatus=v=>v.maint?'maint':st.trips.some(x=>x.veh===v.id&&['enroute','picked'].includes(x.status))?'trip':'avail';
-function conflicts(x,list=st.trips){return list.filter(y=>y.id!==x.id&&y.status!=='deliv'&&x.status!=='deliv'&&(y.veh===x.veh||y.drv===x.drv)&&+x.at<tEnd(y)&&+y.at<tEnd(x))}
+function conflicts(x,list=st.trips){return list.filter(y=>y.id!==x.id&&!['deliv','cancel'].includes(y.status)&&!['deliv','cancel'].includes(x.status)&&(y.veh===x.veh||y.drv===x.drv)&&+x.at<tEnd(y)&&+y.at<tEnd(x))}
 const TSTEP=['sched','enroute','picked','deliv'];
 function tripRow(x){const c=cOf(x.caseId),cf=conflicts(x),dv=sOf(x.drv);
  const nxt=TSTEP[TSTEP.indexOf(x.status)+1];
- return `<div class="li fn-trip ${cf.length?'bad':''}"><span class="fn-time num">${fTime(x.at)}</span><span class="grow"><div class="t-body-l">${t('fn_k_'+x.kind)} · ${esc(c?L(c.name):'—')}</div><div class="t-body-m muted">${esc(L(x.from))} → ${esc(L(x.to))}</div><div class="t-body-s muted">${esc((dv?L(dv.n):'—')+' · '+L(vOf(x.veh).name))}</div>
+ return `<div class="li fn-trip ${cf.length?'bad':''}"><span class="fn-time num">${st.day<0?esc(fDay(x.at))+'<br>':''}${fTime(x.at)}</span><span class="grow"><div class="t-body-l">${t('fn_k_'+x.kind)} · ${esc(c?L(c.name):'—')}</div><div class="t-body-m muted">${esc(L(x.from))} → ${esc(L(x.to))}</div><div class="t-body-s muted">${esc((dv?L(dv.n):'—')+' · '+L(vOf(x.veh).name))}</div>
   <div class="fn-tags" style="margin-top:4px"><span class="tag ${x.status==='deliv'?'ok':x.status==='sched'?'neutral':'info'}">${t('fn_ts_'+x.status)}</span>${x.kind==='cem'?`<span class="tag ${x.permit?'ok':'warn'}">${ms(x.permit?'check':'description','sm')}${t(x.permit?'fn_permitOn':'fn_permitOff')}</span>`:''}${cf.length?`<span class="tag bad">${ms('warning','sm')}${t('fn_conflict')}</span>`:''}</div>
-</span>${nxt?`<div class="fn-acts"><button class="btn tonal st" data-act="fn_tAdv" data-id="${x.id}">${t('fn_ta_'+nxt)}</button></div>`:''}</div>`}
-function dispatchTab(){const day=dayStart(st.day),same=d=>d.getFullYear()===day.getFullYear()&&d.getMonth()===day.getMonth()&&d.getDate()===day.getDate();
- const trips=st.trips.filter(x=>same(x.at)).sort((a,b)=>a.at-b.at);
+</span>${nxt?`<div class="fn-acts">${x.status==='sched'?`<button class="btn text st" data-act="fn_tCancel" data-id="${x.id}">${t('fn_tCancelB')}</button>`:''}<button class="btn tonal st" data-act="fn_tAdv" data-id="${x.id}">${t('fn_ta_'+nxt)}</button></div>`:''}</div>`}
+function dispatchTab(){const day=dayStart(Math.max(st.day,0)),same=d=>st.day<0?d>=dayStart(3):d.getFullYear()===day.getFullYear()&&d.getMonth()===day.getMonth()&&d.getDate()===day.getDate();
+ const trips=st.trips.filter(x=>x.status!=='cancel'&&same(x.at)).sort((a,b)=>a.at-b.at);
  const veh=v=>{const s=vStatus(v),soon=!!v.svc&&v.svc-nowD()<14*DAY;return `<div class="card outlined fn-card"><div class="section-h" style="margin:0"><div style="display:flex;gap:12px;align-items:center;min-width:0"><span class="lead sq ${s==='maint'?'md':s==='trip'?'ter':'pri'}">${ms(v.kind==='hearse'?'airport_shuttle':'local_shipping')}</span><div style="min-width:0"><div class="t-title-m">${esc(L(v.name))}</div><div class="t-body-s muted num">${esc(v.plate)} · ${t(v.kind==='hearse'?'fn_hearse':'fn_van')} · ${t('fn_capN',{n:v.cap})}</div></div></div><span class="tag ${s==='avail'?'ok':s==='trip'?'info':'warn'}">${t('fn_vs_'+s)}</span></div>
   <div class="t-body-s muted num">${[v.miles!=null?t('fn_miles',{n:v.miles.toLocaleString('en-US')}):'',v.svc?`<span class="${soon?'fn-need':''}">${t('fn_svc',{d:fDay(v.svc)})}</span>`:''].filter(Boolean).join(' · ')}</div>
-  <div class="list">${trips.filter(x=>x.veh===v.id).map(tripRow).join('')||`<div class="empty" style="padding:12px">${t('fn_noTrips')}</div>`}</div><div><button class="btn text has-icon st" data-act="fn_vMaint" data-id="${v.id}">${ms('build')}${t(v.maint?'fn_vBack':'fn_vMaintB')}</button></div></div>`};
- return `<div class="section-h"><div class="chips">${[0,1,2].map(d=>`<button class="chip st ${st.day===d?'on':''}" data-act="fn_day" data-v="${d}" aria-pressed="${st.day===d}">${st.day===d?ms('check'):''}${fDay(dayStart(d))}</button>`).join('')}</div><button class="btn tonal has-icon st desk-only" data-act="fn_trip" ${st.vehicles.length&&st.staff.length?'':'disabled'}>${ms('add')}${t('fn_newTrip')}</button></div>
+  ${lastInsp(v)}
+  <div class="list">${trips.filter(x=>x.veh===v.id).map(tripRow).join('')||`<div class="empty" style="padding:12px">${t(st.day<0?'fn_noTripsLater':'fn_noTrips')}</div>`}</div><div class="btn-row"><button class="btn text has-icon st" data-act="fn_vLog" data-id="${v.id}">${ms('fact_check')}${t('fn_vLogBtn')}</button><button class="btn text has-icon st" data-act="fn_vHist" data-id="${v.id}">${ms('history')}${t('fn_vHistBtn')}</button><button class="btn text has-icon st" data-act="fn_vMaint" data-id="${v.id}">${ms('build')}${t(v.maint?'fn_vBack':'fn_vMaintB')}</button></div></div>`};
+ return `<div class="section-h"><div class="chips">${[0,1,2,-1].map(d=>`<button class="chip st ${st.day===d?'on':''}" data-act="fn_day" data-v="${d}" aria-pressed="${st.day===d}">${st.day===d?ms('check'):''}${d<0?t('fn_later'):fDay(dayStart(d))}</button>`).join('')}</div><button class="btn tonal has-icon st desk-only" data-act="fn_trip" ${st.vehicles.length&&st.staff.length?'':'disabled'}>${ms('add')}${t('fn_newTrip')}</button></div>
  <div class="t-body-m muted" style="margin-bottom:12px">${t('fn_dispNote')}</div>${st.vehicles.length?`<div class="fn-board">${st.vehicles.map(veh).join('')}</div>`:MH.emptyView('airport_shuttle',t('fn_emptyFleet'),t(canM()?'fn_emptyFleetSub':'fn_emptyFleetAsk'),canM()?`<button class="btn tonal has-icon st" data-act="fn_addVeh">${ms('add')}${t('fn_addVehicle')}</button>`:'')}
  ${st.vehicles.length&&canM()?`<div class="btn-row" style="margin-top:8px"><button class="btn text has-icon st" data-act="fn_addVeh">${ms('add')}${t('fn_addVehicle')}</button></div>`:''}
  <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_staffT')}</div>${canM()?`<button class="btn text has-icon st" data-act="fn_addStaff">${ms('person_add')}${t('fn_addStaff')}</button>`:''}</div><div class="list">${st.staff.map(s=>listItem({avatar:L(s.n),title:L(s.n),sub:t('fn_role_'+s.role)+(s.lic?' · '+s.lic:'')+' · '+t(s.est?'fn_estStaff':'fn_notEst'),tag:s.est?{tone:'ok',label:t('fn_canDrive')}:{tone:'neutral',label:t('fn_noDrive')}})).join('')||`<div class="empty">${t('fn_emptyStaff')}</div>`}</div></section>`}
-function tripDlg(err='',v){v=v||{caseId:st.caseId||(active()[0]&&active()[0].id)||'',kind:'first',veh:'',drv:'',day:String(st.day),time:'',dur:'60',from:'',to:''};st.tv=v;
+function tripDlg(err='',v){v=v||{caseId:st.caseId||(active()[0]&&active()[0].id)||'',kind:'first',veh:'',drv:'',date:isoDay(dayStart(Math.max(st.day,0))),time:'',dur:'60',from:'',to:''};st.tv=v;
  openDlg(head(t('fn_newTrip'))+`<div class="dlg-body">${errBox(err)}<div class="form">
  ${sel('fn_tCase',t('fn_case'),[['',t('fn_choose')],...active().map(c=>[c.id,L(c.name)])],v.caseId)}
  ${sel('fn_tKind',t('fn_tripKind'),['first','masjid','cem'].map(k=>[k,t('fn_k_'+k)]),v.kind)}
  <div class="row2">${sel('fn_tVeh',t('fn_vehicle'),[['',t('fn_choose')],...st.vehicles.filter(x=>!x.maint).map(x=>[x.id,L(x.name)+' · '+x.plate])],v.veh)}${sel('fn_tDrv',t('fn_driver'),[['',t('fn_choose')],...st.staff.map(s=>[s.id,L(s.n)+(s.est?'':' *')])],v.drv)}</div>
- <div class="row2">${sel('fn_tDay',t('fn_day'),[0,1,2].map(d=>[d,fDay(dayStart(d))]),v.day)}${inp('fn_tTime',t('fn_time'),v.time,'','type="time"')}</div>
- ${sel('fn_tDur',t('fn_dur'),[['30','30 min'],['60','60 min'],['90','90 min'],['120','120 min']],v.dur)}
+ <div class="row2">${inp('fn_tDate',t('fn_day'),v.date,'',`type="date" min="${isoDay(dayStart(0))}"`)}${inp('fn_tTime',t('fn_time'),v.time,'','type="time"')}</div>
+ ${sel('fn_tDur',t('fn_dur'),['30','60','90','120'].map(n=>[n,t('fn_minN',{n})]),v.dur)}
  ${inp('fn_tFrom',t('fn_pickup'),v.from,'','',t('fn_pickHelp2'))}${inp('fn_tTo',t('fn_dropoff'),v.to,'')}
  <div class="t-body-s muted">${t('fn_drvNote')}</div></div></div>
  ${foot(`<button class="btn filled st" data-act="fn_tripSave">${t('fn_save')}</button>`)}`)}
-const tripVals=()=>({caseId:val('fn_tCase'),kind:val('fn_tKind'),veh:val('fn_tVeh'),drv:val('fn_tDrv'),day:val('fn_tDay'),time:val('fn_tTime'),dur:val('fn_tDur'),from:val('fn_tFrom'),to:val('fn_tTo')});
+const tripVals=()=>({caseId:val('fn_tCase'),kind:val('fn_tKind'),veh:val('fn_tVeh'),drv:val('fn_tDrv'),date:val('fn_tDate'),time:val('fn_tTime'),dur:val('fn_tDur'),from:val('fn_tFrom'),to:val('fn_tTo')});
 function permitDlg(id,err=''){const x=st.trips.find(y=>y.id===id),c=cOf(x.caseId),r=RULE('r_acc');
  openDlg(head(t('fn_permitCheck'))+`<div class="dlg-body">${errBox(err)}<p class="t-body-m">${esc(t('fn_permitQ',{n:L(c.name)}))}</p>${citeLinks(r)}<p class="t-body-s muted">${esc(L(r.m))}</p>
  <div class="list" style="margin-top:12px"><div class="li"><span class="lead ${c.steps.permit.at?'pri':'hi'}">${ms(c.steps.permit.at?'check':'close')}</span><span class="grow"><div class="t-body-l">${t('fn_s_permit')}</div><div class="t-body-m muted">${c.steps.permit.at?t('fn_c_doneOn',{d:fDay(c.steps.permit.at)}):t('fn_notYet')}</div></span></div></div></div>
@@ -496,7 +534,7 @@ function dirTab(){load('cem');load('zip');const ds=dataState();
  if(d.err)res=`<div class="fn-err" role="alert">${ms('error')}<span>${esc(d.err)}</span></div>`;
  const items=DATA.cem.j.items.filter(x=>(!d.state||x.state===d.state)&&(d.type==='all'||x.type===d.type));
  const list=d.res?items.map(x=>({x,mi:hav(d.res.p,[x.lat,x.lng])})).sort((a,b)=>a.mi-b.mi).slice(0,15):items.map(x=>({x})).sort((a,b)=>a.x.state.localeCompare(b.x.state)||a.x.name.localeCompare(b.x.name)).slice(0,60);
- return head_+`<div class="card outlined fn-card"><div class="fn-dirform"><label class="tf"><input id="fn_dq" value="${esc(d.q)}" placeholder="95051 · San Jose, CA" autocomplete="postal-code" inputmode="text"><span class="lbl">${t('fn_dirQ')}</span><span class="help">${t('fn_dirQh')}</span></label><button class="btn tonal has-icon st" data-act="fn_dirGo">${ms('near_me')}${t('fn_find')}</button></div>
+ return head_+`<div class="card outlined fn-card"><div class="fn-dirform"><label class="tf"><input id="fn_dq" value="${esc(d.q)}" placeholder="95051 · San Jose, CA" autocomplete="postal-code" inputmode="text"><span class="lbl">${t('fn_dirQ')}</span><span class="help">${t('fn_dirQh')}</span></label><button class="btn tonal has-icon st" data-act="fn_dirGo">${ms('near_me')}${t('fn_find')}</button>${canGeo()?`<button class="btn text has-icon st" data-act="fn_geo">${ms('my_location')}${t('fn_useLoc')}</button>`:''}</div>
  <div class="row2" style="margin-top:12px">${sel('fn_dState',t('fn_state'),[['',t('fn_allStates')],...states.map(s=>[s,s])],d.state)}${sel('fn_dType',t('fn_type'),[['all',t('fn_fAll')],['muslim',t('fn_ty_muslim')],['section',t('fn_ty_section')],['listed',t('fn_ty_listed')]],d.type)}</div></div>${res}
  <div class="section-h section"><div class="t-title-m">${d.res?esc(t('fn_nearestTo',{q:d.res.lbl})):t('fn_allN',{n:items.length})}</div><span class="t-body-s muted">${t('fn_dsetN',{n:m.count,s:m.coverage.length})}</span></div>
  <div class="list">${list.map(({x,mi})=>`<div class="li fn-cem"><span class="lead sq ${x.type==='muslim'?'pri':x.type==='section'?'ter':'lo'}">${ms('landscape')}</span><span class="grow"><div class="t-body-l" dir="auto" style="text-align:start">${esc(x.name)}</div><div class="t-body-m muted" dir="auto" style="text-align:start">${esc([x.address,x.city,x.state,x.zip].filter(Boolean).join(', '))}</div>
@@ -508,6 +546,274 @@ function dirTab(){load('cem');load('zip');const ds=dataState();
 /* ---------- rules page ---------- */
 function rulesTab(){return `${disclaimer()}<div class="section-h"><div class="t-title-m">${t('fn_rulesT')}</div></div><div class="list">${RULES.map(r=>`<div class="li"><span class="lead sq lo">${ms('gavel')}</span><span class="grow"><div class="t-body-l">${esc(L(r.t))}</div><div class="t-body-m">${esc(L(r.m))}</div>${citeLinks(r)}<div class="t-body-s muted"><a href="${esc(r.chk)}" target="_blank" rel="noopener">${t('fn_checkedAt')}</a></div></span></div>`).join('')}</div>
  <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_formsT')}</div></div><div class="list">${FORMS.map(f=>`<div class="li"><span class="lead sq ter">${ms('description')}</span><span class="grow"><div class="t-body-l">${esc(L(f.t))}</div><div class="t-body-m muted">${esc([f.no||t('fn_noNumber'),f.rev||t('fn_revUnknown')].join(' · '))}</div><div class="t-body-s"><a href="${esc(f.src)}" target="_blank" rel="noopener">${esc(L(f.srcT))}</a></div></span></div>`).join('')}</div></section>`}
+
+/* ================= wave 2: first call, arrangement, prices and statement, repatriation, deeds, fleet log ================= */
+const tog=(act,on,label,help='',data='')=>`<div class="switch-row"><div><div class="t-body-l">${label}</div>${help?`<div class="t-body-s muted">${help}</div>`:''}</div><button type="button" class="switch ${on?'on':''}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-act="${act}" ${data}></button></div>`;
+const flip=(o,k,el)=>{o[k]=!o[k];el.classList.toggle('on',!!o[k]);el.setAttribute('aria-checked',!!o[k])};
+const dt=x=>x?fDay(x)+' '+fTime(x):'';
+const isoOrNull=v=>v?new Date(v).toISOString():null;
+const intOrNull=v=>v===''||v==null?null:Math.round(+v);
+
+/* ---------- prices (General Price List) ---------- */
+/* code -> [FTC 16 CFR 453.2 item, statement bucket, cash advance?]. Order is the GPL print order. */
+const PCODES=[['fwd','(b)(4)(ii)(A)','transport'],['recv','(b)(4)(ii)(B)','transport'],['immed','(b)(4)(ii)(D)','other'],['transfer','(b)(4)(ii)(E)','transport'],['embalm','(b)(4)(ii)(F)','other'],['prep','(b)(4)(ii)(G)','other'],
+ ['view','(b)(4)(ii)(H)','other'],['facil','(b)(4)(ii)(I)','other'],['memorial','(b)(4)(ii)(J)','other'],['grave','(b)(4)(ii)(K)','other'],['hearse','(b)(4)(ii)(L)','transport'],['limo','(b)(4)(ii)(M)','transport'],
+ ['merch','(b)(4)(iii)(A)','kafan'],['obc','(b)(4)(iii)(B)','kafan'],['basic','(b)(4)(iii)(C)','other'],['other','','other'],
+ ['cplot','','plot',1],['copen','','open',1],['cpermit','','permit',1],['cother','','other',1]];
+const PC=k=>PCODES.find(x=>x[0]===k)||PCODES.find(x=>x[0]==='other');
+const isCash=k=>!!PC(k)[3];
+const priceOf=x=>money(x.cents/100)+(x.unit==='flat'?'':' '+t('fn_unit_'+x.unit));
+function bucketVars(cost){return{costKafan:cents(cost.kafan),costTransport:cents(cost.transport),costPlot:cents(cost.plot),costOpen:cents(cost.open),costPermit:cents(cost.permit),costOther:cents(cost.other)}}
+function pricesTab(){const items=st.prices.slice().sort((a,b)=>PCODES.indexOf(PC(a.code))-PCODES.indexOf(PC(b.code)));const g=st.gpl;
+ const addB=canM()?`<button class="btn tonal has-icon st" data-act="fn_price">${ms('add')}${t('fn_priceAdd')}</button>`:'';
+ const head_=`<div class="phone-note">${ms('call')}<div class="t-body-m">${t('fn_telNote')}</div></div>
+ <div class="card outlined fn-card"><div class="section-h" style="margin:0"><div style="min-width:0"><div class="t-title-m">${esc(g?g.name:t('fn_gplNoInfo'))}</div><div class="t-body-m muted">${esc(g?[g.addr,g.phone].join(' · '):t(canM()?'fn_gplNoInfoSub':'fn_gplAsk'))}</div>${g?`<div class="t-body-s muted">${esc(t('fn_gplEff',{d:fDay(g.eff)}))}</div>`:''}</div>${canM()?tbtn('fn_gplInfo',t('fn_edit')):''}</div>
+ <div class="btn-row">${items.length?`<button class="btn outlined has-icon st" data-act="fn_gpl">${ms('print')}${t('fn_gplPrint')}</button>`:''}${addB}</div></div>`;
+ if(!items.length)return head_+MH.emptyView('sell',t('fn_noPrices'),t(canM()?'fn_noPricesSub':'fn_noPricesAsk'),addB);
+ const row=x=>`<button class="li st" data-act="${canM()?'fn_price':'fn_noop'}" data-id="${x.id}" ${canM()?'':'aria-disabled="true"'}><span class="lead sq ${isCash(x.code)?'lo':'ter'}">${ms(isCash(x.code)?'payments':PC(x.code)[2]==='kafan'?'inventory_2':'room_service')}</span><span class="grow"><div class="t-body-l">${esc(x.name)}</div><div class="t-body-m muted">${esc(t('fn_pc_'+PC(x.code)[0])+(PC(x.code)[1]?' · FTC '+PC(x.code)[1]:''))}</div></span><span class="fn-tags">${x.active?'':`<span class="tag neutral">${t('fn_inactive')}</span>`}<span class="t-label-l num">${esc(priceOf(x))}</span></span></button>`;
+ const svc=items.filter(x=>!isCash(x.code)),cash=items.filter(x=>isCash(x.code));
+ return head_+`<section class="section"><div class="section-h"><div class="t-title-m">${t('fn_gplItems')}</div></div><div class="list">${svc.map(row).join('')||`<div class="empty">${t('fn_noneYet')}</div>`}</div></section>
+ <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_cashItems')}</div></div><p class="t-body-s muted">${t('fn_cashNote')}</p><div class="list">${cash.map(row).join('')||`<div class="empty">${t('fn_noneYet')}</div>`}</div></section>`}
+function priceDlg(id,err={},v){const x=id?st.prices.find(p=>p.id===id):null;v=v||(x?{code:x.code,name:x.name,price:x.cents/100,unit:x.unit,descr:x.descr,active:x.active}:{code:'basic',name:'',price:'',unit:'flat',descr:'',active:true});st.pv3=v;st.pid=id||null;
+ openDlg(head(t(id?'fn_priceEdit':'fn_priceAdd'))+`<div class="dlg-body"><div class="form">
+ ${sel('fn_pcCode',t('fn_pcCode'),PCODES.map(([k,f])=>[k,t('fn_pc_'+k)+(f?' · FTC '+f:'')]),v.code)}
+ ${inp('fn_pcName',t('fn_pcName'),v.name,err.name,'data-autofocus','',)}
+ <div class="row2">${inp('fn_pcPrice',t('fn_pcPrice'),v.price,err.price,'type="number" min="0" step="0.01" inputmode="decimal"')}${sel('fn_pcUnit',t('fn_pcUnit'),['flat','mile','hour'].map(u=>[u,t('fn_unitL_'+u)]),v.unit)}</div>
+ ${inp('fn_pcDescr',t('fn_pcDescr'),v.descr,'','',t('fn_pcDescrHelp'))}
+ ${id?tog('fn_pcAct',v.active,t('fn_pcActive'),t('fn_pcActiveHelp')):''}</div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_priceSave">${t('fn_save')}</button>`)}`)}
+function gplInfoDlg(err={},v){const g=st.gpl;v=v||(g?{name:g.name,addr:g.addr,phone:g.phone,eff:isoDay(g.eff)}:{name:orgName(),addr:'',phone:'',eff:isoDay(new Date())});
+ openDlg(head(t('fn_gplInfoT'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_gplInfoHelp')}</p><div class="form">${inp('fn_giName',t('fn_giName'),v.name,err.name,'data-autofocus')}${inp('fn_giAddr',t('fn_giAddr'),v.addr,err.addr)}<div class="row2">${inp('fn_giPhone',t('fn_phone'),v.phone,err.phone,'type="tel" dir="ltr"')}${inp('fn_giEff',t('fn_giEff'),v.eff,err.eff,'type="date"')}</div></div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_gplInfoSave">${t('fn_save')}</button>`)}`)}
+/* FTC-required wording (16 CFR 453.2-453.5). Kept in English: these are the federal disclosures as published. */
+const FTC_SEL='The goods and services shown below are those we can provide to our customers. You may choose only the items you desire. However, any funeral arrangements you select will include a charge for our basic services and overhead. If legal or other requirements mean you must buy any items you did not specifically ask for, we will explain the reason in writing on the statement we provide describing the funeral goods and services you selected.';
+const FTC_EMB='Except in certain special cases, embalming is not required by law. Embalming may be necessary, however, if you select certain funeral arrangements, such as a funeral with viewing. If you do not want embalming, you usually have the right to choose an arrangement that does not require you to pay for it, such as direct cremation or immediate burial.';
+const FTC_BASIC='This fee for our basic services and overhead will be added to the total cost of the funeral arrangements you select. (This fee is already included in our charges for direct cremations, immediate burials, and forwarding or receiving remains.)';
+const FTC_OBC='In most areas of the country, state or local law does not require that you buy a container to surround the casket in the grave. However, many cemeteries require that you have such a container so that the grave will not sink in. Either a grave liner or a burial vault will satisfy these requirements.';
+const FTC_SGS='Charges are only for those items that you selected or that are required. If we are required by law or by a cemetery or crematory to use any items, we will explain the reasons in writing below.';
+const FTC_SGS_EMB='If you selected a funeral that may require embalming, such as a funeral with viewing, you may have to pay for embalming. You do not have to pay for embalming you did not approve if you selected arrangements such as a direct cremation or immediate burial. If we charged for embalming, we will explain why below.';
+function genGpl(){const g=st.gpl||{name:orgName(),addr:'',phone:'',eff:null};const items=st.prices.filter(x=>x.active&&!isCash(x.code)).sort((a,b)=>PCODES.indexOf(PC(a.code))-PCODES.indexOf(PC(b.code)));
+ const disc={embalm:FTC_EMB,basic:FTC_BASIC,obc:FTC_OBC};
+ return `<div class="fn-doc-h" dir="ltr"><div class="t-title-s">${esc(g.name)}</div><div class="t-body-s">${esc(g.addr)} · ${esc(g.phone)}</div></div>
+ <div class="t-title-m" dir="ltr">General Price List</div><div class="t-body-s" dir="ltr">These prices are effective as of ${esc(g.eff?ymd(g.eff):'________')}.</div>
+ <div class="fn-bureau" dir="ltr">${esc(t('fn_gplPreneed'))}</div>
+ <p class="t-body-m" dir="ltr" style="margin:0">${esc(FTC_SEL)}</p>
+ <table class="fn-tbl" dir="ltr"><tbody>${items.map(x=>`<tr><td><b>${esc(x.name)}</b>${x.descr?`<div class="t-body-s">${esc(x.descr)}</div>`:''}${disc[x.code]?`<div class="t-body-s"><i>${esc(disc[x.code])}</i></div>`:''}</td><td class="num">${esc(priceOf(x))}</td></tr>`).join('')}</tbody></table>
+ <div class="t-body-s muted">${t('fn_gplPrintNote')}</div>`}
+function gplDlg(){openDlg(head(t('fn_gplPrint'))+`<div class="dlg-body"><div class="fn-print-doc" id="fn_printDoc">${genGpl()}</div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('fn_cancel')}</button><button class="btn filled has-icon st" data-act="fn_print">${ms('print')}${t('fn_print')}</button></div>`)}
+
+/* ---------- itemized statement (Statement of Funeral Goods and Services Selected) ---------- */
+const lineTotal=l=>(l.cents||0)*(l.qty||1)/100;
+function stmtBuckets(lines){const b={kafan:0,transport:0,plot:0,open:0,permit:0,other:0};for(const l of lines)b[PC(l.code)[2]]+=lineTotal(l);return b}
+function stmtDlg(err=''){const c=cOf(st.stmtId),S=st.stmt;const tot=lines=>lines.reduce((a,l)=>a+lineTotal(l),0);const T=tot(S.lines),f=+S.fund||0;
+ const avail_=st.prices.filter(x=>x.active);
+ openDlg(head(t('fn_stmtT')+' · '+esc(L(c.name)))+`<div class="dlg-body">${errBox(err)}
+ ${avail_.length?'':`<div class="fn-warn" role="note">${ms('info')}<span>${t(canM()?'fn_stmtNoPrices':'fn_stmtNoPricesAsk')}</span></div>`}
+ <div class="list">${S.lines.map((l,i)=>`<div class="li fn-line"><span class="lead sq ${isCash(l.code)?'lo':'ter'}">${ms(isCash(l.code)?'payments':'receipt')}</span><span class="grow"><div class="t-body-l">${esc(l.name)}</div><div class="t-body-s muted num">${esc((isCash(l.code)?t('fn_cashAdv')+' · ':'')+money(l.cents/100)+(l.qty>1?' × '+l.qty:''))}</div></span><b class="num">${money(lineTotal(l))}</b><button class="icon-btn st" data-act="fn_lineDel" data-i="${i}" aria-label="${esc(t('fn_remove')+': '+l.name)}">${ms('delete')}</button></div>`).join('')||`<div class="empty">${t('fn_stmtEmpty')}</div>`}</div>
+ <div class="form" style="margin-top:12px">${avail_.length?`<div class="fn-addrow">${sel('fn_lnPick',t('fn_lnPick'),[['',t('fn_choose')],...avail_.map(x=>[x.id,x.name+' · '+priceOf(x)])],'')}${inp('fn_lnQty',t('fn_qty'),'1','','type="number" min="1" max="999" inputmode="numeric"')}<button class="btn tonal st" data-act="fn_lineAdd">${t('fn_add')}</button></div>`:''}
+ <div class="fn-addrow">${inp('fn_caName',t('fn_caName'),'','','',t('fn_caHelp'))}${inp('fn_caAmt',t('fn_amount'),'','','type="number" min="0" step="0.01" inputmode="decimal"')}<button class="btn tonal st" data-act="fn_cashAdd">${t('fn_add')}</button></div>
+ <div class="total-row"><span class="t-body-m">${t('fn_total')}</span><b class="num">${money(T)}</b></div>
+ ${inp('fn_sFund',t('fn_fundAmt'),S.fund,'','type="number" min="0" step="0.01" inputmode="decimal"',t('fn_fundAvail',{a:money(bal()+c.fund)}))}
+ <div class="fn-amt" style="padding:0 16px"><span>${t('fn_famPays')}</span><b class="num">${money(Math.max(0,T-f))}</b></div>
+ ${tog('fn_sPaid',S.paid,t('fn_famPaid'))}
+ ${sel('fn_sSt',t('fn_status'),['ip','cp','fd'].map(x=>[x,t(x==='fd'?'fn_ds_given':'fn_ds_'+x)]),S.status)}</div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_stmtSave">${t('fn_save')}</button>`)}`)}
+const stmtKeep=()=>{const f=$('#fn_sFund');if(f)st.stmt.fund=f.value;const s_=$('#fn_sSt');if(s_)st.stmt.status=s_.value};
+function sgsLines(c,sig){const L_=c.lines,svc=L_.filter(l=>!isCash(l.code)),cash=L_.filter(l=>isCash(l.code));const sum=a=>a.reduce((x,l)=>x+lineTotal(l),0);
+ const rows=a=>a.map(l=>`<tr><td>${esc(l.name)}${l.qty>1?` × ${l.qty}`:''}</td><td class="num">${money(lineTotal(l))}</td></tr>`).join('');
+ return `<div class="fn-bureau">${t('fn_bureauNote')}</div><div class="t-title-m">${t('fn_sgsT')}</div><div class="t-body-m">${t('fn_sgsFor',{n:esc(L(c.name))})}</div>
+ <p class="t-body-s" dir="ltr" style="margin:0">${esc(FTC_SGS)}</p>
+ <table class="fn-tbl"><thead><tr><th>${t('fn_gsSel')}</th><th class="num">${t('fn_price')}</th></tr></thead><tbody>${rows(svc)}</tbody><tfoot><tr><th>${t('fn_subGs')}</th><th class="num">${money(sum(svc))}</th></tr></tfoot></table>
+ ${cash.length?`<table class="fn-tbl"><thead><tr><th>${t('fn_cashItems')}</th><th class="num">${t('fn_price')}</th></tr></thead><tbody>${rows(cash)}</tbody><tfoot><tr><th>${t('fn_subCash')}</th><th class="num">${money(sum(cash))}</th></tr></tfoot></table><div class="t-body-s muted">${t('fn_sgsCash')}</div>`:''}
+ <table class="fn-tbl"><tfoot><tr><th>${t('fn_total')}</th><th class="num">${money(total(c))}</th></tr><tr><td>${t('fn_fundCovers')}</td><td class="num">−${money(c.fund)}</td></tr><tr><th>${t('fn_famPays')}</th><th class="num">${money(famPays(c))}</th></tr></tfoot></table>
+ <p class="t-body-s" dir="ltr" style="margin:0">${esc(FTC_SGS_EMB)}</p>
+ <div><div class="t-label-m">${t('fn_reqExplain')}</div><div class="fn-sigline"></div></div>
+ ${sig(t('fn_sigRtc'))}${sig(t('fn_sigFd',{n:c.fd.name||'—',l:c.fd.lic||'—'}))}`}
+
+/* ---------- first call (on-call phone) ---------- */
+function fcCard(c){const f=c.fc;
+ return sideCard('phone_in_talk',t('fn_fcT'),f?`<div class="t-body-l">${esc(t('fn_fcFrom',{n:f.name,r:f.rel||'—'}))}</div><div class="t-body-m muted">${esc(dt(f.at)+' · '+t('fn_by',{n:f.by}))}</div>${f.addr?kv('location_on',t('fn_fcAddr'),esc(f.addr)):''}${f.ready?kv('schedule',t('fn_fcReady'),esc(dt(f.ready))):''}<div class="fn-tags">${f.hospice?`<span class="tag neutral">${t('fn_fcHospice')}</span>`:''}${f.stairs?`<span class="tag warn">${t('fn_fcStairs')}</span>`:''}${f.lbs?`<span class="tag neutral num">${t('fn_lbs',{n:f.lbs})}</span>`:''}${f.price?`<span class="tag info">${t('fn_fcPriceTag')}</span>`:''}</div>`:`<div class="t-body-m muted">${t('fn_fcNone')}</div>`,tbtn('fn_fcEdit',t(f?'fn_edit':'fn_fcRecord'),f?'edit':'add'))}
+function fcDlg(mode,err={},v){const c=mode==='edit'?cur():null,f=c&&c.fc;
+ v=v||(f?{cn:f.name,cp:f.phone,cr:f.rel,pron:f.pron,hospice:f.hospice,fcon:f.fcon,fph:f.fph,addr:f.addr,ready:loc16(f.ready),lbs:f.lbs??'',stairs:f.stairs,price:f.price,notes:f.notes,by:f.by,at:loc16(f.at)}
+  :{cn:'',cp:'',cr:'',pron:'',hospice:false,fcon:'',fph:'',addr:'',ready:'',lbs:'',stairs:false,price:false,notes:'',by:'',at:loc16(nowD()),name:'',g:'m',age:'',dod:isoDay(nowD()),tod:'',pt:'hosp',place:'',rel:'pending',cor:'unknown'});st.fv=v;st.fmode=mode;
+ const say=(n,txt)=>`<div class="fn-say"><span class="fn-sayn num">${n}</span><div class="t-body-m"><b>${t('fn_say')}</b> ${esc(txt)}</div></div>`;
+ openDlg(head(t(mode==='edit'?'fn_fcEditT':'fn_fcT'))+`<div class="dlg-body">${errBox(err._)}<div class="phone-note">${ms('gavel')}<div class="t-body-m">${t('fn_fcPriceRule')}</div></div><div class="form">
+ ${say(1,t('fn_fcS1',{org:orgName()}))}
+ ${inp('fn_fcCn',t('fn_fcCaller'),v.cn,err.cn,'data-autofocus autocomplete="off"')}<div class="row2">${inp('fn_fcCp',t('fn_phone'),v.cp,err.cp,'type="tel" dir="ltr"')}${inp('fn_fcCr',t('fn_relation'),v.cr,'','',t('fn_relHelp'))}</div>
+ ${tog('fn_fcT_',v.price,t('fn_fcPriceQ'),t('fn_fcPriceHelp'),'data-k="price"')}
+ ${mode==='edit'?'':`${say(2,t('fn_fcS2'))}
+ ${inp('fn_fcName',t('fn_fullName'),v.name,err.name,'autocomplete="off"')}
+ <div class="seg full" role="radiogroup" aria-label="${t('fn_gender')}">${['m','f'].map(x=>`<button class="st ${v.g===x?'on':''}" role="radio" aria-checked="${v.g===x}" data-act="fn_fcG" data-v="${x}">${v.g===x?ms('check'):''}${t(x==='m'?'fn_male':'fn_female')}</button>`).join('')}</div>
+ <div class="row2">${inp('fn_fcDod',t('fn_dod'),v.dod,err.dod,`type="date" max="${isoDay(nowD())}"`)}${inp('fn_fcTod',t('fn_tod'),v.tod,'','type="time"',t('fn_todHelp'))}</div>
+ <div class="row2">${inp('fn_fcAge',t('fn_age'),v.age,err.age,'type="number" min="0" max="120" inputmode="numeric"')}${sel('fn_fcPt',t('fn_placeType'),['hosp','home','care','other'].map(x=>[x,t('fn_pt_'+x)]),v.pt)}</div>
+ ${inp('fn_fcPlace',t('fn_placeName'),v.place,'')}`}
+ ${say(3,t('fn_fcS3'))}
+ ${inp('fn_fcPron',t('fn_fcPron'),v.pron,'','',t('fn_fcPronHelp'))}
+ ${tog('fn_fcT_',v.hospice,t('fn_fcHospiceQ'),'','data-k="hospice"')}
+ ${mode==='edit'?'':`<div class="row2">${sel('fn_fcCor',t('fn_corQ'),[['unknown',t('fn_c_corUnk')],['no',t('fn_c_corNo')],['yes',t('fn_c_corRep')]],v.cor)}${sel('fn_fcRel',t('fn_relLbl'),['pending','released','coroner'].map(x=>[x,t('fn_rel_'+x)]),v.rel)}</div>`}
+ ${say(4,t('fn_fcS4'))}
+ ${inp('fn_fcAddr',t('fn_fcAddr'),v.addr,'','',t('fn_fcAddrHelp'))}<div class="row2">${inp('fn_fcFcon',t('fn_fcFcon'),v.fcon,'')}${inp('fn_fcFph',t('fn_fcFph'),v.fph,'','type="tel" dir="ltr"')}</div>
+ <div class="row2">${inp('fn_fcReady',t('fn_fcReady'),v.ready,'','type="datetime-local"')}${inp('fn_fcLbs',t('fn_fcLbs'),v.lbs,err.lbs,'type="number" min="1" max="1499" inputmode="numeric"',t('fn_fcLbsHelp'))}</div>
+ ${tog('fn_fcT_',v.stairs,t('fn_fcStairsQ'),'','data-k="stairs"')}
+ ${say(5,t('fn_fcS5'))}
+ <label class="tf"><textarea id="fn_fcNotes" maxlength="500" style="height:72px">${esc(v.notes)}</textarea><span class="lbl">${t('fn_noteOpt')}</span></label>
+ <div class="row2">${sel('fn_fcBy',t('fn_fcBy'),PEOPLE(v.by),v.by,err.by)}${inp('fn_fcAt',t('fn_fcAt'),v.at,err.at,'type="datetime-local"')}</div></div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_fcSave">${t(mode==='edit'?'fn_save':'fn_fcOpen')}</button>`)}`)}
+const fcVals=()=>{const v=st.fv,g=id=>$('#'+id)?val(id):undefined,set=(k,id)=>{const x=g(id);if(x!==undefined)v[k]=x};
+ [['cn','fn_fcCn'],['cp','fn_fcCp'],['cr','fn_fcCr'],['name','fn_fcName'],['dod','fn_fcDod'],['tod','fn_fcTod'],['age','fn_fcAge'],['pt','fn_fcPt'],['place','fn_fcPlace'],['pron','fn_fcPron'],['cor','fn_fcCor'],['rel','fn_fcRel'],['addr','fn_fcAddr'],['fcon','fn_fcFcon'],['fph','fn_fcFph'],['ready','fn_fcReady'],['lbs','fn_fcLbs'],['notes','fn_fcNotes'],['by','fn_fcBy'],['at','fn_fcAt']].forEach(([k,id])=>set(k,id));return v};
+
+/* ---------- arrangement conference ---------- */
+function arrCard(c){const a=c.arr;
+ return sideCard('event_note',t('fn_arrT'),a?`<div class="t-body-l">${esc(dt(a.at))}</div>${a.who?`<div class="t-body-m muted">${esc(a.who)}</div>`:''}<div class="fn-tags"><span class="tag ${a.gplAt?'ok':'warn'}">${t(a.gplAt?'fn_arrGplYes':'fn_arrGplNo')}</span><span class="tag ${a.guideAt?'ok':'warn'}">${t(a.guideAt?'fn_arrGuideYes':'fn_arrGuideNo')}</span><span class="tag ${a.emb==='unknown'?'warn':'neutral'}">${t('fn_emb_'+a.emb)}</span><span class="tag neutral">${t('fn_box2_'+a.box)}</span></div>`:`<div class="t-body-m muted">${t('fn_arrNone')}</div>`,tbtn('fn_arr',t(a?'fn_edit':'fn_arrStart'),a?'edit':'add'))}
+function arrDlg(err={},v){const c=cur(),a=c.arr;
+ v=v||(a?{at:loc16(a.at),who:a.who,gpl:!!a.gplAt,gplAt:a.gplAt,guide:!!a.guideAt,guideAt:a.guideAt,emb:a.emb,view:a.view,box:a.box,pay:a.pay,ann:a.ann,notes:a.notes}:{at:loc16(nowD()),who:'',gpl:c.gpl,gplAt:null,guide:false,guideAt:null,emb:'unknown',view:'none',box:c.box==='container'?'alt':'shroud',pay:'',ann:true,notes:''});st.av=v;
+ openDlg(head(t('fn_arrT'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_arrHelp')}</p><div class="form">
+ <div class="row2">${inp('fn_aAt',t('fn_arrAt'),v.at,err.at,'type="datetime-local"')}${inp('fn_aWho',t('fn_arrWho'),v.who,'','',t('fn_arrWhoHelp'))}</div>
+ <div class="t-title-s">${t('fn_arrStart1')}</div>
+ ${tog('fn_aT',v.gpl,t('fn_arrGplQ'),t('fn_arrGplHelp'),'data-k="gpl"')}
+ ${tog('fn_aT',v.guide,t('fn_arrGuideQ'),t('fn_arrGuideHelp'),'data-k="guide"')}
+ <div class="t-title-s">${t('fn_arrChoices')}</div>
+ ${sel('fn_aEmb',t('fn_arrEmb'),['unknown','declined','approved'].map(x=>[x,t('fn_emb_'+x)]),v.emb,'')}<div class="t-body-s muted" style="margin-top:-8px;padding:0 16px">${t('fn_arrEmbHelp')}</div>
+ <div class="row2">${sel('fn_aView',t('fn_arrView'),['none','family'].map(x=>[x,t('fn_view_'+x)]),v.view)}${sel('fn_aBox',t('fn_arrBox'),['shroud','alt','casket'].map(x=>[x,t('fn_box2_'+x)]),v.box)}</div>
+ ${sel('fn_aPay',t('fn_arrPay'),[['',t('fn_choose')],...['family','fund','mixed'].map(x=>[x,t('fn_pay_'+x)])],v.pay)}
+ ${tog('fn_aT',v.ann,t('fn_arrAnn'),'','data-k="ann"')}
+ <label class="tf"><textarea id="fn_aNotes" maxlength="1000" style="height:88px">${esc(v.notes)}</textarea><span class="lbl">${t('fn_arrNotes')}</span><span class="help">${t('fn_arrNotesHelp')}</span></label></div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_arrSave">${t('fn_save')}</button>`)}`)}
+const arrVals=()=>Object.assign(st.av,{at:val('fn_aAt'),who:val('fn_aWho'),emb:val('fn_aEmb'),view:val('fn_aView'),box:val('fn_aBox'),pay:val('fn_aPay'),notes:val('fn_aNotes')});
+
+/* ---------- destination and repatriation ---------- */
+const REP=[['receiver','both'],['certs','both'],['permit','both'],['airline','both'],['container','both'],['consulate','intl'],['translate','intl'],['noncom','intl'],['transit','intl'],['embalm','intl',1],['escort','both']];
+const repItems=c=>REP.filter(([,w])=>w==='both'||c.dest.kind==='intl');
+const repOpen=c=>repItems(c).filter(([k])=>!c.chk['rep:'+k]).length;
+function destCard(c){const d=c.dest;
+ return sideCard('flight_takeoff',t('fn_destT'),d.kind==='local'?`<div class="t-body-m muted">${t('fn_dest_local')}</div>`:`<div class="t-body-l">${esc(t('fn_dest_'+d.kind)+' · '+d.place)}</div>${d.recv?`<div class="t-body-m muted">${esc(d.recv)}</div>`:''}<div class="fn-tags"><span class="tag ${repOpen(c)?'warn':'ok'}">${esc(repOpen(c)?t('fn_c_repOpen',{n:repOpen(c)}):t('fn_c_repDone'))}</span></div>`,tbtn('fn_dest',t('fn_change')))}
+function destDlg(err={},v){const c=cur(),d=c.dest;v=v||{kind:d.kind,place:d.place,cons:d.cons,air:d.air,flt:d.flt,recv:d.recv};st.dv=v;
+ openDlg(head(t('fn_destT'))+`<div class="dlg-body"><div class="form">
+ <div class="seg full" role="radiogroup" aria-label="${t('fn_destT')}">${['local','oos','intl'].map(x=>`<button class="st ${v.kind===x?'on':''}" role="radio" aria-checked="${v.kind===x}" data-act="fn_dK" data-v="${x}">${v.kind===x?ms('check'):''}${t('fn_destS_'+x)}</button>`).join('')}</div>
+ ${v.kind==='local'?`<div class="t-body-m muted">${t('fn_dest_localHelp')}</div>`:`${inp('fn_dPlace',t(v.kind==='intl'?'fn_dCountry':'fn_dState'),v.place,err.place,'data-autofocus')}${inp('fn_dRecv',t('fn_dRecv'),v.recv,'')}
+ ${v.kind==='intl'?inp('fn_dCons',t('fn_dCons'),v.cons,'','',t('fn_dConsHelp')):''}<div class="row2">${inp('fn_dAir',t('fn_dAir'),v.air,'')}${inp('fn_dFlt',t('fn_dFlt'),v.flt,'','dir="ltr"')}</div>`}</div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_destSave">${t('fn_save')}</button>`)}`)}
+const destVals=()=>{const v=st.dv;[['place','fn_dPlace'],['recv','fn_dRecv'],['cons','fn_dCons'],['air','fn_dAir'],['flt','fn_dFlt']].forEach(([k,id])=>{if($('#'+id))v[k]=val(id)});return v};
+function repTab(c){const items=repItems(c),done=items.filter(([k])=>c.chk['rep:'+k]).length,r=RULE('r_rep');
+ return `${disclaimer()}<div class="card outlined fn-card"><div class="t-title-s">${esc(t('fn_dest_'+c.dest.kind)+' · '+c.dest.place)}</div><div class="t-body-m muted">${esc([c.dest.recv,c.dest.cons,[c.dest.air,c.dest.flt].filter(Boolean).join(' ')].filter(Boolean).join(' · ')||t('fn_destNoDetails'))}</div><div class="t-body-s">${L(r.m)?esc(L(r.m)):''}</div>${citeLinks(r)}</div>
+ <div class="section-h section"><div><div class="t-title-m">${t('fn_repT')}</div><div class="t-body-m muted num">${t('fn_compN',{a:done,b:items.length})}</div></div></div>
+ <div class="list">${items.map(([k,,fq])=>{const x=c.chk['rep:'+k];return `<button class="check-row st fn-rep" role="checkbox" aria-checked="${!!x}" data-act="fn_repT" data-k="${k}"><span class="cb ${x?'on':''}">${x?ms('check'):''}</span><span class="grow" style="flex:1"><span class="t-body-l">${t('fn_rep_'+k)}</span><br><span class="t-body-s muted">${esc(x?t('fn_doneBy',{n:x.by,d:dt(x.at)}):t('fn_repH_'+k))}</span>${fq?`<br><span class="tag warn">${ms('help','sm')}${t('fn_askScholar')}</span>`:''}</span></button>`}).join('')}</div>
+ <section class="section"><div class="section-h"><div class="t-title-m">${t('fn_faqihT')}</div></div><div class="card outlined fn-card"><p class="t-body-m" style="margin:0">${t('fn_faqihIntro')}</p><ol class="t-body-m fn-ul">${[1,2,3].map(i=>`<li>${t('fn_fq'+i)}</li>`).join('')}</ol></div></section>`}
+
+/* ---------- deeds (interment rights) ---------- */
+const deedsOf=(secId,n)=>st.deeds.filter(d=>d.secId===secId&&d.n===n).sort((a,b)=>a.at-b.at);
+const activeDeed=(secId,n)=>st.deeds.find(d=>d.secId===secId&&d.n===n&&d.status==='active');
+function deedBlock(p){const ds=deedsOf(p.secId,p.n),a=activeDeed(p.secId,p.n);
+ return `<div class="divider" style="margin:16px 0"></div><div class="section-h" style="margin:0"><div class="t-title-s">${t('fn_deedT')}</div>${canM()?(a?`<button class="btn text has-icon st" data-act="fn_deedXfer" data-id="${a.id}">${ms('swap_horiz')}${t('fn_deedXfer')}</button>`:`<button class="btn text has-icon st" data-act="fn_deedNew" data-id="${p.id}">${ms('add')}${t('fn_deedNew')}</button>`):''}</div>
+ <div class="list">${ds.slice().reverse().map(d=>`<div class="li"><span class="lead sq ${d.status==='active'?'pri':'lo'}">${ms('description')}</span><span class="grow"><div class="t-body-l">${esc(d.owner)}</div><div class="t-body-s muted num">${esc([t('fn_deedNo',{n:d.no}),fDay(d.at),d.prev?t('fn_deedFrom',{n:d.prev}):'',d.spouse==='yes'?t('fn_spouseYes'):''].filter(Boolean).join(' · '))}</div></span><span class="tag ${d.status==='active'?'ok':'neutral'}">${t('fn_dst_'+d.status)}</span></div>`).join('')||`<div class="empty" style="padding:8px">${t('fn_deedNone')}</div>`}</div>`}
+function deedDlg(mode,ref,err={},v){const r=RULE('r_deed');v=v||{no:'',owner:'',phone:'',at:isoDay(nowD()),spouse:'na',note:''};st.deedRef={mode,ref};
+ const p=mode==='new'?pOf(ref):null,old=mode==='xfer'?st.deeds.find(d=>d.id===ref):null;
+ openDlg(head(t(mode==='new'?'fn_deedNew':'fn_deedXfer')+' · '+esc(p?plotLbl(p.id):old?t('fn_plotLbl',{s:(secOf(old.secId)||{code:''}).code,n:old.n}):''))+`<div class="dlg-body">${old?`<p class="t-body-m" style="margin:0 0 12px">${esc(t('fn_deedXferFrom',{o:old.owner,n:old.no}))}</p>`:''}<div class="form">
+ <div class="row2">${inp('fn_dNo',t('fn_deedNoL'),v.no,err.no,'data-autofocus')}${inp('fn_dAt',t('fn_deedAt'),v.at,err.at,'type="date"')}</div>
+ ${inp('fn_dOwner',t(old?'fn_deedNewOwner':'fn_deedOwner'),v.owner,err.owner)}${inp('fn_dPhone',t('fn_phone'),v.phone,'','type="tel" dir="ltr"')}
+ ${old?sel('fn_dSp',t('fn_spouseQ'),[['na',t('fn_spouseNa')],['yes',t('fn_spouseYes')]],v.spouse):''}
+ ${inp('fn_dNote',t('fn_noteOpt'),v.note,'')}
+ <div class="t-body-s muted">${esc(L(r.m))}</div>${citeLinks(r)}</div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_deedSave">${t('fn_save')}</button>`)}`)}
+function deedsSection(){const ds=st.deeds.filter(d=>d.status==='active');
+ return `<section class="section"><div class="section-h"><div class="t-title-m">${t('fn_deedsT')}</div></div><div class="list">${ds.map(d=>{const so=secOf(d.secId);return listItem({icon:'description',tone:'pri',sq:true,title:d.owner,sub:t('fn_plotLbl',{s:so?so.code:'',n:d.n})+' · '+t('fn_deedNo',{n:d.no}),act:'fn_plot',data:{id:d.secId+':'+d.n}})}).join('')||`<div class="empty">${t('fn_deedsNone')}</div>`}</div></section>`}
+
+/* ---------- vehicle inspections and service ---------- */
+const VCHECK=['lights','tires','brakes','fluids','cot','clean','docs'];
+const logsOf=id=>st.vlogs.filter(x=>x.veh===id).sort((a,b)=>b.at-a.at);
+function lastInsp(v){const l=logsOf(v.id).find(x=>x.kind==='inspect');const stale=!l||nowD()-l.at>DAY;
+ return `<div class="fn-tags">${l?`<span class="tag ${l.passed?(stale?'warn':'ok'):'bad'}">${ms(l.passed?'fact_check':'report','sm')}${esc(t(l.passed?'fn_inspOk':'fn_inspBad',{d:dt(l.at)}))}</span>`:`<span class="tag warn">${t('fn_inspNone')}</span>`}${v.svc&&v.svc<nowD()?`<span class="tag bad">${t('fn_svcOver')}</span>`:''}</div>`}
+function vLogDlg(id,err={},v){const vh=vOf(id);v=v||{kind:'inspect',at:loc16(nowD()),miles:vh.miles??'',ok:Object.fromEntries(VCHECK.map(k=>[k,true])),cost:'',svc:vh.svc?isoDay(vh.svc):'',by:'',note:'',out:vh.maint};st.lv=v;st.lvId=id;
+ const failed=VCHECK.filter(k=>!v.ok[k]);
+ openDlg(head(t('fn_vLogT')+' · '+esc(L(vh.name)))+`<div class="dlg-body">${errBox(err._)}<div class="form">
+ <div class="seg full" role="radiogroup" aria-label="${t('fn_vLogKind')}">${['inspect','service','repair'].map(x=>`<button class="st ${v.kind===x?'on':''}" role="radio" aria-checked="${v.kind===x}" data-act="fn_lK" data-v="${x}">${v.kind===x?ms('check'):''}${t('fn_lk_'+x)}</button>`).join('')}</div>
+ <div class="row2">${inp('fn_lAt',t('fn_when'),v.at,err.at,'type="datetime-local"')}${inp('fn_lMiles',t('fn_vMilesNow'),v.miles,err.miles,'type="number" min="0" inputmode="numeric"')}</div>
+ ${v.kind==='inspect'?`<div class="t-body-s muted">${t('fn_inspHelp')}</div>${VCHECK.map(k=>`<button class="check-row st" role="checkbox" aria-checked="${!!v.ok[k]}" data-act="fn_lC" data-k="${k}"><span class="cb ${v.ok[k]?'on':''}">${v.ok[k]?ms('check'):''}</span><span class="grow" style="flex:1">${t('fn_vc_'+k)}</span></button>`).join('')}
+  ${failed.length?`<div class="fn-warn" role="alert">${ms('warning')}<span>${t('fn_inspFailNote')}</span></div>`:''}`:`<div class="row2">${inp('fn_lCost',t('fn_lCost'),v.cost,err.cost,'type="number" min="0" step="0.01" inputmode="decimal"')}${inp('fn_lSvc',t('fn_vSvc'),v.svc,'','type="date"')}</div>`}
+ ${sel('fn_lBy',t('fn_staff'),[['',t('fn_choose')],...st.staff.map(s=>[s.n.en,L(s.n)])],v.by,err.by||(st.staff.length?'':t('fn_noStaffYet')))}
+ ${inp('fn_lNote',t('fn_noteOpt'),v.note,'')}
+ ${tog('fn_lOut',v.out,t('fn_lOut'),t('fn_lOutHelp'))}</div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_vLogSave">${t('fn_save')}</button>`)}`)}
+const lvVals=()=>{const v=st.lv;[['at','fn_lAt'],['miles','fn_lMiles'],['cost','fn_lCost'],['svc','fn_lSvc'],['by','fn_lBy'],['note','fn_lNote']].forEach(([k,id])=>{if($('#'+id))v[k]=val(id)});return v};
+function vHistDlg(id){const vh=vOf(id),ls=logsOf(id);
+ openDlg(head(t('fn_vHistT')+' · '+esc(L(vh.name)))+`<div class="dlg-body"><div class="list">${ls.map(l=>`<div class="li"><span class="lead ${l.passed?'pri':'hi'}">${ms(l.kind==='inspect'?(l.passed?'fact_check':'report'):'build')}</span><span class="grow"><div class="t-body-l">${t('fn_lk_'+l.kind)}${l.kind==='inspect'?' · '+t(l.passed?'fn_pass':'fn_failed'):''}</div><div class="t-body-m muted num">${esc([dt(l.at),l.miles!=null?t('fn_miles',{n:l.miles.toLocaleString('en-US')}):'',l.cost?money(l.cost):'',t('fn_by',{n:l.by})].filter(Boolean).join(' · '))}</div>${l.failed.length?`<div class="t-body-s fn-need">${esc(l.failed.map(k=>t('fn_vc_'+k)).join(', '))}</div>`:''}${l.note?`<div class="t-body-s muted">${esc(l.note)}</div>`:''}</span></div>`).join('')||`<div class="empty">${t('fn_vHistNone')}</div>`}</div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('fn_close')}</button><button class="btn filled has-icon st" data-act="fn_vLog" data-id="${id}">${ms('fact_check')}${t('fn_vLogBtn')}</button></div>`)}
+
+/* ---------- nearest cemetery: optional device location ---------- */
+const canGeo=()=>!!(navigator.geolocation&&window.isSecureContext);
+
+const A3={
+ fn_noop:()=>{},
+ fn_close:()=>closeDlg(),
+ fn_price:d=>{if(!canM())return fail(t('fn_needManage'));priceDlg(d.id||null)},
+ fn_pcAct:(d,el)=>flip(st.pv3,'active',el),
+ fn_priceSave:async(d,el)=>{const v=Object.assign(st.pv3,{code:val('fn_pcCode'),name:val('fn_pcName'),price:val('fn_pcPrice'),unit:val('fn_pcUnit'),descr:val('fn_pcDescr')}),e={};
+  if(!v.name)e.name=t('fn_err_name');if(v.price===''||!(+v.price>=0))e.price=t('fn_err_price');if(Object.keys(e).length)return priceDlg(st.pid,e,v);
+  const vars={code:v.code,name:v.name,priceCents:cents(v.price),unit:v.unit,descr:v.descr||null};
+  await mut(st.pid?'FnUpdatePriceItem':'FnAddPriceItem',st.pid?{id:st.pid,...vars,active:!!v.active}:vars,{btn:el,close:true,success:t('fn_priceSaved'),icon:'sell'})},
+ fn_gplInfo:()=>gplInfoDlg(),
+ fn_gplInfoSave:async(d,el)=>{const v={name:val('fn_giName'),addr:val('fn_giAddr'),phone:val('fn_giPhone'),eff:val('fn_giEff')},e={};if(!v.name)e.name=t('fn_err_name');if(!v.addr)e.addr=t('fn_err_addr');if(digits(v.phone)<10)e.phone=t('fn_err_phone');if(!v.eff)e.eff=t('fn_err_date');
+  if(Object.keys(e).length)return gplInfoDlg(e,v);await mut('FnSaveGplInfo',{providerName:v.name,address:v.addr,phone:v.phone,effectiveDate:v.eff},{btn:el,close:true,success:t('fn_gplSaved')})},
+ fn_gpl:()=>gplDlg(),
+ fn_stmt:()=>{const c=st.caseId&&cur()||cOf(st.costId);if(!c)return;st.stmtId=c.id;st.stmt={lines:(c.lines||[]).map(l=>({...l})),fund:c.fund||'',paid:c.paid,status:['cp','fd'].includes(c.docs.sgs)?c.docs.sgs:'ip'};stmtDlg()},
+ fn_lineAdd:()=>{stmtKeep();const id=val('fn_lnPick'),q=Math.round(+val('fn_lnQty')||1);if(!id)return stmtDlg(t('fn_err_pick'));if(!(q>=1&&q<=999))return stmtDlg(t('fn_err_qty'));
+  const x=st.prices.find(p=>p.id===id);st.stmt.lines.push({code:x.code,name:x.name,cents:x.cents,qty:q});stmtDlg()},
+ fn_cashAdd:()=>{stmtKeep();const n=val('fn_caName'),a=val('fn_caAmt');if(!n)return stmtDlg(t('fn_err_caName'));if(a===''||!(+a>=0))return stmtDlg(t('fn_err_price'));st.stmt.lines.push({code:'cother',name:n,cents:cents(a),qty:1});stmtDlg()},
+ fn_lineDel:d=>{stmtKeep();st.stmt.lines.splice(+d.i,1);stmtDlg()},
+ fn_sPaid:(d,el)=>flip(st.stmt,'paid',el),
+ fn_stmtSave:async(d,el)=>{stmtKeep();const c=cOf(st.stmtId),S=st.stmt,b=stmtBuckets(S.lines),T=Object.values(b).reduce((x,y)=>x+y,0),f=S.fund===''?0:+S.fund;
+  if(!isFinite(f)||f<0)return stmtDlg(t('fn_err_neg'));if(f>T)return stmtDlg(t('fn_err_fund'));if(f>bal()+c.fund)return stmtDlg(t('fn_err_bal',{a:money(bal()+c.fund)}));
+  await mut('FnSaveStatement',{caseId:c.id,lines:{lines:S.lines.map(l=>({code:l.code,name:l.name,cents:l.cents,qty:l.qty}))},status:S.status,...bucketVars(b),fundCents:cents(f),familyPaid:!!S.paid},{btn:el,close:true,success:t('fn_stmtSaved'),icon:'receipt_long'})},
+ fn_fc:()=>{if(!canE())return;fcDlg('new')},
+ fn_fcEdit:()=>fcDlg('edit'),
+ fn_fcT_:(d,el)=>{fcVals();flip(st.fv,d.k,el)},
+ fn_fcG:d=>{fcVals();st.fv.g=d.v;fcDlg(st.fmode,{},st.fv)},
+ fn_fcSave:async(d,el)=>{const v=fcVals(),m=st.fmode,e={};
+  if(!v.cn)e.cn=t('fn_err_name');if(digits(v.cp)<10)e.cp=t('fn_err_phone');if(!v.by)e.by=t('fn_err_by');if(!v.at)e.at=t('fn_err_when');else if(new Date(v.at)>new Date(+nowD()+6e4))e.at=t('fn_err_future');
+  if(v.lbs!==''&&v.lbs!=null&&!(+v.lbs>0&&+v.lbs<1500))e.lbs=t('fn_err_lbs');
+  if(m==='new'){if(!v.name)e.name=t('fn_err_name');if(v.age!==''&&(!(+v.age>=0&&+v.age<=120)||!Number.isInteger(+v.age)))e.age=t('fn_err_age');if(!v.dod||v.dod>isoDay(nowD()))e.dod=t('fn_err_dod')}
+  if(Object.values(e).some(Boolean))return fcDlg(m,e,v);
+  const fcv={receivedAt:new Date(v.at).toISOString(),takenBy:v.by,callerName:v.cn,callerPhone:v.cp,callerRelation:v.cr||null,pronouncedBy:v.pron||null,hospice:!!v.hospice,facilityContact:v.fcon||null,facilityPhone:v.fph||null,pickupAddress:v.addr||null,readyAt:isoOrNull(v.ready),weightLbs:intOrNull(v.lbs),stairs:!!v.stairs,priceAsked:!!v.price,notes:v.notes||null};
+  if(m==='edit')return mut('FnSaveFirstCall',{caseId:cur().id,...fcv},{btn:el,close:true,success:t('fn_fcSaved')});
+  let died=v.tod?new Date(v.dod+'T'+v.tod):v.dod===isoDay(nowD())?nowD():new Date(v.dod+'T12:00');if(died>nowD())died=nowD();
+  const rel=v.cor==='yes'&&v.rel==='pending'?'coroner':v.rel;
+  const r=await mut('FnFirstCall',{name:v.name,gender:v.g,age:v.age===''?null:+v.age,diedAt:died.toISOString(),placeType:v.pt,placeName:v.place||null,releaseStatus:rel,coronerStatus:v.cor,...fcv},{btn:el,close:true,success:t('fn_fcOpened'),icon:'phone_in_talk'});
+  if(r&&r.fnCase_insert){st.caseId=r.fnCase_insert.id;st.ctab='over';go('funeral')}},
+ fn_arr:()=>arrDlg(),
+ fn_aT:(d,el)=>{arrVals();flip(st.av,d.k,el);if(d.k==='gpl')st.av.gplAt=st.av.gpl?(st.av.gplAt||nowD()):null;if(d.k==='guide')st.av.guideAt=st.av.guide?(st.av.guideAt||nowD()):null},
+ fn_arrSave:async(d,el)=>{const v=arrVals(),e={};if(!v.at)e.at=t('fn_err_when');else if(new Date(v.at)>new Date(+nowD()+6e4))e.at=t('fn_err_future');if(e.at)return arrDlg(e,v);
+  const gplAt=v.gpl?(v.gplAt||nowD()):null,guideAt=v.guide?(v.guideAt||nowD()):null;
+  await mut('FnSaveArrangement',{caseId:cur().id,heldAt:new Date(v.at).toISOString(),attendees:v.who||null,gplGivenAt:gplAt?new Date(gplAt).toISOString():null,guideGivenAt:guideAt?new Date(guideAt).toISOString():null,embalming:v.emb,viewing:v.view,container:v.box,payment:v.pay||null,announceOk:!!v.ann,notes:v.notes||null,gplGiven:!!v.gpl},{btn:el,close:true,success:t('fn_arrSaved'),icon:'event_note'})},
+ fn_dest:()=>destDlg(),
+ fn_dK:d=>{destVals();st.dv.kind=d.v;destDlg({},st.dv)},
+ fn_destSave:async(d,el)=>{const v=destVals();if(v.kind!=='local'&&!v.place)return destDlg({place:t(v.kind==='intl'?'fn_err_country':'fn_err_state')},v);const loc=v.kind==='local';
+  const r=await mut('FnSetDestination',{caseId:cur().id,destKind:v.kind,destPlace:loc?null:v.place,repConsulate:loc||v.kind!=='intl'?null:(v.cons||null),repAirline:loc?null:(v.air||null),repFlight:loc?null:(v.flt||null),repReceiver:loc?null:(v.recv||null)},{btn:el,close:true,success:t('fn_destSaved'),icon:'flight_takeoff'});
+  if(r&&!loc){st.ctab='rep';render()}},
+ fn_repT:async(d,el)=>{const c=cur(),on=!!c.chk['rep:'+d.k];await mut(on?'FnUncheckItem':'FnCheckItem',on?{caseId:c.id,list:'rep',item:d.k}:{caseId:c.id,list:'rep',item:d.k,note:null},{btn:el,success:t(on?'fn_repUndone':'fn_repDone',{s:t('fn_rep_'+d.k)})})},
+ fn_ret:()=>{const c=cur();if(!c.steps.burial.at)return fail(t('fn_c_retAfter'));openDlg(head(t('fn_retT'))+`<div class="dlg-body"><p class="t-body-m" style="margin:0 0 12px">${t('fn_retHelp')}</p><div class="form">${inp('fn_rAt',t('fn_retAt'),loc16(nowD()),'','type="datetime-local"')}</div>${citeLinks(RULE('r_ret'))}</div>${foot(`<button class="btn filled st" data-act="fn_retSave">${t('fn_save')}</button>`)}`)},
+ fn_retSave:async(d,el)=>{const v=val('fn_rAt');if(!v||new Date(v)>new Date(+nowD()+6e4))return snack(t('fn_err_future'),'error');await mut('FnPermitReturned',{caseId:cur().id,at:new Date(v).toISOString()},{btn:el,close:true,success:t('fn_retSaved')})},
+ fn_deedNew:d=>deedDlg('new',d.id),
+ fn_deedXfer:d=>deedDlg('xfer',d.id),
+ fn_deedSave:async(d,el)=>{const {mode,ref}=st.deedRef,v={no:val('fn_dNo'),at:val('fn_dAt'),owner:val('fn_dOwner'),phone:val('fn_dPhone'),spouse:$('#fn_dSp')?val('fn_dSp'):'na',note:val('fn_dNote')},e={};
+  if(!v.no)e.no=t('fn_err_deedNo');else if(st.deeds.some(x=>x.no.toLowerCase()===v.no.toLowerCase()))e.no=t('fn_err_deedDup');if(!v.owner)e.owner=t('fn_err_name');if(!v.at)e.at=t('fn_err_date');
+  if(Object.keys(e).length)return deedDlg(mode,ref,e,v);
+  if(mode==='new'){const p=pOf(ref);return mut('FnIssueDeed',{sectionId:p.secId,number:p.n,deedNo:v.no,ownerName:v.owner,ownerPhone:v.phone||null,issuedAt:v.at,note:v.note||null},{btn:el,close:true,success:t('fn_deedSaved'),icon:'description'})}
+  await mut('FnTransferDeed',{deedId:ref,deedNo:v.no,ownerName:v.owner,ownerPhone:v.phone||null,issuedAt:v.at,spouseConsent:v.spouse,note:v.note||null},{btn:el,close:true,success:t('fn_deedXferSaved'),icon:'swap_horiz'})},
+ fn_vLog:d=>{if(!st.staff.length)return fail(t('fn_noStaffYet'));vLogDlg(d.id)},
+ fn_vHist:d=>vHistDlg(d.id),
+ fn_lK:d=>{lvVals();st.lv.kind=d.v;vLogDlg(st.lvId,{},st.lv)},
+ fn_lC:d=>{lvVals();st.lv.ok[d.k]=!st.lv.ok[d.k];if(!st.lv.ok[d.k])st.lv.out=true;vLogDlg(st.lvId,{},st.lv)},
+ fn_lOut:(d,el)=>{lvVals();flip(st.lv,'out',el)},
+ fn_vLogSave:async(d,el)=>{const v=lvVals(),vh=vOf(st.lvId),e={};if(!v.at)e.at=t('fn_err_when');else if(new Date(v.at)>new Date(+nowD()+6e4))e.at=t('fn_err_future');
+  if(v.miles!==''&&!(+v.miles>=0))e.miles=t('fn_err_neg');if(v.kind!=='inspect'&&v.cost!==''&&!(+v.cost>=0))e.cost=t('fn_err_neg');if(!v.by)e.by=t('fn_err_staff');
+  if(Object.keys(e).length)return vLogDlg(st.lvId,e,v);const failed=v.kind==='inspect'?VCHECK.filter(k=>!v.ok[k]):[];
+  if(st.lv.out&&!vh.maint&&st.trips.some(x=>x.veh===vh.id&&!['deliv','cancel'].includes(x.status)))return vLogDlg(st.lvId,{_:t('fn_vHasTrips')},v);
+  const miles=v.miles===''?null:Math.round(+v.miles);
+  await mut('FnLogVehicle',{vehicleId:vh.id,kind:v.kind,at:new Date(v.at).toISOString(),miles,passed:!failed.length,failed:failed.length?failed.join(','):null,costCents:v.kind==='inspect'||v.cost===''?0:cents(v.cost),staffName:v.by,note:v.note||null,
+   vehicleMiles:miles!=null&&(vh.miles==null||miles>=vh.miles)?miles:(vh.miles??null),serviceDue:v.kind==='inspect'?(vh.svc?isoDay(vh.svc):null):(v.svc||null),inMaintenance:!!st.lv.out},{btn:el,close:true,success:t(failed.length?'fn_inspSavedBad':'fn_vLogSaved'),icon:'fact_check'})},
+ fn_tCancel:async(d,el)=>{const x=st.trips.find(y=>y.id===d.id);if(!x||x.status!=='sched')return;await mut('FnCancelTrip',{tripId:x.id},{btn:el,success:t('fn_tripCancelled'),icon:'event_busy'})},
+ fn_geo:(d,el)=>{const D=st.dir;D.err='';if(!canGeo()){D.err=t('fn_geoNo');return render()}el.disabled=true;
+  navigator.geolocation.getCurrentPosition(p=>{D.res={p:[p.coords.latitude,p.coords.longitude],lbl:t('fn_myLoc')};D.q='';render()},()=>{D.err=t('fn_geoDenied');render()},{timeout:10000,maximumAge:600000})}
+};
 
 const fail=m=>{snack(m,'error');return null};
 const A2={
@@ -535,13 +841,14 @@ const A2={
   await mut('FnAddCustody',{caseId:cur().id,at:new Date(v.at).toISOString(),fromParty:v.from,toParty:v.to,staffName:s_.n.en,note:v.note||null},{btn:el,close:true,success:t('fn_custSaved')})},
  fn_day:d=>{st.day=+d.v;render()},
  fn_trip:()=>{if(!active().length)return fail(t('fn_needCase'));if(!st.vehicles.length||!st.staff.length)return fail(t('fn_needFleet'));tripDlg()},
- fn_tripSave:async(d,el)=>{const v=tripVals();const need=[['caseId','fn_case'],['veh','fn_vehicle'],['drv','fn_driver'],['time','fn_time'],['from','fn_pickup'],['to','fn_dropoff']].find(([k])=>!v[k]);
+ fn_tripSave:async(d,el)=>{const v=tripVals();const need=[['caseId','fn_case'],['veh','fn_vehicle'],['drv','fn_driver'],['date','fn_day'],['time','fn_time'],['from','fn_pickup'],['to','fn_dropoff']].find(([k])=>!v[k]);
   if(need)return tripDlg(t('fn_err_need',{f:t(need[1])}),v);const s_=sOf(v.drv);if(!s_.est)return tripDlg(t('fn_err_drv',{n:L(s_.n)}),v);
-  const [h,m]=v.time.split(':').map(Number);const at=dayStart(+v.day);at.setHours(h,m,0,0);
+  const at=new Date(v.date+'T'+v.time);if(isNaN(at)||at<nowD()-36e5)return tripDlg(t('fn_err_tripPast'),v);
+  const vv=vOf(v.veh);if(vv&&vv.svc&&vv.svc<at)return tripDlg(t('fn_err_svcDue',{v:L(vv.name),d:fDay(vv.svc)}),v);
   const x={id:'new',caseId:v.caseId,kind:v.kind,veh:v.veh,drv:v.drv,at,dur:+v.dur,status:'sched'};
   const cf=conflicts(x);if(cf.length){const y=cf[0];return tripDlg(t('fn_err_conf',{w:y.veh===x.veh?L(vOf(y.veh).name):L(sOf(y.drv).n),t:fTime(y.at),k:t('fn_k_'+y.kind)}),v)}
   const r=await mut('FnCreateTrip',{caseId:v.caseId,kind:v.kind,vehicleId:v.veh,driverId:v.drv,fromPlace:v.from,toPlace:v.to,startsAt:at.toISOString(),durationMin:+v.dur},{btn:el,close:true,success:t('fn_tripSaved'),icon:'local_shipping'});
-  if(r){st.day=+v.day;render()}},
+  if(r){const dd=Math.round((new Date(v.date+'T00:00')-dayStart(0))/DAY);st.day=dd>=0&&dd<=2?dd:-1;render()}},
  fn_tAdv:async(d,el)=>{const x=st.trips.find(y=>y.id===d.id),c=cOf(x.caseId);const nx=TSTEP[TSTEP.indexOf(x.status)+1];
   if(nx==='enroute'&&x.kind==='cem'&&!x.permit)return permitDlg(x.id);
   if(nx==='enroute'&&conflicts(x).some(y=>['enroute','picked'].includes(y.status)))return fail(t('fn_busyNow'));
@@ -703,7 +1010,7 @@ const EN={fn_emptyCases:'No funeral cases yet',fn_emptyCasesSub:'Open a case whe
  fn_unassigned:'No one assigned',fn_respBy:'Responsible: {n}',fn_doneBy:'Done by {n} · {d}',fn_resp:'Responsible person',fn_fh:'Funeral home',fn_choose:'Choose…',
  fn_workflow:'Steps',fn_schedule:'Schedule janazah',fn_schedShort:'Schedule',fn_change:'Change',fn_edit:'Edit',fn_announce:'Announce',fn_sheet:'Family sheet',fn_costs:'Costs',
  fn_janazah:'Janazah prayer',fn_notSched:'Not scheduled yet',fn_announced:'Announced',fn_notAnn:'Not announced',
- fn_team:'Ghusl team',fn_assign:'Assign',fn_noTeam:'No one assigned yet',fn_notify:'Assign and notify',
+ fn_team:'Ghusl team',fn_assign:'Assign',fn_noTeam:'No one assigned yet',fn_notify:'Assign',
  fn_plot:'Burial plot',fn_choosePlot:'Choose plot',fn_noPlot:'No plot yet',fn_family:'Family',fn_nok:'Next of kin',fn_addContact:'Add contact',
  fn_details:'Details',fn_place:'Place of death',fn_coord:'Case coordinator',fn_coordLine:'Your coordinator at the masjid: {n}.',
  fn_total:'Total',fn_fundCovers:'Fund covers',fn_famPays:'Family pays',fn_paid:'Paid',fn_due:'Due {a}',fn_cancel:'Cancel',fn_save:'Save',fn_saveNext:'Save and write announcement',
@@ -732,7 +1039,7 @@ const EN={fn_emptyCases:'No funeral cases yet',fn_emptyCasesSub:'Open a case whe
  fn_preRes:'Member pre-reservations',fn_reservePlot:'Reserve a plot',fn_noPre:'No pre-reservations yet.',fn_resHelp:'Members can reserve a plot ahead of time for themselves or their family.',
  fn_balance:'Fund balance',fn_raised:'Donations this month',fn_paidOut:'Paid for funerals',fn_helped:'Families helped',fn_caseCosts:'Costs by case',fn_activity:'Fund activity',
  fn_gift:'Record donation',fn_amount:'Amount ($)',fn_from:'From (optional)',fn_err_amt:'Enter an amount greater than $0.',fn_giftSaved:'{a} added to the funeral fund',fn_anon:'Anonymous donor',fn_payout:'Funeral costs for {n}',fn_opening:'Balance carried over from October',
- fn_c_kafan:'Kafan and ghusl supplies',fn_c_transport:'Transport',fn_c_plot:'Plot',fn_c_open:'Grave opening and closing',fn_c_permit:'Permits and certificates',
+ fn_c_kafan:'Kafan, containers and supplies',fn_c_transport:'Transport',fn_c_plot:'Plot',fn_c_open:'Grave opening and closing',fn_c_permit:'Permits and certificates',
  fn_fundAmt:'Fund covers ($)',fn_fundAvail:'Available in the fund: {a}',fn_err_neg:'Amounts must be numbers of 0 or more.',fn_err_fund:'The fund cannot cover more than the total.',fn_err_bal:'The fund only has {a} available.',fn_famPaid:'Family has paid their part',fn_costSaved:'Costs saved',
  fn_sheetT:'Family information sheet',fn_sheetFor:'For the family of {n}',fn_expect:'What to expect',
  fn_e1:'The masjid and the funeral home take care of the death certificate and burial permit.',fn_e2:'The {t} performs the ghusl and kafan. Close family of the same gender may take part.',
@@ -779,7 +1086,7 @@ const AR={fn_emptyCases:'لا توجد حالات جنائز بعد',fn_emptyCas
  fn_unassigned:'لم يُكلَّف أحد',fn_respBy:'المسؤول: {n}',fn_doneBy:'أنجزها {n} · {d}',fn_resp:'الشخص المسؤول',fn_fh:'دار الجنائز',fn_choose:'اختر…',
  fn_workflow:'المراحل',fn_schedule:'تحديد موعد الجنازة',fn_schedShort:'تحديد',fn_change:'تغيير',fn_edit:'تعديل',fn_announce:'إعلان',fn_sheet:'ورقة العائلة',fn_costs:'التكاليف',
  fn_janazah:'صلاة الجنازة',fn_notSched:'لم يُحدَّد موعد بعد',fn_announced:'تم الإعلان',fn_notAnn:'لم يُعلَن',
- fn_team:'فريق الغُسل',fn_assign:'تكليف',fn_noTeam:'لم يُكلَّف أحد بعد',fn_notify:'تكليف وإبلاغ',
+ fn_team:'فريق الغُسل',fn_assign:'تكليف',fn_noTeam:'لم يُكلَّف أحد بعد',fn_notify:'تكليف',
  fn_plot:'القبر',fn_choosePlot:'اختيار قبر',fn_noPlot:'لم يُحدَّد قبر بعد',fn_family:'العائلة',fn_nok:'أقرب الأقارب',fn_addContact:'إضافة جهة اتصال',
  fn_details:'التفاصيل',fn_place:'مكان الوفاة',fn_coord:'منسّق الحالة',fn_coordLine:'منسّقكم في المسجد: {n}.',
  fn_total:'الإجمالي',fn_fundCovers:'يغطيه الصندوق',fn_famPays:'تدفعه العائلة',fn_paid:'مدفوع',fn_due:'مستحق {a}',fn_cancel:'إلغاء',fn_save:'حفظ',fn_saveNext:'حفظ وكتابة الإعلان',
@@ -808,7 +1115,7 @@ const AR={fn_emptyCases:'لا توجد حالات جنائز بعد',fn_emptyCas
  fn_preRes:'الحجوزات المسبقة للأعضاء',fn_reservePlot:'حجز قبر',fn_noPre:'لا توجد حجوزات مسبقة بعد.',fn_resHelp:'يمكن للأعضاء حجز قبر مسبقًا لأنفسهم أو لعائلاتهم.',
  fn_balance:'رصيد الصندوق',fn_raised:'تبرعات هذا الشهر',fn_paidOut:'مدفوع للجنائز',fn_helped:'عائلات مستفيدة',fn_caseCosts:'التكاليف حسب الحالة',fn_activity:'حركة الصندوق',
  fn_gift:'تسجيل تبرع',fn_amount:'المبلغ ($)',fn_from:'من (اختياري)',fn_err_amt:'أدخل مبلغًا أكبر من 0 دولار.',fn_giftSaved:'أُضيف {a} إلى صندوق الجنائز',fn_anon:'متبرع لم يذكر اسمه',fn_payout:'تكاليف جنازة {n}',fn_opening:'الرصيد المرحّل من أكتوبر',
- fn_c_kafan:'الكفن ومستلزمات الغُسل',fn_c_transport:'النقل',fn_c_plot:'القبر',fn_c_open:'حفر القبر وردمه',fn_c_permit:'التصاريح والشهادات',
+ fn_c_kafan:'الكفن والحاويات والمستلزمات',fn_c_transport:'النقل',fn_c_plot:'القبر',fn_c_open:'حفر القبر وردمه',fn_c_permit:'التصاريح والشهادات',
  fn_fundAmt:'يغطيه الصندوق ($)',fn_fundAvail:'المتاح في الصندوق: {a}',fn_err_neg:'يجب أن تكون المبالغ أرقامًا من 0 فأكثر.',fn_err_fund:'لا يمكن أن يغطي الصندوق أكثر من الإجمالي.',fn_err_bal:'المتاح في الصندوق {a} فقط.',fn_famPaid:'دفعت العائلة حصتها',fn_costSaved:'تم حفظ التكاليف',
  fn_sheetT:'ورقة معلومات العائلة',fn_sheetFor:'إلى عائلة {n}',fn_expect:'ماذا تتوقعون',
  fn_e1:'يتولى المسجد ودار الجنائز شهادة الوفاة وتصريح الدفن.',fn_e2:'يتولى {t} الغُسل والتكفين، ويجوز للأقارب من الجنس نفسه المشاركة.',
@@ -821,9 +1128,108 @@ const AR={fn_emptyCases:'لا توجد حالات جنائز بعد',fn_emptyCas
  fn_rosterNote:'يظهر المتطوعون المناوبون أولًا عند تكليف فريق غُسل بحالة.',fn_onSnack:'{n} مناوب الآن',fn_offSnack:'{n} خارج المناوبة الآن',
  fn_relSaved:'تم تحديث حالة الإفراج',fn_sum:'{a} حالات جارية · {p} قبرًا متاحًا',fn_tCase:'حالة جنازة',fn_tPlot:'قبر',fn_tVol:'متطوع غُسل',fn_markNext:'إنجاز المرحلة التالية'};
 
+/* ---------- wave 2 strings: [en, ar] ---------- */
+const S3={
+fn_odTag:['Deadline passed','فات الموعد'],fn_fcBtn:['First call','الاتصال الأول'],fn_stmtBtn:['Itemized statement','البيان المفصّل'],fn_fundBtn:['Costs and fund','التكاليف والصندوق'],
+fn_costItemized:['This case has an itemized statement, so totals come from its lines. Change items there; here you set the fund share and payment.','لهذه الحالة بيان مفصّل، فالمجاميع تُحسب من بنوده. عدّل البنود هناك، وهنا تحدّد حصة الصندوق والدفع.'],
+fn_c_givenAt:['Given {d}','سُلّم {d}'],fn_c_guideNo:['Not recorded in the arrangement conference','لم يُسجَّل في اجتماع الترتيبات'],fn_c_embNo:['Decision not recorded yet','لم يُسجَّل القرار بعد'],
+fn_c_retAfter:['Due within 10 days after burial','يُستحق خلال 10 أيام بعد الدفن'],fn_c_repOpen:['{n} repatriation items open','{n} بنود نقل مفتوحة'],fn_c_repDone:['Repatriation checklist complete','اكتملت قائمة النقل'],
+fn_keyDates:['Key dates','المواعيد الرئيسية'],fn_notDue:['Not yet due','لم يحن موعده'],fn_c_other:['Services and other items','الخدمات وبنود أخرى'],
+fn_due_med:['Medical certification (15 hours)','التصديق الطبي (15 ساعة)'],fn_due_reg:['Death registration (8 days)','تسجيل الوفاة (8 أيام)'],fn_due_perm:['Disposition permit','تصريح التصرّف في الجثمان'],fn_due_ret:['Permit returned to registrar (10 days after burial)','إعادة التصريح إلى المسجّل (10 أيام بعد الدفن)'],
+fn_tCancelB:['Cancel trip','إلغاء الرحلة'],fn_noTripsLater:['No trips after these days','لا رحلات بعد هذه الأيام'],fn_vLogBtn:['Log check','تسجيل فحص'],fn_vHistBtn:['History','السجل'],fn_later:['Later','لاحقًا'],fn_minN:['{n} min','{n} دقيقة'],
+fn_useLoc:['Use my location','استخدام موقعي'],fn_myLoc:['your location','موقعك'],fn_geoNo:['Location is not available here. Enter a ZIP code or a city instead.','الموقع غير متاح هنا. أدخل رمزًا بريديًا أو مدينة بدلًا منه.'],fn_geoDenied:['Could not get your location. Enter a ZIP code or a city instead.','تعذّر تحديد موقعك. أدخل رمزًا بريديًا أو مدينة بدلًا منه.'],
+fn_err_tripPast:['Choose a date and time that has not passed.','اختر تاريخًا ووقتًا لم يمضيا.'],fn_err_svcDue:['{v} is due for service on {d}, before this trip. Log the service first or choose another vehicle.','موعد صيانة {v} هو {d}، أي قبل هذه الرحلة. سجّل الصيانة أولًا أو اختر مركبة أخرى.'],
+fn_tripCancelled:['Trip cancelled','أُلغيت الرحلة'],
+/* prices */
+fn_prices:['Prices','الأسعار'],fn_priceAdd:['Add price','إضافة سعر'],fn_priceEdit:['Edit price','تعديل السعر'],fn_priceSaved:['Price saved','حُفظ السعر'],
+fn_telNote:['Phone inquiries: read prices from this list. Do not ask for the caller\'s name or number first (16 CFR §453.2(b)(1)).','الاستفسارات الهاتفية: اقرأ الأسعار من هذه القائمة، ولا تطلب اسم المتصل أو رقمه أولًا (16 CFR §453.2(b)(1)).'],
+fn_gplNoInfo:['Price list header not set','لم تُحدَّد ترويسة قائمة الأسعار'],fn_gplNoInfoSub:['Add the provider name, address, phone and effective date required on the General Price List.','أضف اسم مقدّم الخدمة وعنوانه وهاتفه وتاريخ السريان المطلوبة في قائمة الأسعار العامة.'],fn_gplAsk:['A manager needs to set the price list header.','يحتاج مدير إلى تحديد ترويسة قائمة الأسعار.'],
+fn_gplEff:['Effective {d}','سارية من {d}'],fn_gplPrint:['Print General Price List','طباعة قائمة الأسعار العامة'],fn_noPrices:['No prices yet','لا توجد أسعار بعد'],
+fn_noPricesSub:['Add each service and item you offer. The FTC Funeral Rule requires a General Price List for families.','أضف كل خدمة وسلعة تقدّمها. تشترط قاعدة الجنائز الفيدرالية قائمة أسعار عامة للعائلات.'],fn_noPricesAsk:['A manager needs to add the price list.','يحتاج مدير إلى إضافة قائمة الأسعار.'],
+fn_inactive:['Not offered','غير متاح'],fn_gplItems:['Services and merchandise','الخدمات والسلع'],fn_noneYet:['None yet.','لا شيء بعد.'],fn_cashItems:['Cash advance items','المبالغ المدفوعة للغير'],
+fn_cashNote:['Fees the funeral home pays to others for the family, such as cemetery and county charges. Shown on the statement, not on the General Price List.','رسوم تدفعها دار الجنائز لجهات أخرى نيابةً عن العائلة، مثل رسوم المقبرة والمقاطعة. تظهر في البيان لا في قائمة الأسعار العامة.'],
+fn_pcCode:['Price list item','بند قائمة الأسعار'],fn_pcName:['Name shown to families','الاسم الظاهر للعائلات'],fn_pcPrice:['Price ($)','السعر (دولار)'],fn_pcUnit:['Charged','طريقة الاحتساب'],fn_pcDescr:['Description (optional)','الوصف (اختياري)'],fn_pcDescrHelp:['What is included, for example the miles covered','ما يشمله البند، مثل عدد الأميال المشمولة'],
+fn_pcActive:['Offered','متاح'],fn_pcActiveHelp:['Items not offered are kept for old statements but left off the printed list.','البنود غير المتاحة تبقى للبيانات السابقة ولا تظهر في القائمة المطبوعة.'],
+fn_unit_flat:['',''],fn_unit_mile:['per mile','لكل ميل'],fn_unit_hour:['per hour','لكل ساعة'],fn_unitL_flat:['Flat fee','مبلغ ثابت'],fn_unitL_mile:['Per mile','لكل ميل'],fn_unitL_hour:['Per hour','لكل ساعة'],
+fn_pc_fwd:['Forwarding remains to another funeral home','إرسال الجثمان إلى دار جنائز أخرى'],fn_pc_recv:['Receiving remains from another funeral home','استقبال الجثمان من دار جنائز أخرى'],fn_pc_immed:['Immediate burial','الدفن الفوري'],fn_pc_transfer:['Transfer of remains to the funeral home','نقل الجثمان إلى دار الجنائز'],
+fn_pc_embalm:['Embalming','التحنيط'],fn_pc_prep:['Other preparation of the body','تجهيز آخر للجثمان'],fn_pc_view:['Facilities and staff for viewing','المرافق والموظفون للمشاهدة'],fn_pc_facil:['Facilities and staff for funeral ceremony','المرافق والموظفون لمراسم الجنازة'],
+fn_pc_memorial:['Facilities and staff for memorial service','المرافق والموظفون لمراسم التأبين'],fn_pc_grave:['Equipment and staff for graveside service','المعدات والموظفون عند القبر'],fn_pc_hearse:['Hearse','عربة الجنائز'],fn_pc_limo:['Limousine','سيارة العائلة'],
+fn_pc_merch:['Shroud, casket or alternative container','الكفن أو التابوت أو الحاوية البديلة'],fn_pc_obc:['Outer burial container (grave liner or vault)','الحاوية الخارجية (بطانة القبر أو القبو)'],fn_pc_basic:['Basic services of funeral director and staff','الخدمات الأساسية لمدير الجنائز والموظفين'],fn_pc_other:['Other masjid item','بند آخر للمسجد'],
+fn_pc_cplot:['Cash advance: cemetery plot','دفعة للغير: قطعة القبر'],fn_pc_copen:['Cash advance: grave opening and closing','دفعة للغير: حفر القبر وردمه'],fn_pc_cpermit:['Cash advance: permit and certified copies','دفعة للغير: التصريح والنسخ المصدّقة'],fn_pc_cother:['Cash advance: other','دفعة للغير: أخرى'],
+fn_gplInfoT:['Price list header','ترويسة قائمة الأسعار'],fn_gplInfoHelp:['Printed at the top of the General Price List (16 CFR §453.2(b)(4)(i)(C)).','تُطبع أعلى قائمة الأسعار العامة (16 CFR §453.2(b)(4)(i)(C)).'],fn_giName:['Funeral provider name','اسم مقدّم خدمات الجنائز'],fn_giAddr:['Address','العنوان'],fn_giEff:['Effective date','تاريخ السريان'],fn_gplSaved:['Price list header saved','حُفظت ترويسة قائمة الأسعار'],
+fn_gplPreneed:['You are entitled to a copy of any signed, paid preneed agreement we hold for the deceased, before any contract is drafted (B&P §7685(a)(2); confirm wording with 16 CCR §1258.4).','يحق لك الحصول على نسخة من أي اتفاقية مسبقة موقّعة ومدفوعة لدينا للمتوفى قبل إعداد أي عقد (المادة 7685(a)(2)؛ تحقّق من الصيغة في 16 CCR §1258.4).'],
+fn_gplPrintNote:['The federal disclosures above are printed in English as published by the FTC. Check this list with your licensed funeral director before use.','الإفصاحات الفيدرالية أعلاه مطبوعة بالإنجليزية كما نشرتها هيئة التجارة الفيدرالية. راجع القائمة مع مدير الجنائز المرخّص قبل استخدامها.'],
+/* statement */
+fn_stmtT:['Itemized statement','البيان المفصّل'],fn_stmtNoPrices:['Add prices on the Prices tab to pick items here. You can still add cash advance items.','أضف الأسعار في تبويب الأسعار لاختيار البنود هنا. ويمكنك إضافة المبالغ المدفوعة للغير.'],fn_stmtNoPricesAsk:['A manager needs to add prices first. You can still add cash advance items.','يحتاج مدير إلى إضافة الأسعار أولًا. ويمكنك إضافة المبالغ المدفوعة للغير.'],
+fn_cashAdv:['Cash advance','دفعة للغير'],fn_remove:['Remove','إزالة'],fn_stmtEmpty:['No items yet. Add what the family chose.','لا بنود بعد. أضف ما اختارته العائلة.'],fn_lnPick:['Item from the price list','بند من قائمة الأسعار'],fn_qty:['Qty','الكمية'],fn_add:['Add','إضافة'],
+fn_caName:['Cash advance item','دفعة للغير'],fn_caHelp:['For example: cemetery opening fee, death certificate copies','مثال: رسوم حفر القبر، نسخ شهادة الوفاة'],fn_ds_given:['Given to family','سُلّم للعائلة'],
+fn_gsSel:['Goods and services selected','السلع والخدمات المختارة'],fn_subGs:['Subtotal','المجموع الفرعي'],fn_subCash:['Cash advance subtotal','مجموع المدفوع للغير'],fn_reqExplain:['Reason for any item required by law, a cemetery or a crematory','سبب أي بند يفرضه القانون أو المقبرة'],
+fn_err_pick:['Choose an item from the price list.','اختر بندًا من قائمة الأسعار.'],fn_err_qty:['Enter a quantity from 1 to 999.','أدخل كمية من 1 إلى 999.'],fn_err_caName:['Enter what the cash advance is for.','اكتب الغرض من الدفعة.'],fn_err_price:['Enter a price of 0 or more.','أدخل سعرًا يساوي 0 أو أكثر.'],fn_stmtSaved:['Statement saved','حُفظ البيان'],
+/* first call */
+fn_fcT:['First call','الاتصال الأول'],fn_fcEditT:['Edit first call','تعديل الاتصال الأول'],fn_fcFrom:['From {n} ({r})','من {n} ({r})'],fn_fcAddr:['Pickup address or facility','عنوان الاستلام أو المنشأة'],fn_fcAddrHelp:['Include the room or floor if known','اذكر الغرفة أو الطابق إن عُرف'],fn_fcReady:['Ready for pickup','جاهز للاستلام'],
+fn_fcHospice:['Hospice','رعاية تلطيفية'],fn_fcStairs:['Stairs','درج'],fn_lbs:['about {n} lb','نحو {n} رطل'],fn_fcPriceTag:['Asked about prices','سأل عن الأسعار'],fn_fcNone:['No first call recorded.','لم يُسجَّل اتصال أول.'],fn_fcRecord:['Record','تسجيل'],
+fn_say:['Say:','قل:'],fn_fcPriceRule:['If the caller only wants prices, read them from the General Price List. Do not ask for a name or number first (16 CFR §453.2(b)(1)).','إن كان المتصل يريد الأسعار فقط فاقرأها من قائمة الأسعار العامة، ولا تطلب اسمه أو رقمه أولًا (16 CFR §453.2(b)(1)).'],
+fn_fcS1:['"Assalamu alaikum, {org} funeral services. I am sorry for your loss. May I have your name and a number in case we are cut off?"','«السلام عليكم، خدمات الجنائز في {org}. أحسن الله عزاءكم. هل لي باسمك ورقم للتواصل إن انقطع الاتصال؟»'],
+fn_fcCaller:['Caller name','اسم المتصل'],fn_fcPriceQ:['Caller asked about prices','سأل المتصل عن الأسعار'],fn_fcPriceHelp:['Prices were read from the General Price List','قُرئت الأسعار من قائمة الأسعار العامة'],
+fn_fcS2:['"Please tell me the full name of the deceased, and when and where they passed away."','«أخبرني من فضلك بالاسم الكامل للمتوفى، ومتى وأين توفي.»'],fn_tod:['Time of death','وقت الوفاة'],fn_todHelp:['Leave empty if not known','اتركه فارغًا إن لم يُعرف'],
+fn_fcS3:['"Has a doctor, hospice nurse or the coroner pronounced the death? Has the hospital or facility released the deceased?"','«هل أعلن طبيب أو ممرض الرعاية التلطيفية أو الطبيب الشرعي الوفاة؟ وهل أفرج المستشفى أو المنشأة عن المتوفى؟»'],
+fn_fcPron:['Pronounced by','أعلن الوفاة'],fn_fcPronHelp:['Name and role, for example: Dr. Lee, attending physician','الاسم والصفة، مثال: د. لي، الطبيب المعالج'],fn_fcHospiceQ:['Under hospice care','تحت الرعاية التلطيفية'],
+fn_fcS4:['"Where should our team pick up the deceased, and who is the contact there?"','«من أين يستلم فريقنا المتوفى، ومن الشخص المسؤول هناك؟»'],fn_fcFcon:['Contact at the facility','المسؤول في المنشأة'],fn_fcFph:['Facility phone','هاتف المنشأة'],
+fn_fcLbs:['Approximate weight (lb)','الوزن التقريبي (رطل)'],fn_fcLbsHelp:['So we send enough staff','لإرسال عدد كافٍ من الموظفين'],fn_fcStairsQ:['Stairs or tight access at pickup','درج أو مدخل ضيق عند الاستلام'],
+fn_fcS5:['"Our team will call you back to arrange the ghusl and janazah and to meet the family. May Allah grant them patience."','«سيتصل بك فريقنا لترتيب الغُسل والجنازة ولقاء العائلة. ربط الله على قلوبكم.»'],
+fn_fcBy:['Call taken by','استقبل الاتصال'],fn_fcAt:['Call received','وقت الاتصال'],fn_fcOpen:['Open case','فتح الحالة'],fn_err_lbs:['Enter a weight from 1 to 1499, or leave it empty.','أدخل وزنًا من 1 إلى 1499 أو اتركه فارغًا.'],
+fn_fcSaved:['First call saved','حُفظ الاتصال الأول'],fn_fcOpened:['Case opened from the first call. Next: release and pickup.','فُتحت الحالة من الاتصال الأول. التالي: الإفراج والاستلام.'],
+/* arrangement */
+fn_arrT:['Arrangement conference','اجتماع الترتيبات'],fn_arrGplYes:['Price list given','سُلّمت قائمة الأسعار'],fn_arrGplNo:['Price list not given','لم تُسلَّم قائمة الأسعار'],fn_arrGuideYes:['Consumer Guide given','سُلّم دليل المستهلك'],fn_arrGuideNo:['Consumer Guide not given','لم يُسلَّم دليل المستهلك'],
+fn_arrNone:['Meet the family to record their choices.','التقِ العائلة لتسجيل اختياراتها.'],fn_arrStart:['Start','بدء'],fn_arrHelp:['Fill this in while meeting the family. Hand over the price list first, before talking about choices or prices.','املأ هذا أثناء لقاء العائلة. سلّم قائمة الأسعار أولًا قبل الحديث عن الاختيارات أو الأسعار.'],
+fn_arrAt:['Meeting date and time','تاريخ الاجتماع ووقته'],fn_arrWho:['Family present','الحاضرون من العائلة'],fn_arrWhoHelp:['Names and relationship','الأسماء وصلة القرابة'],fn_arrStart1:['At the start','في البداية'],
+fn_arrGplQ:['General Price List handed to the family','سُلّمت قائمة الأسعار العامة للعائلة'],fn_arrGplHelp:['Required when talk of prices or arrangements begins (16 CFR §453.2(b)(4))','مطلوبة عند بدء الحديث عن الأسعار أو الترتيبات (16 CFR §453.2(b)(4))'],
+fn_arrGuideQ:['Bureau Consumer Guide handed to the family','سُلّم دليل المستهلك الصادر عن المكتب للعائلة'],fn_arrGuideHelp:['Before drafting the contract (B&P §7685.5(c))','قبل إعداد العقد (المادة 7685.5(c))'],fn_arrChoices:['Family choices','اختيارات العائلة'],
+fn_arrEmb:['Embalming','التحنيط'],fn_arrEmbHelp:['Not required by California law. Record the decision on the signed authorization (16 CCR §1214).','غير مطلوب في قانون كاليفورنيا. سجّل القرار في التفويض الموقّع (16 CCR §1214).'],
+fn_emb_unknown:['Embalming: not decided','التحنيط: لم يُقرَّر'],fn_emb_declined:['Embalming declined','رُفض التحنيط'],fn_emb_approved:['Embalming approved','وُوفق على التحنيط'],
+fn_arrView:['Viewing','المشاهدة'],fn_view_none:['No viewing','بلا مشاهدة'],fn_view_family:['Family only, after ghusl','للعائلة فقط بعد الغُسل'],fn_arrBox:['Burial in','الدفن في'],fn_box2_shroud:['Shroud only','الكفن فقط'],fn_box2_alt:['Shroud with alternative container','الكفن مع حاوية بديلة'],fn_box2_casket:['Casket','تابوت'],
+fn_arrPay:['Payment','الدفع'],fn_pay_family:['Family pays','تدفع العائلة'],fn_pay_fund:['Funeral fund','صندوق الجنائز'],fn_pay_mixed:['Family and fund','العائلة والصندوق'],fn_arrAnn:['Family agrees to a public janazah announcement','توافق العائلة على إعلان الجنازة للعموم'],
+fn_arrNotes:['Notes','ملاحظات'],fn_arrNotesHelp:['Wishes, wasiyyah instructions, relatives traveling','الرغبات، ووصية المتوفى، والأقارب القادمون من سفر'],fn_arrSaved:['Arrangement conference saved','حُفظ اجتماع الترتيبات'],
+/* destination and repatriation */
+fn_destT:['Destination','الوجهة'],fn_dest_local:['Burial in California','الدفن في كاليفورنيا'],fn_dest_oos:['Another US state','ولاية أمريكية أخرى'],fn_dest_intl:['Overseas','خارج الولايات المتحدة'],fn_destS_local:['California','كاليفورنيا'],fn_destS_oos:['Other state','ولاية أخرى'],fn_destS_intl:['Overseas','الخارج'],
+fn_dest_localHelp:['The deceased will be buried in California. Choose another option to open the repatriation checklist.','سيُدفن المتوفى في كاليفورنيا. اختر خيارًا آخر لفتح قائمة النقل.'],fn_dCountry:['Country','البلد'],fn_dState:['State','الولاية'],fn_dRecv:['Receiving funeral home or cemetery','دار الجنائز أو المقبرة المستقبِلة'],
+fn_dCons:['Consulate','القنصلية'],fn_dConsHelp:['Name and phone of the consulate handling the case','اسم القنصلية التي تتولى الحالة وهاتفها'],fn_dAir:['Airline (cargo)','شركة الطيران (الشحن)'],fn_dFlt:['Flight or air waybill','رقم الرحلة أو بوليصة الشحن'],
+fn_destNoDetails:['No contacts recorded yet','لم تُسجَّل جهات اتصال بعد'],fn_err_country:['Enter the country.','أدخل البلد.'],fn_err_state:['Enter the state.','أدخل الولاية.'],fn_destSaved:['Destination saved','حُفظت الوجهة'],
+fn_ct_rep:['Repatriation','النقل'],fn_repT:['Repatriation checklist','قائمة نقل الجثمان'],fn_repDone:['Done: {s}','أُنجز: {s}'],fn_repUndone:['Marked not done: {s}','أُعيد إلى غير منجز: {s}'],
+fn_rep_receiver:['Receiving funeral home or cemetery confirmed','تأكيد دار الجنائز أو المقبرة المستقبِلة'],fn_repH_receiver:['Confirm they accept the remains and shroud burial','تأكّد أنهم يستقبلون الجثمان ويقبلون الدفن بالكفن'],
+fn_rep_certs:['Certified death certificate copies ordered','طلب نسخ مصدّقة من شهادة الوفاة'],fn_repH_certs:['Ask the destination how many copies it needs','اسأل جهة الوصول عن عدد النسخ المطلوبة'],
+fn_rep_permit:['Disposition permit issued for this destination','إصدار تصريح التصرّف لهذه الوجهة'],fn_repH_permit:['The permit travels with the remains (HSC §103075)','يرافق التصريحُ الجثمانَ (المادة 103075)'],
+fn_rep_airline:['Airline cargo booking confirmed','تأكيد حجز الشحن الجوي'],fn_repH_airline:['Ask the airline cargo desk for its paperwork and container rules','اسأل قسم الشحن عن المستندات وشروط الحاوية'],
+fn_rep_container:['Container meets airline and destination rules','الحاوية مطابقة لشروط الطيران وجهة الوصول'],fn_repH_container:['Often a leakproof or sealed container; confirm in writing','غالبًا حاوية مانعة للتسرب أو محكمة الإغلاق؛ تأكّد كتابيًا'],
+fn_rep_consulate:['Consulate contacted and document list received','التواصل مع القنصلية واستلام قائمة المستندات'],fn_repH_consulate:['Requirements vary by country (7 FAM 259.4)','تختلف المتطلبات من بلد لآخر (7 FAM 259.4)'],
+fn_rep_translate:['Documents translated or authenticated as required','ترجمة المستندات أو توثيقها حسب المطلوب'],fn_repH_translate:['Only what the consulate asks for, for example an apostille','ما تطلبه القنصلية فقط، مثل التصديق (أبوستيل)'],
+fn_rep_noncom:['Non-communicable disease letter, if required','إفادة بعدم وجود مرض معدٍ، إن طُلبت'],fn_repH_noncom:['Usually from the attending physician','تصدر عادةً من الطبيب المعالج'],
+fn_rep_transit:['Transit or export permit, if required','تصريح عبور أو تصدير، إن طُلب'],fn_repH_transit:['Ask the consulate whether one is needed','اسأل القنصلية إن كان مطلوبًا'],
+fn_rep_embalm:['Embalming requirement checked','التحقق من اشتراط التحنيط'],fn_repH_embalm:['Ask the airline and the destination. If they require it, ask a scholar before deciding.','اسأل شركة الطيران وجهة الوصول. وإن اشترطوه فاسأل عالمًا قبل القرار.'],
+fn_rep_escort:['Family travel arranged','ترتيب سفر العائلة'],fn_repH_escort:['Optional: who travels with the deceased','اختياري: من يرافق المتوفى'],
+fn_askScholar:['Ask a scholar','اسأل عالمًا'],fn_faqihT:['Questions for a scholar','أسئلة لأهل العلم'],fn_faqihIntro:['These depend on a scholar\'s ruling. The app does not decide them. Ask your imam or a faqih and record the answer in the case notes.','هذه مسائل تحتاج إلى فتوى، ولا يقرّرها التطبيق. اسأل إمامك أو فقيهًا وسجّل الجواب في ملاحظات الحالة.'],
+fn_fq1:['If the airline or destination country requires embalming, is it permitted out of necessity?','إذا اشترطت شركة الطيران أو بلد الوصول التحنيط، فهل يجوز للضرورة؟'],fn_fq2:['Is delaying burial to move the deceased overseas permitted, compared with prompt burial here?','هل يجوز تأخير الدفن لنقل المتوفى إلى الخارج مقارنةً بالتعجيل بدفنه هنا؟'],fn_fq3:['If a sealed metal container is required for the flight, may the deceased be buried in it, or must the shroud alone be used at the destination?','إذا اشتُرطت حاوية معدنية محكمة للرحلة، فهل يُدفن فيها أم يُدفن بالكفن وحده عند الوصول؟'],
+fn_retT:['Permit returned to registrar','إعادة التصريح إلى المسجّل'],fn_retHelp:['Record when the endorsed permit went back to the local registrar. Usually the cemetery does this; if no one is in charge there, the funeral director does.','سجّل وقت إعادة التصريح المؤشَّر عليه إلى المسجّل المحلي. تتولى المقبرة ذلك عادةً، وإن لم يوجد مسؤول فيها فمدير الجنائز.'],fn_retAt:['Returned on','تاريخ الإعادة'],fn_retSaved:['Permit return recorded','سُجّلت إعادة التصريح'],
+/* deeds */
+fn_deedT:['Deed (interment right)','سند حق الدفن'],fn_deedsT:['Deeds','سندات القبور'],fn_deedsNone:['No deeds recorded yet. Open a plot to issue one.','لم تُسجَّل سندات بعد. افتح قبرًا لإصدار سند.'],fn_deedNo:['Deed {n}','سند {n}'],fn_deedFrom:['from deed {n}','منقول من السند {n}'],fn_deedNone:['No deed for this plot.','لا يوجد سند لهذا القبر.'],
+fn_deedNew:['Issue deed','إصدار سند'],fn_deedXfer:['Transfer','نقل الملكية'],fn_deedXferFrom:['Transfer from {o} (deed {n}). The old deed is kept as history.','نقل من {o} (السند {n}). يبقى السند القديم في السجل.'],fn_deedNoL:['Deed number','رقم السند'],fn_deedAt:['Date issued','تاريخ الإصدار'],
+fn_deedOwner:['Owner name','اسم المالك'],fn_deedNewOwner:['New owner name','اسم المالك الجديد'],fn_spouseQ:['Spouse\'s right (HSC §8602)','حق الزوج (المادة 8602)'],fn_spouseNa:['No spouse holds a right in this plot','لا يملك زوج حقًا في هذا القبر'],fn_spouseYes:['Spouse\'s written consent received','استُلمت موافقة الزوج المكتوبة'],
+fn_dst_active:['Active','ساري'],fn_dst_transferred:['Transferred','منقول'],fn_err_deedNo:['Enter the deed number.','أدخل رقم السند.'],fn_err_deedDup:['This deed number is already used.','رقم السند مستخدم من قبل.'],fn_err_date:['Enter the date.','أدخل التاريخ.'],fn_err_addr:['Enter the address.','أدخل العنوان.'],
+fn_deedSaved:['Deed issued','صدر السند'],fn_deedXferSaved:['Deed transferred','نُقلت ملكية السند'],
+/* fleet log */
+fn_inspOk:['Checked {d}','فُحصت {d}'],fn_inspBad:['Failed check {d}','لم تجتز الفحص {d}'],fn_inspNone:['No check logged','لا يوجد فحص مسجّل'],fn_svcOver:['Service overdue','الصيانة متأخرة'],
+fn_vLogT:['Vehicle check','فحص المركبة'],fn_vLogKind:['Type','النوع'],fn_lk_inspect:['Pre-trip check','فحص ما قبل الرحلة'],fn_lk_service:['Service','صيانة دورية'],fn_lk_repair:['Repair','إصلاح'],fn_vMilesNow:['Odometer (mi)','عدّاد المسافة (ميل)'],
+fn_inspHelp:['Untick anything that is not right.','أزل العلامة عن أي بند غير سليم.'],fn_vc_lights:['Lights and signals work','الأضواء والإشارات تعمل'],fn_vc_tires:['Tires look safe','الإطارات سليمة'],fn_vc_brakes:['Brakes feel normal','المكابح طبيعية'],fn_vc_fluids:['No leaks; fuel enough for the trip','لا تسرّب، والوقود كافٍ للرحلة'],
+fn_vc_cot:['Cot and locks secure','النقالة وأقفالها مثبتة'],fn_vc_clean:['Compartment clean and sanitized','المقصورة نظيفة ومعقّمة'],fn_vc_docs:['Registration and insurance on board','التسجيل والتأمين في المركبة'],
+fn_inspFailNote:['A failed item takes the vehicle out of service until it is fixed.','أي بند غير سليم يُخرج المركبة من الخدمة حتى يُصلح.'],fn_lCost:['Cost ($)','التكلفة (دولار)'],fn_lOut:['Out of service','خارج الخدمة'],fn_lOutHelp:['It cannot be booked for trips','لا يمكن حجزها لرحلات'],
+fn_vHistT:['Vehicle history','سجل المركبة'],fn_failed:['Failed','لم تجتز'],fn_vHistNone:['No checks or service logged yet.','لا فحوص أو صيانة مسجّلة بعد.'],fn_vLogSaved:['Saved to the vehicle history','حُفظ في سجل المركبة'],fn_inspSavedBad:['Check saved. The vehicle is out of service.','حُفظ الفحص. المركبة خارج الخدمة.'],
+fn_needManage:['You need Manage access for this.','تحتاج صلاحية الإدارة لهذا.'],fn_close:['Close','إغلاق']
+};
+const EN3={},AR3={};for(const k in S3){EN3[k]=S3[k][0];AR3[k]=S3[k][1]}
+
 /* ---------- register ---------- */
 register({
- key:'funeral',icon:'mosque',core:false,defaultOn:true,order:80,i18n:{en:{...EN,...EN2},ar:{...AR,...AR2}},
+ key:'funeral',icon:'mosque',core:false,defaultOn:true,order:80,i18n:{en:{...EN,...EN2,...EN3},ar:{...AR,...AR2,...AR3}},
  css:`.fn-page,.fn-dlg{font-variant-numeric:tabular-nums}.fn-card{--dlg-bg:var(--panel);display:grid;gap:8px}
 .fn-hero{gap:10px}
 .fn-tags{display:flex;gap:6px;flex-wrap:wrap}
@@ -875,6 +1281,10 @@ register({
 .fn-cem{align-items:flex-start;flex-wrap:wrap}.fn-acts{display:flex;flex-wrap:wrap;gap:4px;margin-inline-start:auto;align-self:center}
 .fn-pickban{display:flex;gap:12px;align-items:center;border-radius:16px;background:var(--primary-container);color:var(--on-primary-container);padding-block:8px;padding-inline:16px 8px;margin-block-end:12px}.fn-pickban .grow{flex:1;min-width:0}
 a.btn{text-decoration:none}
+.fn-say{display:flex;gap:12px;align-items:flex-start;border-radius:12px;background:var(--surface-c);padding:10px 12px}.fn-sayn{width:24px;height:24px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
+.fn-addrow{display:grid;grid-template-columns:minmax(0,1fr) 96px auto;gap:8px;align-items:start}.fn-addrow .btn{margin-block-start:8px}
+@media(max-width:599px){.fn-addrow{grid-template-columns:minmax(0,1fr) 80px}.fn-addrow .btn{grid-column:1/-1;justify-self:start;margin:0}}
+.fn-line{align-items:center}.fn-line .grow{flex:1;min-width:0}.fn-due{min-height:48px}.fn-rep .tag{margin-top:4px}
 @media print{body.fn-printing>*:not(#dlg){display:none!important}body.fn-printing #dlg{position:static!important;transform:none!important;width:auto!important;max-height:none!important;box-shadow:none;background:var(--surface-lowest);color:var(--on-surface)}
 body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing #dlg .fn-src,body.fn-printing #dlg .tf{display:none!important}body.fn-printing .fn-print-doc{border:0;background:var(--surface-lowest);color:var(--on-surface)}}`,
  view(){const lv=st.caseId?3:2;return `<div class="fn-page">`+mainView().replace(/<div class="section-h"( style="[^"]*")?><div class="t-title-m">/g,(m,a)=>`<div class="section-h"${a||''}><div class="t-title-m" role="heading" aria-level="${lv}">`).replace(/<div class="t-headline">/g,(()=>{let i=0;return()=>`<div class="t-headline" role="heading" aria-level="${++i}">`})())+'</div>'},
@@ -893,9 +1303,9 @@ body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing
   const pq=q.replace(/\s/g,'');st.plots.forEach(p=>{const lbl=(p.sec+'-'+p.n).toLowerCase();(pq===lbl||pq===lbl.replace('-',''))&&p.st!=='avail'&&R.push({icon:'landscape',title:plotLbl(p.id),sub:t('fn_tPlot')+' · '+t(p.st==='occ'?'fn_occupied':'fn_reserved'),act:'fn_plotGo',data:{id:p.id}})});
   if(DATA.cem.s==='ok')DATA.cem.j.items.forEach(x=>(x.name+' '+x.city).toLowerCase().includes(q)&&R.push({icon:'landscape',title:x.name,sub:t('fn_dir')+' · '+x.city+', '+x.state,act:'fn_tab',data:{v:'dir'}}));
   return R.slice(0,5)},
- create(){if(!canE())return[];return[{icon:'mosque',label:t('fn_newCase'),act:'fn_new'},{icon:'bookmark_add',label:t('fn_reservePlot'),act:'fn_reserve'},{icon:'savings',label:t('fn_gift'),act:'fn_gift'}]},
+ create(){if(!canE())return[];return[{icon:'phone_in_talk',label:t('fn_fcBtn'),act:'fn_fc'},{icon:'mosque',label:t('fn_newCase'),act:'fn_new'},{icon:'bookmark_add',label:t('fn_reservePlot'),act:'fn_reserve'},{icon:'savings',label:t('fn_gift'),act:'fn_gift'}]},
  fab(){if(!canE()||!ready())return null;if(st.caseId){const c=cur();if(st.ctab==='cust')return{icon:'add',label:t('fn_custAdd'),act:'fn_cust'};if(st.ctab==='comp')return{icon:'edit',label:t('fn_compEdit'),act:'fn_comp'};const k=c&&nextK(c);return k&&st.ctab==='over'?{icon:'check',label:t('fn_markNext'),act:'fn_stepDone',data:{k}}:null}
-  if(st.tab==='dispatch')return st.vehicles.length&&st.staff.length?{icon:'add',label:t('fn_newTrip'),act:'fn_trip'}:null;if(st.tab==='dir'||st.tab==='rules')return null;
+  if(st.tab==='dispatch')return st.vehicles.length&&st.staff.length?{icon:'add',label:t('fn_newTrip'),act:'fn_trip'}:null;if(st.tab==='dir'||st.tab==='rules')return null;if(st.tab==='prices')return canM()?{icon:'add',label:t('fn_priceAdd'),act:'fn_price'}:null;
   return st.tab==='teams'?{icon:'person_add',label:t('fn_mem'),act:'fn_mem'}:st.tab==='plots'?(st.sections.length?{icon:'bookmark_add',label:t('fn_reservePlot'),act:'fn_reserve'}:null):st.tab==='fund'?{icon:'add',label:t('fn_gift'),act:'fn_gift'}:{icon:'add',label:t('fn_newCase'),act:'fn_new'}},
  actions:Object.assign({
   fn_tab:d=>{st.tab=d.v;st.caseId=null;go('funeral')},
@@ -944,8 +1354,9 @@ body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing
   fn_cost:d=>{const id=d.id||st.caseId;st.paidTmp=cOf(id).paid;costDlg(id)},
   fn_paidT:(d,el)=>{st.paidTmp=!st.paidTmp;el.classList.toggle('on',st.paidTmp);el.setAttribute('aria-checked',st.paidTmp)},
   fn_costSave:async(d,el)=>{const c=cOf(d.id),v=costVals();const nums=[...CK.map(k=>v[k]),v.fund].map(x=>x===''?0:Number(x));
-   if(nums.some(x=>!isFinite(x)||x<0))return costDlg(d.id,t('fn_err_neg'),v);const tot=nums.slice(0,5).reduce((a,b)=>a+b,0),f=nums[5];
+   if(nums.some(x=>!isFinite(x)||x<0))return costDlg(d.id,t('fn_err_neg'),v);const tot=nums.slice(0,5).reduce((a,b)=>a+b,0)+(+c.cost.other||0),f=nums[5];
    if(f>tot)return costDlg(d.id,t('fn_err_fund'),v);if(f>bal()+c.fund)return costDlg(d.id,t('fn_err_bal',{a:money(bal()+c.fund)}),v);
+   if(c.lines&&c.lines.length||c.cost.other)return mut('FnSaveStatement',{caseId:c.id,lines:{lines:c.lines||[]},status:['cp','fd'].includes(c.docs.sgs)?c.docs.sgs:'ip',...bucketVars(c.cost),fundCents:cents(f),familyPaid:!!st.paidTmp},{btn:el,close:true,success:t('fn_costSaved')});
    await mut('FnSetCosts',{caseId:c.id,costKafan:cents(nums[0]),costTransport:cents(nums[1]),costPlot:cents(nums[2]),costOpen:cents(nums[3]),costPermit:cents(nums[4]),fundCents:cents(f),familyPaid:!!st.paidTmp},{btn:el,close:true,success:t('fn_costSaved')})},
   fn_sheet:()=>sheetDlg(),
   fn_taz:()=>tazDlg(),
@@ -972,7 +1383,7 @@ body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing
   fn_memSave:async(d,el)=>{const v=memVals(d.g),e={};if(!v.name)e.name=t('fn_err_name');if(digits(v.phone)<10)e.phone=t('fn_err_phone');if(e.name||e.phone)return memDlg(e,v);
    const r=await mut('FnAddTeamMember',{name:v.name,gender:v.g,phone:v.phone},{btn:el,close:true,success:t('fn_memSaved',{n:v.name,t:teamName(v.g)}),icon:'person_add'});
    if(r){st.tab='teams';st.caseId=null;go('funeral')}}
- },A2),
+ },A2,A3),
  onInput(e){const id=e.target.id||'';
   if(id==='fn_aNote'){st.note=e.target.value.trim();const p=$('#fn_prev');if(p)p.innerHTML=preview();return true}
   if(id.startsWith('fn_c_')||id==='fn_cFund'){const s=$('#fn_cSum');if(s)s.innerHTML=costSum(costVals());return true}
@@ -983,5 +1394,5 @@ body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing
   if(id==='fn_tKind'){const v=tripVals(),c=cOf(v.caseId);if(c){if(v.kind==='first'){v.from=L(c.place)==='—'?'':L(c.place);v.to=PLACES.masjid()}else if(v.kind==='masjid'){v.from=PLACES.masjid();v.to=PLACES.hall()}else{v.from=PLACES.hall();v.to=c.cem?burialName(c):''}}tripDlg('',v);return true}
   return id.startsWith('fn_')}
 });
-MH.onOrgChange(()=>{Object.assign(st,{tab:'cases',caseId:null,ctab:'over',pickCem:null,_src:null,sec:null,cases:[],members:[],plots:[],sections:[],fund:{entries:[]},vehicles:[],staff:[],trips:[]})});
+MH.onOrgChange(()=>{Object.assign(st,{tab:'cases',caseId:null,ctab:'over',pickCem:null,_src:null,sec:null,cases:[],members:[],plots:[],sections:[],fund:{entries:[]},vehicles:[],staff:[],trips:[],prices:[],gpl:null,deeds:[],vlogs:[],day:0})});
 })();
