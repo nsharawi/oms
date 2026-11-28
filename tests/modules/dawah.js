@@ -51,7 +51,7 @@ module.exports = async function (t) {
 
   await step('public visit request form (validation, then send)', async () => {
     await tab('visits');
-    await click('.page-head [data-act="dw_req"]');
+    await click('.dw_portal [data-act="dw_req"]');
     await click('[data-act="dw_reqok"]');
     await waitDlg(/Enter the school or group name/);
     await page.fill('#dw_f_group', 'Roosevelt Elementary, grade 4');

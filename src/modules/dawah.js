@@ -119,7 +119,7 @@ const mOpts=(list,blank)=>[...(blank?[['',blank]]:[]),...list.map(x=>[x.id,x.n])
 
 /* ---------- views ---------- */
 const TABS=()=>['visits',...(canE()?['care']:[]),'outreach','lit','partners','team','reports'];
-const DESK={visits:['edit_note','dw_req_open','dw_req',0],care:['person_add','dw_cv_new','dw_cvnew',1],outreach:['add','dw_c_new','dw_campnew',1],lit:['add','dw_i_new','dw_itemnew',1],partners:['add_business','dw_p_new','dw_partnew',1],team:['person_add','dw_m_new','dw_memnew',1]};
+const DESK={care:['person_add','dw_cv_new','dw_cvnew',1],outreach:['add','dw_c_new','dw_campnew',1],lit:['add','dw_i_new','dw_itemnew',1],partners:['add_business','dw_p_new','dw_partnew',1],team:['person_add','dw_m_new','dw_memnew',1]};
 const deskAct=k=>{const d=DESK[k];return d&&(!d[3]||canE())?d:null};
 function view(){const a=LD(),p=LP();
  if(a.status==='error'&&!a.data)return'<div class="dw_root">'+deptHead(H1(t('mod_dawah')),'go','departments')+MH.errorView(a.error,'dw_retry')+'</div>';
