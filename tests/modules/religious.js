@@ -207,8 +207,11 @@ module.exports = async function (t) {
     console.log('  [religious] seeded khutbah days', days.join(','), 'weekdays', wd.join(','));
     if (!wd.length || wd.some((x) => x !== 5)) throw new Error('seeded khutbahs are not on Fridays: ' + days.join(','));
     if (b.rlKhatibs.length < 6) throw new Error('seed khatibs missing');
+    const first = b.rlKhutbahs.filter((k) => k.topic === 'Gratitude in hard times').map((k) => k.day.slice(0, 10));
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (!first.length || first.some((d) => d < todayIso)) throw new Error('first seeded khutbah is in the past: ' + first.join(',') + ' (today ' + todayIso + ')');
     await page.reload(); await t.waitText(/Assalamu alaikum/);
-    await t.go('religious'); await t.waitText(/Rights of neighbors|Gratitude in hard times/);
+    await t.go('religious'); await t.waitText(/Gratitude in hard times|Rights of neighbors|Honesty in trade|Raising children with faith|The virtue of patience/);
     await t.shot('seeded');
   });
 
