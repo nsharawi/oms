@@ -40,12 +40,11 @@ function attnItems(){const A_=[];const x=X();if(!x)return A_;const schoolDay=!is
  if(BX()){const col=BX().fams.filter(f=>['d60','d90'].includes(collStage(f)));if(col.length)A_.push({icon:'receipt_long',tone:'hi',title:tt('collN',{n:col.length}),sub:usd(sum(col.map(f=>BX().acct(f).bal))),tag:{tone:'bad',label:tt('pastDue')},act:'ed_go',data:{v:'bill',t:'coll'}})}
  return A_}
 const bellName=k=>/^p\d/.test(k)?tt('periodN',{n:k.slice(1)}):tt('bell_'+k);
-const setupSteps=()=>{const x=X();return[['prog',x.programs.length,'account_tree','acad','prog',canM()],['sec',x.sections.length,'class','acad','sec',canE()],['term',x.terms.length,'date_range','acad','yr',canM()],['stu',x.students.length,'groups','stu','dir',canE()],['stf',x.staff.length,'badge','stf','dir',canE()]]};
-AV.dash=()=>{['att','adm','bill','com','rec','sens'].forEach(k=>LD[k]());const x=X();const ac=acad();const steps=setupSteps();const fresh=steps.some(s=>!s[1]);
+AV.dash=()=>{['att','adm','bill','com','rec','sens'].forEach(k=>LD[k]());const x=X();const ac=acad();const ob=MH.onboardingCard('education');
  const AXd=AX();const td=iso(today());const tk=AXd?ac.filter(s=>(AXd.day[s.id]||{})[td]):[];const pres=tk.filter(s=>'PT'.includes(AXd.day[s.id][td])).length;
  const ar=BX()?sum(BX().fams.map(f=>Math.max(0,BX().acct(f).bal))):null;const ad=ready('adm');const ev=ready('com')?ready('com').edEvents.filter(e=>pd(e.endsOn||e.startsOn)>=today()).slice(0,5):[];
  return areaHead('dash','',esc(fFull(today())))+
- (fresh?card(`<div class="t-title-m">${et('setupT')}</div><div class="t-body-m muted" style="margin:4px 0 12px">${et('setupSub')}</div>${list(steps.map(([k,n,ic,a,tab,can_])=>row(lead(n?'check_circle':ic,n?'pri':'lo'),et('step_'+k),n?et('stepDone',{n}):et('stepTodo'),n?tg('ok',tt('done')):(can_?btn('tonal','ed_go',null,tt('start'),{v:a,t:tab}):tg('neutral',tt('askAdmin'))))))}`)+'<div style="height:16px"></div>':'')+
+ (ob?ob+'<div style="height:16px"></div>':'')+
  statTiles([['groups',active().length,tt('activeStu')],['fact_check',tk.length?pct(pres,tk.length)+'%':'—',tt('presentToday')],['account_balance_wallet',ar==null?'—':usd(ar),tt('arTotal')],['how_to_reg',ad?ad.edApplications.filter(a=>!['enrolled'].includes(a.stage)&&a.decision!=='declined').length:'—',tt('inPipeline')]])+`
  <div class="cols"><section class="section">${secH(et('needsAttn'))}${list(attnItems().map(li))||MH.emptyView('task_alt',tt('allClear'),tt('allClearSub'))}</section>
  ${hasAcademy()?`<section class="section">${secH(et('bellToday'),btn('text','ed_area','calendar_view_week',tt('a_sch'),{v:'sch'}))}<div class="list ed_bell">${BELL.map(b=>`<div class="li ed_bl ${b[0]==='dh'?'dh':''}"><span class="num t-label-l ed_bt1">${b[1]}${b[2]?'–'+b[2]:''}</span><span class="grow t-body-m">${b[0]==='dh'?ms('mosque','sm')+' ':''}${esc(bellName(b[0]))}</span></div>`).join('')}</div></section>`:''}</div>

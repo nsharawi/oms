@@ -30,9 +30,9 @@ function pickDlgAtt(){const G=grades().filter(g=>inGrade(g).length);const ss=X()
  ${ss.length?`<div class="t-title-s" style="margin:16px 0 8px">${et('sessions')}</div>${list(ss.map(s=>row(lead(course(s.subject).icon,'ter'),esc(s.name),esc(prog(s.prog)?prog(s.prog).name:''),'','ed_take',{id:s.id})))}`:''}`}</div>`)}
 ACT.ed_take=d=>{if(!ready('att')){LD.att();snack(tt('loadingAtt'),'hourglass_empty');return}if(d.g!=null&&d.g!=='')return attDlg({g:d.g});if(d.id)return attDlg({id:d.id});pickDlgAtt()};
 ACT.ed_allP=()=>{document.querySelectorAll('#ed_attList .ed_seg').forEach(g=>g.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.v==='P');b.setAttribute('aria-checked',b.dataset.v==='P')}));attSum()};
-ACT.ed_saveAtt=async(d,el)=>{const isG=d.g!=null&&d.g!=='';const r=isG?inGrade(+d.g):roster(d.id);const day=attDay();el.disabled=true;let n=0,err=null;
- for(const s of r){const code=segV('a_'+s.id)||'P';try{await MH.db.m('EdMarkAttendance',{studentId:s.id,day,scope:isG?'day':d.id,code});n++}catch(e){err=e;break}}
- refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('attSaved',{n}),'fact_check');render()};
+ACT.ed_saveAtt=async(d,el)=>{const isG=d.g!=null&&d.g!=='';const r=isG?inGrade(+d.g):roster(d.id);const day=attDay();const g=dg();const codes=r.map(s=>[s,segV('a_'+s.id)||'P']);el.disabled=true;let n=0,err=null;
+ for(const [s,code] of codes){try{await MH.db.m('EdMarkAttendance',{studentId:s.id,day,scope:isG?'day':d.id,code});n++}catch(e){err=e;break}}
+ refresh();if(err){el.disabled=false;snack(tt('partSaved',{n,m:codes.length,e:err.message||tt('err')}),'error');render();return}closeOwn(g);snack(tt('attSaved',{n}),'fact_check');render()};
 
 w({attSub:['Daily register, class sessions and chronic absence','السجل اليومي وجلسات الفصول والغياب المزمن'],dailyReg:['Daily register','السجل اليومي'],sessions:['Program sessions','جلسات البرامج'],chronic:['Chronic absence','الغياب المزمن'],attReports:['Reports','التقارير'],parentReports:['Parent reports','بلاغات الأهل'],
  reqSoon:['Parents will report absences from the parent portal, which is coming soon.','سيبلّغ الأهل عن الغياب من بوابة أولياء الأمور التي ستتوفر قريبًا.'],date:['Date','التاريخ'],gradesTaken:['Grades marked','الصفوف المسجَّلة'],absentL:['Absent','غائب'],homerooms:['Grades (daily register)','الصفوف (السجل اليومي)'],

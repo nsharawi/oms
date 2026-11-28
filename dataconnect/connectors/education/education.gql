@@ -3,7 +3,7 @@
 query EdBase($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @redact @check(expr: "this != null", message: "You do not have access to Education") { level }
   edSettings(where: {orgId: {eq: $orgId}}, limit: 5000) { tuitionK5Cents tuition68Cents sibling2Pct sibling3Pct chronicPct }
-  edTerms(where: {orgId: {eq: $orgId}}, orderBy: [{startsOn: ASC}], limit: 5000) { id name schoolYear startsOn endsOn }
+  edTerms(where: {orgId: {eq: $orgId}}, orderBy: [{startsOn: ASC}], limit: 5000) { id name schoolYear startsOn endsOn finalizedAt finalizedBy }
   edPrograms(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind schedule monthlyFeeCents }
   edStaffMembers(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name role email phone hiredOn active }
   edSections(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name subject gradeLevel room period capacity weights program { id } teacher { id } }
@@ -90,6 +90,28 @@ mutation EdCreateTerm($orgId: UUID!, $name: String!, $schoolYear: String!, $star
   }
   edTerm_insert(data: {orgId: $orgId, name: $name, schoolYear: $schoolYear, startsOn: $startsOn, endsOn: $endsOn})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "term.create", entity: "term", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation EdFinalizeTerm($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
+      level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
+    }
+    trm: edTerms(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
+  }
+  edTerm_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {finalizedAt_expr: "request.time", finalizedBy_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "term.finalize", entity: "term", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation EdReopenTerm($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
+      level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
+    }
+    trm: edTerms(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
+  }
+  edTerm_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {finalizedAt: null, finalizedBy: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "education", action: "term.reopen", entity: "term", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 mutation EdDeleteTerm($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
@@ -394,29 +416,32 @@ mutation EdCreateAssignment($orgId: UUID!, $sectionId: UUID!, $title: String!, $
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
     sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    lock: edTerms(where: {orgId: {eq: $orgId}, finalizedAt: {isNull: false}, startsOn: {le: $dueOn}, endsOn: {ge: $dueOn}}, limit: 5000) @check(expr: "this.size() == 0", message: "This grading period is finalized, so its grades are locked. Ask an Education manager to reopen it first.") { id }
   }
   edAssignment_insert(data: {orgId: $orgId, sectionId: $sectionId, title: $title, category: $category, points: $points, dueOn: $dueOn})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "assignment.create", entity: "assignment", summary: $title, actorEmail_expr: "auth.token.email"})
 }
 
-mutation EdDeleteAssignment($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+mutation EdDeleteAssignment($orgId: UUID!, $id: UUID!, $dueOn: Date!) @auth(level: USER) @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    asg: edAssignments(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This assignment was not found in your organization") { id }
+    asg: edAssignments(where: {id: {eq: $id}, orgId: {eq: $orgId}, dueOn: {eq: $dueOn}}, limit: 5000) @check(expr: "this.size() > 0", message: "This assignment was not found or has changed. Reload the page and try again.") { id }
+    lock: edTerms(where: {orgId: {eq: $orgId}, finalizedAt: {isNull: false}, startsOn: {le: $dueOn}, endsOn: {ge: $dueOn}}, limit: 5000) @check(expr: "this.size() == 0", message: "This grading period is finalized, so its grades are locked. Ask an Education manager to reopen it first.") { id }
   }
   edScore_deleteMany(where: {assignmentId: {eq: $id}, orgId: {eq: $orgId}})
   edAssignment_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "assignment.delete", entity: "assignment", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
-mutation EdSetScore($orgId: UUID!, $assignmentId: UUID!, $studentId: UUID!, $score: Float, $flag: String!, $comment: String) @auth(level: USER) @transaction {
+mutation EdSetScore($orgId: UUID!, $assignmentId: UUID!, $dueOn: Date!, $studentId: UUID!, $score: Float, $flag: String!, $comment: String) @auth(level: USER) @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    asg: edAssignments(where: {id: {eq: $assignmentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This assignment was not found in your organization") { id }
+    asg: edAssignments(where: {id: {eq: $assignmentId}, orgId: {eq: $orgId}, dueOn: {eq: $dueOn}}, limit: 5000) @check(expr: "this.size() > 0", message: "This assignment was not found or has changed. Reload the page and try again.") { id }
+    lock: edTerms(where: {orgId: {eq: $orgId}, finalizedAt: {isNull: false}, startsOn: {le: $dueOn}, endsOn: {ge: $dueOn}}, limit: 5000) @check(expr: "this.size() == 0", message: "This grading period is finalized, so its grades are locked. Ask an Education manager to reopen it first.") { id }
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edScore_upsert(data: {orgId: $orgId, assignmentId: $assignmentId, studentId: $studentId, score: $score, flag: $flag, comment: $comment, updatedAt_expr: "request.time"})
@@ -594,6 +619,7 @@ mutation EdSaveReportEntry($orgId: UUID!, $studentId: UUID!, $sectionId: UUID!, 
     stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
     sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
     trm: edTerms(where: {id: {eq: $termId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
+    open: edTerms(where: {id: {eq: $termId}, orgId: {eq: $orgId}, finalizedAt: {isNull: true}}, limit: 5000) @check(expr: "this.size() > 0", message: "This grading period is finalized, so its report cards are locked. Ask an Education manager to reopen it first.") { id }
   }
   edReportEntry_upsert(data: {orgId: $orgId, studentId: $studentId, sectionId: $sectionId, termId: $termId, comment: $comment, conduct: $conduct, effort: $effort, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "reportcard.entry", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})

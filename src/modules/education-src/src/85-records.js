@@ -34,9 +34,9 @@ function rollDlg(){const P_=rollPlan();const c=k=>P_.ch.filter(x=>x.why===k).len
  ${P_.skip.length?note('help',esc(tt('rollSkip',{n:P_.skip.length,s:P_.skip.slice(0,6).map(s=>s.name).join(', ')+(P_.skip.length>6?'…':'')}))):''}</div>
  ${foot(cancelB()+btn('filled','ed_rollRun','event_repeat',tt('rollRun',{n:P_.ch.length}),{},!P_.ch.length))}`)}
 ACT.ed_rollDlg=()=>rollDlg();
-ACT.ed_rollRun=async(d,el)=>{const P_=rollPlan();el.disabled=true;let n=0,err=null;
+ACT.ed_rollRun=async(d,el)=>{const P_=rollPlan();const g=dg();el.disabled=true;let n=0,err=null;
  for(const x of P_.ch){try{await MH.db.m('EdPromoteStudent',{id:x.s.id,gradeLevel:x.g??null,status:x.st});n++}catch(e){err=e;break}}
- refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('rollDone',{n}),'event_repeat');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeOwn(g);snack(tt('rollDone',{n}),'event_repeat');render()};
 
 /* ---------- substitute coverage: record a teacher absence, cover each class, track the fill rate (modeled on Frontline Absence Management) ---------- */
 const REASONS=['sick','personal','training','other'];
@@ -65,9 +65,9 @@ function absDlg(v={},e={}){const T_=X().staff.filter(s=>s.active&&teaches(s.id).
  ${sel('ed_abS',tt('substitute'),subOpts(v.t,chosen,v.d),v.sub||'',{help:tt('subHelp')})}${tf('ed_abN',tt('noteSub'),v.n,{help:tt('noteSubHelp')})}</div></div>${foot(cancelB()+btn('filled','ed_absSave',null,tt('save')))}`)}
 const absVals=()=>{const t_=val('ed_abT');return{t:t_,d:val('ed_abD'),r:segV('abR'),secs:teaches(t_).filter(x=>ckV('cs_'+x.id)).map(x=>x.id),sub:val('ed_abS'),n:val('ed_abN')}};
 ACT.ed_absDlg=()=>{if(!ready('rec')){LD.rec();snack(tt('loadingAtt'),'hourglass_empty');return}absDlg()};
-ACT.ed_absSave=async(d,el)=>{const v=absVals(),e={};if(!v.d)e.d=tt('e_date');if(!v.secs.length)e.s=tt('e_secs');if(Object.keys(e).length)return absDlg(v,e);el.disabled=true;let n=0,err=null;
+ACT.ed_absSave=async(d,el)=>{const v=absVals(),e={};if(!v.d)e.d=tt('e_date');if(!v.secs.length)e.s=tt('e_secs');if(Object.keys(e).length)return absDlg(v,e);const g=dg();el.disabled=true;let n=0,err=null;
  for(const id of v.secs){try{await MH.db.m('EdCreateCoverage',{day:v.d,absentId:v.t,sectionId:id,subId:v.sub||null,reason:v.r||'other',status:v.sub?'covered':'open',note:v.n||null});n++}catch(x){err=x;break}}
- refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}st.ui.covDay=v.d;closeMine(el);snack(tt('absSaved',{n}),'person_off');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}st.ui.covDay=v.d;closeOwn(g);snack(tt('absSaved',{n}),'person_off');render()};
 function covDlg(id){const c=RX().cov.find(x=>x.id===id);if(!c)return;const x=sec(c.sec);const a=staffBy(c.abs);const iss=c.sub?subIssues(c.sub,[c.sec],c.day,c.id):[];
  openDlg(head(et('coverClass'))+`<div class="dlg-body ed_dlg"><div class="t-title-m">${esc(x?x.name:'')}</div><div class="t-body-m muted">${esc(fDay(pd(c.day)))}${x&&secWhen(x)?' · '+esc(secWhen(x)):''}</div>
  ${kvs([['person_off',tt('absentT'),esc(a?a.name:'—')],['info',tt('reason'),et('rs_'+c.reason)],c.note?['notes',tt('noteSub'),esc(c.note)]:null])}${iss.length?note('warning',esc(iss.join(' · ')),'ed_warnn'):''}
@@ -109,9 +109,9 @@ function batchDlg(v={},e={}){const mo=new Intl.DateTimeFormat('en-US',{month:'lo
  ${foot(cancelB()+btn('filled','ed_batchSave',null,tt('createN',{n:go_.length}),{},!go_.length))}`)}
 ACT.ed_batchDlg=()=>{if(!ready('bill')){LD.bill();snack(tt('loadingAtt'),'hourglass_empty');return}if(!X().families.length){snack(tt('noFam'),'error');return}batchDlg()};
 ACT.ed_batchSave=async(d,el)=>{const v={t:val('ed_btT'),i:val('ed_btI'),d:val('ed_btD')},e={};if(!v.t)e.t=tt('e_title');if(!v.d)e.d=tt('e_date');if(Object.keys(e).length)return batchDlg(v,e);
- const go_=batchRows(v.t,v.d).filter(r=>!r.dup);el.disabled=true;let n=0,err=null;
+ const go_=batchRows(v.t,v.d).filter(r=>!r.dup);const g=dg();el.disabled=true;let n=0,err=null;
  for(const r of go_){try{await MH.db.m('EdCreateInvoice',{familyId:r.f.id,title:v.t,issuedOn:v.i||iso(today()),dueOn:v.d,amountCents:r.sg.amount,discountCents:r.sg.disc,aidCents:r.sg.aid});n++}catch(x){err=x;break}}
- refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('batchDone',{n}),'receipt_long');render()};
+ refresh();if(err){el.disabled=false;snack(tt('partSaved',{n,m:go_.length,e:err.message||tt('err')}),'error');render();return}closeOwn(g);snack(tt('batchDone',{n}),'receipt_long');render()};
 
 w({reHelp:['Record each family\'s answer for {y}: returning, undecided or not returning. Parents cannot answer online yet; the office records answers from the paper or emailed form.','سجّل جواب كل أسرة للعام {y}: عائدة أو مترددة أو غير عائدة. لا يمكن لأولياء الأمور الإجابة عبر الإنترنت بعد؛ يسجل المكتب الإجابات من النموذج الورقي أو المرسل بالبريد.'],
  reEmptySub:['Re-enrollment lists your active students once they are added.','تعرض إعادة التسجيل طلابك النشطين بعد إضافتهم.'],ri_returning:['Returning','عائد'],ri_undecided:['Undecided','متردد'],ri_not_returning:['Not returning','غير عائد'],ri_none:['No answer yet','لم يُجب بعد'],

@@ -25,6 +25,9 @@ type EdTerm @table(plural: "edTerms") {
   schoolYear: String!
   startsOn: Date!
   endsOn: Date!
+  # set when a manager finalizes the grading period (report-card close); scores, assignments and report entries in it are then locked until reopened
+  finalizedAt: Timestamp
+  finalizedBy: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
