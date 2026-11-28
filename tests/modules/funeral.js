@@ -7,6 +7,11 @@ module.exports = async function (t) {
   const dlgText = async () => (await page.textContent('#dlg')).replace(/\s+/g, ' ');
   const waitDlg = async (re) => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { if (re.test(await dlgText())) return; await page.waitForTimeout(200); } throw new Error('dialog never showed ' + re + ': ' + (await dlgText()).slice(0, 200)); };
   let caseId;
+  // NPPES NPI Registry mock: the files function calls 127.0.0.1:4011 in the emulator, never the real registry
+  const npiHits = [];
+  const npi = require('http').createServer((req, res) => { npiHits.push(req.url); res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ result_count: 1, results: [{ number: 1234567890, basic: { first_name: 'AMIR', last_name: 'RAHMAN', credential: 'MD' }, taxonomies: [{ desc: 'Internal Medicine', primary: true }], addresses: [{ address_purpose: 'LOCATION', address_1: '1 PRIVATE HOME ST', city: 'SAN JOSE' }] }] })); });
+  await new Promise((r) => npi.listen(4011, '127.0.0.1', r));
   const until = async (fn, what, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const r = await fn(); if (r) return r; await page.waitForTimeout(200); } throw new Error('timed out: ' + what); };
 
   await t.step('ui: a new organization shows the empty case list', async () => {
@@ -110,6 +115,21 @@ module.exports = async function (t) {
     await click('[data-act="fn_facSave"]');
     await t.waitText(/Test Valley Hospital.*100 Main St/);
     deny(await t.m('FnAddFacility', { orgId: t.orgId, name: 'X', kind: 'hosp', address: '1 Main', phone: '' }), 'facility with a too-short name');
+    deny(await t.m('FnSaveMasjidZip', { orgId: t.orgId, masjidZip: '9511' }), 'four-digit ZIP');
+    must(await t.m('FnSaveMasjidZip', { orgId: t.orgId, masjidZip: '95112' }), 'FnSaveMasjidZip');
+    await page.evaluate(() => { MH.invalidate('funeral.'); MH.go('funeral'); });
+    await t.waitText(/Nearest to ZIP 95112 first/);
+    await page.fill('#fn_ss_fac', 'hospital');
+    await click('#main [data-act="fn_ssFind"]');
+    await page.waitForSelector('#main [data-act="fn_ssPick"]', { timeout: 20000 });
+    const first = await page.textContent('#main [data-act="fn_ssPick"] .t-body-s');
+    if (!/mi/.test(first)) throw new Error('state list not sorted by distance: ' + first);
+    await click('#main [data-act="fn_ssPick"]');
+    await until(async () => (must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5').fnFacilities.length >= 2), 'state facility saved to the directory');
+    const pr = await page.evaluate(async (o) => { try { return await MH.files.call('files', '/npi', { query: { orgId: o, last: 'Rahman', state: 'CA' } }); } catch (e) { return { err: e.message }; } }, t.orgId);
+    if (!pr.results || pr.results[0].npi !== '1234567890' || pr.results[0].city !== 'SAN JOSE' || JSON.stringify(pr).includes('PRIVATE HOME')) throw new Error('NPI proxy result wrong: ' + JSON.stringify(pr));
+    const bad = await page.evaluate(async (o) => { try { await MH.files.call('files', '/npi', { query: { orgId: o, last: '1' } }); return 'allowed'; } catch (e) { return e.message; } }, t.orgId);
+    if (!/English letters/.test(bad)) throw new Error('bad NPI query not refused: ' + bad);
   });
 
   await t.step('ui: first call wizard validates each step, keeps a draft when closed, then opens the case', async () => {
@@ -296,8 +316,12 @@ module.exports = async function (t) {
     await page.selectOption('#fn_eSsn', 'verified');
     await click('#dlg [data-act="wzNext"]');
     await waitDlg(/Staff only/);
+    await page.fill('#fn_npiQ_c', 'Rahman, Amir');
+    await click('#dlg [data-act="fn_npiFind"][data-k="c"]');
+    await click('#dlg [data-act="fn_npiPick"][data-k="c"]');
+    if (!/RAHMAN, MD/.test(await page.inputValue('#fn_eCn')) || (await page.inputValue('#fn_eCa')) !== '') throw new Error('NPI pick filled the wrong fields');
+    if (!npiHits.some((u) => /last_name=Rahman/.test(u) && /state=CA/.test(u))) throw new Error('proxy did not query the registry mock');
     await page.fill('#fn_eCa', '100 Main St, San Jose, CA 95112');
-    await page.fill('#fn_eCn', 'Dr. Test Certifier');
     await click('#dlg [data-act="wzNext"]');
     await waitDlg(/Ready to sign.*A · m · i · n · a|Ready to sign.*Verified against/);
     await click('#dlg [data-act="wzFinish"]');
@@ -306,7 +330,7 @@ module.exports = async function (t) {
     await click('#dlg [data-act="fn_edrsSignGo"]');
     await t.waitText(/Signed · locked/);
     deny(await t.m('FnSaveCertWorksheet', { orgId: t.orgId, caseId, status: 'cp', values: vals }), 'worksheet change after signing', /locked/);
-    deny(await t.m('FnSaveCertInfo', { orgId: t.orgId, caseId, ssnStatus: 'none', certName: '', certFacility: '', certAddress: '', certPhone: '', backupName: '', backupPhone: '' }), 'certifier change after signing', /locked/);
+    deny(await t.m('FnSaveCertInfo', { orgId: t.orgId, caseId, ssnStatus: 'none', certName: '', certFacility: '', certAddress: '', certPhone: '', backupName: '', backupPhone: '', certNpi: '', certSpecialty: '', backupNpi: '' }), 'certifier change after signing', /locked/);
     await click('#main [data-act="fn_amend"]');
     await page.selectOption('#fn_amItem', '3');
     await page.fill('#fn_amNew', 'Yousef');
@@ -318,7 +342,7 @@ module.exports = async function (t) {
     deny(await t.m('FnAddAmendment', { orgId: t.otherOrgId, caseId, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'cross-org amendment', /not found/);
     const d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
     const x = d.fnCaseExtras.find((r) => r.funeralCase.id === caseId);
-    if (!x || x.ssnStatus !== 'verified' || !x.edrsSignedAt || x.certAddress !== '100 Main St, San Jose, CA 95112') throw new Error('EDRS facts not stored: ' + JSON.stringify(x));
+    if (!x || x.ssnStatus !== 'verified' || !x.edrsSignedAt || x.certAddress !== '100 Main St, San Jose, CA 95112' || x.certNpi !== '1234567890' || x.certSpecialty !== 'Internal Medicine') throw new Error('EDRS facts not stored: ' + JSON.stringify(x));
     if (!['verified', 'none', 'unknown'].includes(x.ssnStatus) || Object.keys(x).some((k) => /ssn(?!Status)/i.test(k))) throw new Error('SSN stored as more than a status');
     const am = d.fnAmendments.find((r) => r.funeralCase.id === caseId);
     if (!am || am.newValue !== 'Yousef' || am.item !== '3' || !am.byEmail) throw new Error('amendment not stored: ' + JSON.stringify(am));
@@ -441,6 +465,7 @@ module.exports = async function (t) {
     must(await t.m('FnSeedDemo', { orgId: t.orgId }), 'FnSeedDemo');
     await page.evaluate(() => { MH.invalidate('funeral.'); MH.state.funeral.caseId = null; MH.state.funeral.tab = 'cases'; MH.go('funeral'); });
     await t.waitText(/Abdullah Mahmoud \(sample\)/);
+    if (!must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5').fnFacilities.some((f) => /\(sample\)/.test(f.name))) throw new Error('demo facilities missing');
     await click('[data-act="fn_tab"][data-v="dispatch"]'); await t.waitText(/Hearse 1/);
     await click('[data-act="fn_tab"][data-v="plots"]'); await t.waitText(/Al-Rahma Muslim Cemetery \(sample\)/);
     await click('[data-act="fn_tab"][data-v="fund"]'); await t.waitText(/Jumu'ah collection/);
@@ -635,4 +660,5 @@ module.exports = async function (t) {
     await t.signInAs(t.admin.email, t.admin.password);
     await t.waitText(/Assalamu alaikum/);
   });
+  npi.close();
 };

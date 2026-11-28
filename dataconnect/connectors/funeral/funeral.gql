@@ -709,6 +709,8 @@ mutation FnSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   dd1: fnPlotDeed_insert(data: {orgId: $orgId, sectionId_expr: "response.sA.id", number: 3, deedNo: "A-3-0001 (sample)", ownerName: "Yusuf and Mariam Ibrahim (sample)", ownerPhone: "(408) 555-0170", issuedAt: "2024-05-12", status: "active"})
   vl1: fnVehicleLog_insert(data: {orgId: $orgId, vehicleId_expr: "response.v1.id", kind: "inspect", at_expr: "request.time - duration('2h')", miles: 61240, passed: true, staffName: "Khalid Mansour"})
   vl2: fnVehicleLog_insert(data: {orgId: $orgId, vehicleId_expr: "response.v3.id", kind: "inspect", at_expr: "request.time - duration('26h')", miles: 102300, passed: false, failed: "brakes", staffName: "Yusuf Ibrahim", note: "Brake noise; sent to the shop (sample)"})
+  sf1: fnFacility_insert(data: {orgId: $orgId, name: "Valley General Hospital (sample)", kind: "hosp", address: "100 Sample Way, Santa Clara, CA 95050", phone: "4085550190"})
+  sf2: fnFacility_insert(data: {orgId: $orgId, name: "Rose Garden Hospice (sample)", kind: "hospice", address: "22 Example Ave, San Jose, CA 95112", phone: "4085550191"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "seed.demo", entity: "org", summary: "Funeral sample data added", actorEmail_expr: "auth.token.email"})
 }
 
@@ -716,11 +718,11 @@ mutation FnSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
 query FnWave5($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"}) @redact
     @check(expr: "this != null", message: "You do not have access to Funeral services") { level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services") }
-  fnCaseExtras(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } ssnStatus certName certFacility certAddress certPhone backupName backupPhone holdCoroner holdWaitFor flags guideAt declAt namesOkAt namesOkBy edrsReadyAt edrsSignedAt edrsSignedBy ghuslLead wishes wishNotes ownWashers }
+  fnCaseExtras(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } ssnStatus certName certFacility certAddress certPhone backupName backupPhone certNpi certSpecialty backupNpi holdCoroner holdWaitFor flags guideAt declAt namesOkAt namesOkBy edrsReadyAt edrsSignedAt edrsSignedBy ghuslLead wishes wishNotes ownWashers }
   fnAmendments(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id funeralCase { id } item oldValue newValue reason byEmail createdAt }
   fnFacilities(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 2000) { id name kind address phone }
   fnFetals(where: {orgId: {eq: $orgId}}, orderBy: [{deliveredOn: DESC}], limit: 2000) { id parentName phone weeks deliveredOn facility disposition notes status createdAt rites cfdDoctor cfdRegistered cfdPermit }
-  fnSettings(where: {orgId: {eq: $orgId}}, limit: 1) { targetRegDays targetRetDays targetMedHours ghuslPolicy }
+  fnSettings(where: {orgId: {eq: $orgId}}, limit: 1) { targetRegDays targetRetDays targetMedHours ghuslPolicy masjidZip }
   fnFamilyLinks(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id funeralCase { id } expiresAt revoked locked answers sigData changedKeys signName signMethod confirmedAt appliedAt lastOpenedAt lastSavedAt createdByEmail createdAt }
 }
 
@@ -739,8 +741,8 @@ mutation FnSaveCertWorksheet($orgId: UUID!, $caseId: UUID!, $status: String!, $v
 }
 
 # SSN status only (never the number), certifier at the facility address, backup certifier. Locked once signed.
-mutation FnSaveCertInfo($orgId: UUID!, $caseId: UUID!, $ssnStatus: String!, $certName: String!, $certFacility: String!, $certAddress: String!, $certPhone: String!, $backupName: String!, $backupPhone: String!)
-  @auth(expr: "vars.ssnStatus in ['', 'verified', 'none', 'unknown'] && size(vars.certName) <= 120 && size(vars.certFacility) <= 160 && size(vars.certAddress) <= 240 && size(vars.certPhone) <= 40 && size(vars.backupName) <= 120 && size(vars.backupPhone) <= 40") @transaction {
+mutation FnSaveCertInfo($orgId: UUID!, $caseId: UUID!, $ssnStatus: String!, $certName: String!, $certFacility: String!, $certAddress: String!, $certPhone: String!, $backupName: String!, $backupPhone: String!, $certNpi: String!, $certSpecialty: String!, $backupNpi: String!)
+  @auth(expr: "vars.certNpi.matches('^([0-9]{10})?$') && vars.backupNpi.matches('^([0-9]{10})?$') && size(vars.certSpecialty) <= 160 && vars.ssnStatus in ['', 'verified', 'none', 'unknown'] && size(vars.certName) <= 120 && size(vars.certFacility) <= 160 && size(vars.certAddress) <= 240 && size(vars.certPhone) <= 40 && size(vars.backupName) <= 120 && size(vars.backupPhone) <= 40") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
@@ -749,7 +751,7 @@ mutation FnSaveCertInfo($orgId: UUID!, $caseId: UUID!, $ssnStatus: String!, $cer
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
     lock: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsSignedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() == 0", message: "The death certificate was signed in EDRS, so this worksheet is locked. Record an amendment instead.") { id }
   }
-  fnCaseExtra_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, ssnStatus: $ssnStatus, certName: $certName, certFacility: $certFacility, certAddress: $certAddress, certPhone: $certPhone, backupName: $backupName, backupPhone: $backupPhone, updatedAt_expr: "request.time"})
+  fnCaseExtra_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, ssnStatus: $ssnStatus, certName: $certName, certFacility: $certFacility, certAddress: $certAddress, certPhone: $certPhone, backupName: $backupName, backupPhone: $backupPhone, certNpi: $certNpi, certSpecialty: $certSpecialty, backupNpi: $backupNpi, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.certinfo", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
 }
 
@@ -1001,4 +1003,16 @@ mutation FnSaveGhuslPolicy($orgId: UUID!, $ghuslPolicy: String!) @auth(expr: "si
   }
   fnSetting_upsert(data: {orgId: $orgId, ghuslPolicy: $ghuslPolicy, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "settings.ghuslpolicy", entity: "settings", actorEmail_expr: "auth.token.email"})
+}
+
+# The masjid's ZIP: the starting point for sorting facilities by distance (ZIP centroids, no geocoder).
+mutation FnSaveMasjidZip($orgId: UUID!, $masjidZip: String!) @auth(expr: "vars.masjidZip.matches('^([0-9]{5})?$')") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['manage']", message: "You need Manage access to Funeral services")
+    }
+  }
+  fnSetting_upsert(data: {orgId: $orgId, masjidZip: $masjidZip, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "settings.zip", entity: "settings", actorEmail_expr: "auth.token.email"})
 }

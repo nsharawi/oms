@@ -401,6 +401,9 @@ type FnCaseExtra @table(key: ["funeralCase"], plural: "fnCaseExtras") {
   certPhone: String
   backupName: String
   backupPhone: String
+  certNpi: String
+  certSpecialty: String
+  backupNpi: String
   holdCoroner: Boolean! @default(value: false)
   holdWaitFor: String
   flags: Any
@@ -479,6 +482,7 @@ type FnSetting @table(key: ["org"], plural: "fnSettings") {
   targetRetDays: Int! @default(value: 0)
   targetMedHours: Int! @default(value: 0)
   ghuslPolicy: String
+  masjidZip: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")

@@ -100,7 +100,7 @@ async function remove(req, res) {
   res.status(200).json({ id: f.id, deleted: true });
 }
 
-const ROUTES = { '/upload': upload, '/download': download, '/delete': remove };
+const ROUTES = { '/upload': upload, '/download': download, '/delete': remove, '/npi': (req, res) => require('./npi').search(req, res) };
 async function router(req, res) {
   const fn = ROUTES[req.path.replace(/\/+$/, '')];
   if (!fn) throw httpErr(404, 'Not found.');
