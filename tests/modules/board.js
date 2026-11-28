@@ -315,7 +315,7 @@ module.exports = async function (t) {
     if (!ok.ok) throw new Error('action without owner was refused: ' + ok.error);
     const e = await t.m('BdDeleteMeeting', { orgId: t.otherOrgId, id: ids.mtg });
     if (e.ok) throw new Error('deleted a meeting through another organization');
-    if (!(await data()).bdMeetings.some((g) => g.id === ids.mtg)) throw new Error('meeting disappeared');
+    if (!(await data(t.orgId)).bdMeetings.some((g) => g.id === ids.mtg)) throw new Error('meeting disappeared');
   });
 
   await step('demo sample data seeds a demo organization', async () => {
