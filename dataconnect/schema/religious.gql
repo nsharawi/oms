@@ -141,3 +141,18 @@ type RlEidPrayer @table {
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
 }
+
+# Module settings, one row per organization (Manage access to change). Fiqh-dependent choices stay with
+# the masjid and its imam; the app never decides them.
+#   jumuahCount: 1 | 2 Jumuah prayers each Friday (roster, iqamah times)
+#   requireWali / requireMahr: whether nikah certificates must name the wali / record the mahr
+type RlConfig @table(key: ["org"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  jumuahCount: Int!
+  requireWali: Boolean!
+  requireMahr: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}

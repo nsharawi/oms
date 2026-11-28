@@ -1,6 +1,6 @@
 # ───────────────────────── Religious services operations (prefix Rl) ─────────────────────────
 # Generated layout: every operation checks Access for module "religious".
-# view: RlBoard · edit: RlRequests (service requests hold private details) and all writes · manage: RlSeedDemo (plus admin + demo org)
+# view: RlBoard · edit: RlRequests (service requests hold private details) and all writes · manage: RlSaveConfig; RlSeedDemo (admin manage + demo org)
 # Public: RlRequestService (insert only, status "new").
 
 query RlBoard($orgId: UUID!) @auth(level: USER) {
@@ -13,6 +13,7 @@ query RlBoard($orgId: UUID!) @auth(level: USER) {
   rlSeasons(where: {orgId: {eq: $orgId}}, orderBy: [{hijriYear: DESC}], limit: 1) { id hijriYear ramadanStartsOn eidOn }
   rlTaraweehReaders(where: {orgId: {eq: $orgId}}, orderBy: [{night: ASC}, {part: ASC}], limit: 5000) { id night part season { id } reader { id name } }
   rlEidPrayers(where: {orgId: {eq: $orgId}}, orderBy: [{startTime: ASC}], limit: 5000) { id startTime location season { id } imam { id name } }
+  rlConfig(key: {orgId: $orgId}) { jumuahCount requireWali requireMahr }
 }
 
 query RlRequests($orgId: UUID!) @auth(level: USER) {
@@ -327,6 +328,44 @@ mutation RlDeleteEidPrayer($orgId: UUID!, $id: UUID!) @auth(level: USER) @transa
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "eid.remove", entity: "eid", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
+mutation RlSaveConfig($orgId: UUID!, $jumuahCount: Int!, $requireWali: Boolean!, $requireMahr: Boolean!) @auth(expr: "size(auth.uid) > 0 && vars.jumuahCount in [1, 2]") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Religious services to change its settings")
+    }
+  }
+  rlConfig_upsert(data: {orgId: $orgId, jumuahCount: $jumuahCount, requireWali: $requireWali, requireMahr: $requireMahr, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "config.save", entity: "config", actorEmail_expr: "auth.token.email"})
+}
+
+# Staff intake (phone or walk-in): status new or confirmed, optional email (empty when they gave only a phone).
+mutation RlIntakeRequest($orgId: UUID!, $service: String!, $startsAt: Timestamp!, $durationMin: Int!, $name: String!, $email: String!, $phone: String, $message: String, $groomName: String, $brideName: String, $status: String!)
+  @auth(expr: "size(auth.uid) > 0 && vars.status in ['new', 'confirmed'] && vars.service in ['nikah', 'shahada', 'counsel', 'consult', 'visit'] && vars.durationMin in [30, 45, 60] && size(vars.name) >= 2 && size(vars.name) <= 120 && size(vars.email) <= 200 && (size(vars.email) == 0 || vars.email.contains('@')) && (!has(vars.phone) || size(vars.phone) <= 40) && (size(vars.email) > 0 || (has(vars.phone) && size(vars.phone) > 0)) && (!has(vars.message) || size(vars.message) <= 2000) && (!has(vars.groomName) || size(vars.groomName) <= 120) && (!has(vars.brideName) || size(vars.brideName) <= 120) && (vars.service != 'nikah' || (has(vars.groomName) && has(vars.brideName) && size(vars.groomName) > 0 && size(vars.brideName) > 0))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+  }
+  rlServiceRequest_insert(data: {orgId: $orgId, service: $service, startsAt: $startsAt, durationMin: $durationMin, name: $name, email: $email, phone: $phone, message: $message, groomName: $groomName, brideName: $brideName, status: $status})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.intake", entity: "request", entityId_expr: "response.rlServiceRequest_insert.id", summary: $service, actorEmail_expr: "auth.token.email"})
+}
+
+# Same as RlIntakeRequest, with the imam assigned in the same step.
+mutation RlIntakeRequestImam($orgId: UUID!, $service: String!, $startsAt: Timestamp!, $durationMin: Int!, $name: String!, $email: String!, $phone: String, $message: String, $groomName: String, $brideName: String, $status: String!, $imamId: UUID!)
+  @auth(expr: "size(auth.uid) > 0 && vars.status in ['new', 'confirmed'] && vars.service in ['nikah', 'shahada', 'counsel', 'consult', 'visit'] && vars.durationMin in [30, 45, 60] && size(vars.name) >= 2 && size(vars.name) <= 120 && size(vars.email) <= 200 && (size(vars.email) == 0 || vars.email.contains('@')) && (!has(vars.phone) || size(vars.phone) <= 40) && (size(vars.email) > 0 || (has(vars.phone) && size(vars.phone) > 0)) && (!has(vars.message) || size(vars.message) <= 2000) && (!has(vars.groomName) || size(vars.groomName) <= 120) && (!has(vars.brideName) || size(vars.brideName) <= 120) && (vars.service != 'nikah' || (has(vars.groomName) && has(vars.brideName) && size(vars.groomName) > 0 && size(vars.brideName) > 0))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "religious"})
+      @check(expr: "this != null", message: "You do not have access to Religious services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Religious services")
+    }
+    rlKhatibs(where: {id: {eq: $imamId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This imam was not found in this organization") { id }
+  }
+  rlServiceRequest_insert(data: {orgId: $orgId, service: $service, startsAt: $startsAt, durationMin: $durationMin, name: $name, email: $email, phone: $phone, message: $message, groomName: $groomName, brideName: $brideName, status: $status, imamId: $imamId})
+  auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "request.intake", entity: "request", entityId_expr: "response.rlServiceRequest_insert.id", summary: $service, actorEmail_expr: "auth.token.email"})
+}
+
 # Demo sample data (fictional). Needs admin Manage and a demo organization.
 mutation RlSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   query @redact {
@@ -395,5 +434,6 @@ mutation RlSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   e0: rlEidPrayer_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", startTime: "07:30", location: "main", imamId_expr: "response.k1.id"})
   e1: rlEidPrayer_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", startTime: "09:00", location: "main", imamId_expr: "response.k2.id"})
   e2: rlEidPrayer_insert(data: {orgId: $orgId, seasonId_expr: "response.sn.id", startTime: "09:00", location: "gym", imamId_expr: "response.k4.id"})
+  cfg: rlConfig_upsert(data: {orgId: $orgId, jumuahCount: 2, requireWali: true, requireMahr: true})
   auditEvent_insert(data: {orgId: $orgId, module: "religious", action: "seed.demo", entity: "org", summary: "Religious services sample data", actorEmail_expr: "auth.token.email"})
 }
