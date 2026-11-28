@@ -1,0 +1,234 @@
+# ───────────────────────── Board and governance (prefix Bd) ─────────────────────────
+# Status sets:
+#   BdSetting.entityType       religious | publicBenefit   (California nonprofit corporation type)
+#   BdSetting.quorumKind       majority | number
+#   BdMember.office            "" (director) | chair | vice | secretary | treasurer
+#   BdMember.status            active | former
+#   BdMeeting.kind             regular | special | annual | committee
+#   BdMeeting.status           planned | held | cancelled
+#   BdMeeting.minutesStatus    none | draft | approved
+#   BdAgendaItem.kind          info | discussion | decision | consent
+#   BdAttendance.status        present | remote | absent | excused
+#   BdMotion.result            carried | failed | tabled | withdrawn
+#   BdAction.status            open | done
+#   BdPolicy.kind              bylaws | coi | whistleblower | retention | compensation | other
+#   BdDisclosure.status        sent | received
+#   BdFiling.kind              si100 | rrf1 | ftb199 | irs990
+#   BdElection.status          planned | open | closed
+
+# One row per organization: fiscal year, legal profile and governance rules from the bylaws.
+type BdSetting @table(key: ["org"], plural: "bdSettings") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fyEndMonth: Int! @default(value: 12)
+  entityType: String! @default(value: "religious")
+  churchStatus: Boolean! @default(value: true)
+  smallOrg: Boolean! @default(value: false)
+  agRegistered: Boolean! @default(value: false)
+  incMonth: Int
+  incYear: Int
+  quorumKind: String! @default(value: "majority")
+  quorumNumber: Int
+  termYears: Int! @default(value: 2)
+  termLimit: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Directors and officers. Email and phone are read only through BdPrivate (Edit access).
+type BdMember @table(plural: "bdMembers") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  office: String!
+  status: String!
+  voting: Boolean!
+  termStart: Date
+  termEnd: Date
+  termNumber: Int!
+  email: String
+  phone: String
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdCommittee @table(plural: "bdCommittees") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  charter: String
+  chair: BdMember
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdCommitteeMember @table(plural: "bdCommitteeMembers") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  committee: BdCommittee!
+  member: BdMember!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdMeeting @table(plural: "bdMeetings") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  title: String!
+  kind: String!
+  committee: BdCommittee
+  startsAt: Timestamp!
+  location: String
+  status: String!
+  minutes: String
+  minutesStatus: String!
+  minutesApprovedOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdAgendaItem @table(plural: "bdAgendaItems") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  meeting: BdMeeting!
+  position: Int!
+  title: String!
+  kind: String!
+  presenter: String
+  durationMin: Int
+  link: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdAttendance @table(plural: "bdAttendances") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  meeting: BdMeeting!
+  member: BdMember!
+  status: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Motions follow Robert's Rules: moved, seconded, voted. A carried motion can be entered in the resolutions register.
+type BdMotion @table(plural: "bdMotions") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  meeting: BdMeeting!
+  text: String!
+  movedBy: BdMember
+  secondedBy: BdMember
+  votesFor: Int!
+  votesAgainst: Int!
+  votesAbstain: Int!
+  result: String!
+  resolutionNo: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdAction @table(plural: "bdActions") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  title: String!
+  owner: BdMember
+  dueOn: Date
+  status: String!
+  meeting: BdMeeting
+  doneAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdPolicy @table(plural: "bdPolicies") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  kind: String!
+  title: String!
+  adoptedOn: Date
+  reviewedOn: Date
+  reviewMonths: Int!
+  link: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Annual conflict-of-interest disclosures (sensitive): read only through BdPrivate (Edit access).
+type BdDisclosure @table(plural: "bdDisclosures") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  member: BdMember!
+  year: Int!
+  status: String!
+  sentOn: Date
+  receivedOn: Date
+  hasInterest: Boolean!
+  details: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A filing the organization recorded as done. Due dates are computed in the app from BdSetting.
+type BdFiling @table(plural: "bdFilings") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  kind: String!
+  period: String!
+  dueOn: Date
+  filedOn: Date!
+  reference: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# General assembly elections. The eligible-voter list is entered by hand here.
+type BdElection @table(plural: "bdElections") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  title: String!
+  heldOn: Date!
+  seats: Int!
+  status: String!
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdVoter @table(plural: "bdVoters") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  election: BdElection!
+  name: String!
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type BdCandidate @table(plural: "bdCandidates") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  election: BdElection!
+  name: String!
+  seat: String
+  votes: Int!
+  elected: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
