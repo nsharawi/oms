@@ -151,6 +151,14 @@ th.ed_stk{background:var(--surface-low)}
 .ed_src{color:var(--primary);display:inline-flex;align-items:center;gap:4px;font-weight:600;text-decoration:none;min-height:40px;padding:0 8px;border-radius:20px}.ed_src>*{position:relative;z-index:1}
 .ed_rgrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
 .ed_upc{display:none}@media(min-width:840px){.ed_upc{display:block}}
+.ed_colc{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;height:160px;align-items:end}
+.ed_cl{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0;cursor:default;border-radius:4px}
+.ed_cl:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.ed_cl i{display:block;width:min(70%,28px);background:var(--primary);border-radius:4px 4px 0 0}
+.ed_clv{font-size:11px;color:var(--on-surface-variant);min-height:14px}.ed_clx{font-size:10px;color:var(--on-surface-variant);min-height:14px;white-space:nowrap;border-top:1px solid var(--outline-variant);width:100%;text-align:center;padding-top:2px}
+.ed_cbank{display:flex;flex-wrap:wrap;gap:8px;overflow:visible}.ed_cbank .chip{height:auto;min-height:32px;white-space:normal;text-align:start;padding-block:6px;max-width:100%}
+.ed_rccm{padding:8px 0;border-top:1px solid var(--outline-variant)}
+@media print{.ed_side,.ed_navchips,.ed_backbar .icon-btn,.ed_backbar .btn-row,.ed_top{display:none!important}.ed_rc{border:0;padding:0}}
 .ed_main .stat{min-width:0}.ed_main .stat .v{overflow-wrap:anywhere}
 `;
 w({sum:['{s} active students · {p} programs','{s} طالبًا نشطًا · {p} برامج'],homeAtt:['Present today','الحضور اليوم'],homePast:['Tuition past due','رسوم متأخرة السداد'],class:['Class','فصل'],recordPay:['Record payment','تسجيل دفعة'],
@@ -163,7 +171,7 @@ function boot(){Object.assign(W,window.MH_EDU_I18N||{});register({key:'education
  i18n:(()=>{const I={en:{mod_education:'Education',mod_education_d:'School management: admissions, students, grades, attendance, billing and Hifz'},ar:{mod_education:'التعليم',mod_education_d:'إدارة المدرسة: القبول والطلاب والدرجات والحضور والرسوم والتحفيظ'}};for(const k in W){I.en['ed_'+k]=W[k][0];I.ar['ed_'+k]=W[k][1]}return I})(),
  view(){return shellView()},
  summary(){const x=X();if(!x){LD.base();return ''}return tt('sum',{s:active().length,p:x.programs.length})},
- home(){if(!MH.can('education','view'))return null;LD.base();if(!X())return null;LD.att();LD.bill();LD.adm();LD.com();if(canE())LD.sens();
+ home(){if(!MH.can('education','view'))return null;LD.base();if(!X())return null;LD.att();LD.bill();LD.adm();LD.com();LD.rec();if(canE())LD.sens();
   const ac=acad();const AXd=AX();const td=iso(today());const tk=AXd?ac.filter(s=>(AXd.day[s.id]||{})[td]):[];const pres=AXd?tk.filter(s=>'PT'.includes(AXd.day[s.id][td])).length:0;const past=BX()?BX().fams.filter(f=>['d30','d60','d90'].includes(collStage(f))):[];
   const tiles_=[];if(ac.length)tiles_.push({icon:'fact_check',value:tk.length?pct(pres,tk.length)+'%':'—',label:tt('homeAtt'),act:'ed_go',data:{v:'att'},alert:false});if(past.length)tiles_.push({icon:'receipt_long',value:usd(sum(past.map(f=>BX().acct(f).bal))),label:tt('homePast'),act:'ed_go',data:{v:'bill',t:'coll'},alert:true});
   const ev=ready('com')?ready('com').edEvents.filter(e=>pd(e.endsOn||e.startsOn)>=today()&&e.kind!=='off').slice(0,3):[];
@@ -175,12 +183,12 @@ function boot(){Object.assign(W,window.MH_EDU_I18N||{});register({key:'education
   x.families.filter(f=>m(f.name)).slice(0,1).forEach(f=>R.push({icon:'family_restroom',title:famName(f),sub:tt('families'),act:'ed_open',data:{k:'fam',id:f.id,r:1,a:'stu'}}));
   return R.slice(0,5)},
  create(){if(!canE())return[];return[['person_add','newApp','ed_newApp'],['person_add','addStu','ed_stuDlg'],['fact_check','takeAtt','ed_take'],['add_card','recordPay','ed_payDlg'],['report','logInc','ed_incDlg'],['edit_note','logLesson','ed_hzLog'],['campaign','newAnn','ed_annDlg']].map(([icon,k,act])=>({icon,label:tt(k),act}))},
- fab(){if(!canE()||!X())return null;const p=top();let a=p?PGACT[p.k]&&PGACT[p.k](p):SOON.has(st.area)?null:HOMEACT[st.area];if(!a)return null;return{icon:a[1],label:tt(a[2]),act:a[0],data:a[3]||{}}},
+ fab(){if(!canE()||!X())return null;const p=top();let a=p?PGACT[p.k]&&PGACT[p.k](p):SOON.has(st.area)?null:st.area==='stf'&&ui('stf','dir')==='subs'?['ed_absDlg','person_off','recAbs']:st.area==='adm'&&ui('adm','pipe')==='re'?null:HOMEACT[st.area];if(!a)return null;return{icon:a[1],label:tt(a[2]),act:a[0],data:a[3]||{}}},
  actions:ACT,
- onInput(e){const id=e.target.id;const map={ed_q:['q','#ed_stuList',stuListH],ed_fq:['fq','#ed_famList',famListH],ed_bq:['bq','#ed_bList',billListH]};
+ onInput(e){const id=e.target.id;const map={ed_q:['q','#ed_stuList',stuListH],ed_fq:['fq','#ed_famList',famListH],ed_bq:['bq','#ed_bList',billListH],ed_dq:['dq','#ed_dList',disListH]};
   if(!map[id])return false;st.ui[map[id][0]]=e.target.value;const l=$(map[id][1]);if(l)l.innerHTML=map[id][2]();return true},
  onChange(e){const id=e.target.id,v=e.target.value;
-  const H={ed_gf:()=>{st.ui.gf=v;const l=$('#ed_stuList');if(l)l.innerHTML=stuListH()},ed_tsel:()=>{st.ui.tsel=v;render()},ed_attDay:()=>{if(v){st.ui.attDay=v;render()}},
+  const H={ed_gf:()=>{st.ui.gf=v;const l=$('#ed_stuList');if(l)l.innerHTML=stuListH()},ed_tsel:()=>{st.ui.tsel=v;render()},ed_attDay:()=>{if(v){st.ui.attDay=v;render()}},ed_covDay:()=>{if(v){st.ui.covDay=v;render()}},ed_abT:()=>{const x=absVals();x.secs=null;x.sub='';absDlg(x)},ed_abD:()=>absDlg(absVals()),ed_btT:()=>batchDlg({t:v,i:val('ed_btI'),d:val('ed_btD')}),ed_btD:()=>batchDlg({t:val('ed_btT'),i:val('ed_btI'),d:v}),
    ed_fP:()=>appForm(appVals(),{},st.ui.formPub),ed_iG:()=>{const x=incVals();x.sid=null;incDlg(x)},ed_mG:()=>meritDlg({g:v}),ed_sFam:()=>{const x=stuVals();stuDlg(null,x)},
    ed_scP:()=>{const x={p:v,n:val('ed_scN'),su:val('ed_scSu'),g:val('ed_scG'),t:val('ed_scT'),r:val('ed_scR'),pe:val('ed_scPe'),c:val('ed_scC')};secDlg(null,x)},
    ed_nAud:()=>annDlg(annVals()),ed_hSid:()=>hzDlg(v),ed_hS:()=>{const x=hzVals();x.f=undefined;x.t=undefined;hzDlg(x.sid,x)},ed_pF:()=>payDlg(v,{m:segV('pm')}),ed_ivF:()=>invDlg(v)};

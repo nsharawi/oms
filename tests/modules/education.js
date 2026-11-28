@@ -48,6 +48,31 @@ module.exports = async function (t) {
     const s = must(await t.q('EdSensitive', {}), 'sensitive');
     if (!s.edHealthRecords.length) throw new Error('health not saved');
   });
+  await t.step('report card comments, re-enrollment, rollover and substitute coverage persist', async () => {
+    const termId = must(await t.m('EdCreateTerm', { name: 'Test term', schoolYear: '2026-27', startsOn: '2026-08-01', endsOn: '2026-12-31' }), 'term').edTerm_insert.id;
+    must(await t.m('EdSaveReportEntry', { studentId: stuId, sectionId: secId, termId, comment: 'Works hard.', conduct: 4, effort: 3 }), 'report entry');
+    must(await t.m('EdSaveReportEntry', { studentId: stuId, sectionId: secId, termId, comment: 'Works hard every day.', conduct: 4, effort: 4 }), 'report entry update');
+    must(await t.m('EdSaveReenrollment', { studentId: stuId, schoolYear: '2027-28', intent: 'returning', nextGrade: 4, feePaid: true, contractSigned: true, note: null }), 'reenrollment');
+    const staffId = must(await t.m('EdCreateStaff', { name: 'Test Teacher', role: 'teacher', email: null, phone: null, hiredOn: null }), 'staff').edStaff_insert.id;
+    const subId = must(await t.m('EdCreateStaff', { name: 'Test Sub', role: 'sub', email: null, phone: null, hiredOn: null }), 'sub').edStaff_insert.id;
+    const covId = must(await t.m('EdCreateCoverage', { day: '2026-12-01', absentId: staffId, sectionId: secId, subId: null, reason: 'sick', status: 'open', note: null }), 'coverage').edCoverage_insert.id;
+    must(await t.m('EdAssignSub', { id: covId, subId, status: 'covered' }), 'assign sub');
+    let r = must(await t.q('EdRecords', {}), 'records');
+    const e = r.edReportEntries.filter((x) => x.student.id === stuId);
+    if (e.length !== 1 || e[0].comment !== 'Works hard every day.' || e[0].effort !== 4) throw new Error('report entry not upserted');
+    if (!r.edReenrollments.some((x) => x.student.id === stuId && x.intent === 'returning' && x.nextGrade === 4)) throw new Error('reenrollment missing');
+    const c = r.edCoverages.find((x) => x.id === covId);
+    if (!c || c.status !== 'covered' || !c.sub || c.sub.id !== subId) throw new Error('coverage not assigned');
+    must(await t.m('EdDeleteCoverage', { id: covId }), 'delete coverage');
+    must(await t.m('EdPromoteStudent', { id: stuId, gradeLevel: 4, status: 'active' }), 'promote');
+    must(await t.m('EdPromoteStudent', { id: stuId, gradeLevel: 4, status: 'active' }), 'promote twice');
+    const b = must(await t.q('EdBase', {}), 'EdBase');
+    if (b.edStudents.find((x) => x.id === stuId).gradeLevel !== 4) throw new Error('promotion not saved');
+    must(await t.m('EdPromoteStudent', { id: stuId, gradeLevel: 3, status: 'active' }), 'restore grade');
+    must(await t.m('EdDeleteTerm', { id: termId }), 'delete term with report entries');
+    r = must(await t.q('EdRecords', {}), 'records after delete');
+    if (r.edCoverages.some((x) => x.id === covId) || r.edReportEntries.some((x) => x.student.id === stuId)) throw new Error('deletes did not apply');
+  });
   await t.step('public school application is an insert with stage new', async () => {
     const r = await t.m('EdSubmitApplication', { childName: 'Public Child', gradeLevel: 2, programKind: 'academy', schoolYear: '2027-28', birthDate: null, guardianName: 'Public Parent', phone: '4085550199', email: null, prevSchool: null, notes: null });
     must(r, 'public submit');
@@ -64,8 +89,8 @@ module.exports = async function (t) {
   });
   await t.step('UI: every area renders the seeded school without errors', async () => {
     await t.page.reload(); await t.waitText(/Assalamu alaikum|Dashboard/); await t.go('education'); await t.waitText(/Needs attention/);
-    const areas = [['dash', /Needs attention/], ['adm', /Pipeline/], ['stu', /Directory/], ['acad', /Programs/], ['sch', /Timetable|No Academy classes/], ['att', /Grades marked/], ['gb', /class average/], ['rc', /Report cards/], ['cls', /Coming soon/],
-      ['beh', /Incidents/], ['hz', /Hifz students/], ['stf', /Directory/], ['bill', /Accounts receivable aging/], ['com', /Announcements/], ['cal', /Add event/], ['svc', /Coming soon/], ['rep', /Admissions funnel/], ['ca', /Private School Affidavit/]];
+    const areas = [['dash', /Needs attention/], ['adm', /Pipeline/], ['stu', /Directory/], ['acad', /Programs/], ['sch', /Timetable|No Academy classes/], ['att', /Grades marked/], ['gb', /class average/], ['rc', /Report cards/],
+      ['beh', /Incidents/], ['hz', /Hifz students/], ['stf', /Directory/], ['bill', /Accounts receivable aging/], ['com', /Announcements/], ['cal', /Add event/], ['dis', /car tag/i], ['rep', /Admissions funnel/], ['ca', /Private School Affidavit/]];
     for (const [a, re] of areas) await area(a, re);
     await t.shot('areas');
   });
@@ -94,6 +119,62 @@ module.exports = async function (t) {
     await t.page.fill('#ed_scS', '17');
     await click('[data-act="ed_scSave"]');
     await t.waitText(/Scoresheet/);
+  });
+  await t.step('UI: write a report card comment from the gradebook', async () => {
+    await area('gb', /class average/);
+    await click('[data-act="ed_ui"][data-k="gbg"][data-v="3"]');
+    await t.page.evaluate(() => { const b = [...document.querySelectorAll('[data-act="ed_open"][data-k="gb"]')].find((x) => /Math · Grade 3/.test(x.textContent)); b.click(); });
+    await t.waitText(/Scoresheet/);
+    await click('.ed_seg[data-f="gbt"] button:first-child');
+    await click('[data-act="ed_ui"][data-k="gbtab"][data-v="com"]');
+    await t.page.waitForSelector('[data-act="ed_rcEntry"]');
+    await click('[data-act="ed_rcEntry"]');
+    await t.page.fill('#ed_rcC', 'Reads with confidence.');
+    await click('[data-act="ed_cbank"]');
+    await click('.ed_seg[data-f="rcCo"] button[data-v="3"]');
+    await click('[data-act="ed_rcEntrySave"]');
+    await t.waitText(/Comment saved/);
+    const r = must(await t.q('EdRecords', {}), 'records');
+    if (!r.edReportEntries.some((x) => /Reads with confidence/.test(x.comment || '') && x.conduct === 3)) throw new Error('comment not saved from the UI');
+    await area('rc', /Report cards/);
+    await click('[data-act="ed_rcPick"]');
+    await click('#dlg [data-act="ed_open"]');
+    await t.waitText(/Conduct and effort/);
+  });
+  await t.step('UI: re-enrollment, rollover preview, substitute coverage, batch billing and dismissal', async () => {
+    await area('adm', /Pipeline/);
+    await click('[data-act="ed_ui"][data-k="adm"][data-v="re"]');
+    await t.waitText(/No answer yet/);
+    await click('[data-act="ed_reDlg"]');
+    await click('.ed_seg[data-f="reI"] button[data-v="undecided"]');
+    await click('[data-act="ed_reSave"]');
+    await t.waitText(/Re-enrollment saved/);
+    await click('[data-act="ed_rollDlg"]');
+    await t.waitText(/Run this once/);
+    await t.page.keyboard.press('Escape');
+    await area('stf', /Directory/);
+    await click('[data-act="ed_ui"][data-k="stf"][data-v="subs"]');
+    await t.waitText(/Fill rate/);
+    await click('[data-act="ed_absDlg"]');
+    await t.page.waitForSelector('#ed_abT');
+    await click('[data-act="ed_absSave"]');
+    await t.waitText(/Absence recorded/);
+    const r = must(await t.q('EdRecords', {}), 'records');
+    if (!r.edCoverages.some((x) => x.status === 'open' && x.reason === 'sick')) throw new Error('absence not saved from the UI');
+    await area('bill', /Accounts receivable aging/);
+    await click('[data-act="ed_batchDlg"]');
+    await t.page.waitForSelector('#ed_btT');
+    await t.page.fill('#ed_btT', 'Test batch tuition');
+    await t.page.evaluate(() => document.querySelector('#ed_btT').dispatchEvent(new Event('change', { bubbles: true })));
+    await t.page.waitForSelector('[data-act="ed_batchSave"]:not([disabled])');
+    await click('[data-act="ed_batchSave"]');
+    await t.waitText(/invoices created/);
+    const bl = must(await t.q('EdBilling', {}), 'billing');
+    if (!bl.edInvoices.some((i) => i.title === 'Test batch tuition')) throw new Error('batch invoices not created');
+    await area('dis', /car tag/i);
+    await t.page.fill('#ed_dq', '104');
+    await t.page.evaluate(() => document.querySelector('#ed_dq').dispatchEvent(new Event('input', { bubbles: true })));
+    await t.waitText(/Court order on file/);
   });
   await t.step('UI: the public application form validates and submits', async () => {
     await area('adm', /Pipeline/);
@@ -124,6 +205,9 @@ module.exports = async function (t) {
   await t.step('cross-organization ids are denied', async () => {
     denied(await t.m('EdUpdateStudent', { orgId: t.otherOrgId, id: stuId, firstName: 'Hacked', lastName: 'X', status: 'active' }), 'cross-org update');
     denied(await t.m('EdMarkAttendance', { orgId: t.otherOrgId, studentId: stuId, day: '2026-11-25', scope: 'day', code: 'P' }), 'cross-org attendance');
+    denied(await t.m('EdSaveReenrollment', { orgId: t.otherOrgId, studentId: stuId, schoolYear: '2027-28', intent: 'returning', nextGrade: 4, feePaid: false, contractSigned: false }), 'cross-org reenrollment');
+    denied(await t.m('EdPromoteStudent', { orgId: t.otherOrgId, id: stuId, gradeLevel: 8, status: 'active' }), 'cross-org promote');
+    denied(await t.m('EdCreateCoverage', { orgId: t.otherOrgId, day: '2026-12-01', absentId: stuId, sectionId: secId, reason: 'sick', status: 'open' }), 'cross-org coverage');
   });
   await t.step('a view-only user can read but not write, and cannot read health records', async () => {
     await t.signInAs(t.viewer.email, t.viewer.password);
@@ -132,11 +216,15 @@ module.exports = async function (t) {
     must(r, 'viewer read');
     denied(await t.m('EdCreateStudent', { orgId: t.orgId, familyId: famId, firstName: 'No', lastName: 'Way', status: 'active' }), 'viewer write');
     denied(await t.q('EdSensitive', { orgId: t.orgId }), 'viewer sensitive read');
+    must(await t.q('EdRecords', { orgId: t.orgId }), 'viewer records read');
+    denied(await t.m('EdSaveReenrollment', { orgId: t.orgId, studentId: stuId, schoolYear: '2027-28', intent: 'returning', nextGrade: 4, feePaid: false, contractSigned: false }), 'viewer reenrollment');
+    denied(await t.m('EdPromoteStudent', { orgId: t.orgId, id: stuId, gradeLevel: 8, status: 'active' }), 'viewer promote');
     await t.go('education');
     await t.waitText(/Dashboard/);
     if (await t.page.$('[data-act="ed_stuDlg"]')) throw new Error('viewer sees Add student');
     await area('stu', /Directory/);
     if (await t.page.$('[data-act="ed_ui"][data-k="stu"][data-v="health"]')) throw new Error('viewer sees the health tab');
+    await area('dis', /visible to staff with Edit access/);
     await t.signInAs(t.admin.email, t.admin.password);
     await t.waitText(/Assalamu alaikum|Welcome/);
   });

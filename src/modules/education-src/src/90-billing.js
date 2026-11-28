@@ -1,6 +1,6 @@
 /* ---------- billing: invoices, payments, sibling discount, financial aid, collections ---------- */
 const CSTONE={paid:'ok',cur:'info',d30:'warn',d60:'bad',d90:'bad'};
-AV.bill=()=>{const w_=need('bill');const head_=areaHead('bill',E(canE(),btn('outlined','ed_invDlg','receipt_long',tt('newInv'))+btn('filled','ed_payDlg','add_card',tt('recordPay'))),tt('billSub'));if(w_)return head_+w_;
+AV.bill=()=>{const w_=need('bill');const head_=areaHead('bill',E(canE(),btn('text','ed_batchDlg','receipt',tt('batchInv'))+btn('outlined','ed_invDlg','receipt_long',tt('newInv'))+btn('filled','ed_payDlg','add_card',tt('recordPay'))),tt('billSub'));if(w_)return head_+w_;
  const tab=ui('bill','ov');const tabs=[['ov',tt('overview')],['acct',tt('accounts')],['aid',tt('finAid'),BX().aid.filter(a=>a.status==='submitted'||a.status==='review').length],['coll',tt('collections')],['set',tt('plansFees')]];
  return head_+note('credit_card_off',et('payNotConnected'))+tabsK('bill',tabs,tab)+({ov:billOv,acct:billAcct,aid:billAid,coll:billColl,set:billSet}[tab])()};
 function billOv(){const B=BX();if(!B.inv.length&&!B.pay.length)return MH.emptyView('receipt_long',tt('noInv'),tt('noInvSub'),E(canE()&&X().families.length,btn('filled','ed_invDlg','add',tt('newInv'))));
