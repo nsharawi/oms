@@ -67,8 +67,11 @@ function listItem(it){const lead=it.date?`<span class="datebox"><b class="num">$
  const inner=`${lead}<span class="grow"><div class="t-body-l">${esc(it.title)}</div>${it.sub?`<div class="t-body-m muted">${esc(it.sub)}</div>`:''}</span>${tag}`;
  return it.act?`<button class="li st" data-act="${it.act}" ${dataAttrs(it.data)}>${inner}</button>`:`<div class="li">${inner}</div>`}
 let lastFocus=null;
-function openDlg(html){const d=$('#dlg');if(!d.classList.contains('on'))lastFocus=document.activeElement;d.innerHTML=html;d.classList.add('on');$('#scrim').classList.add('on');document.body.style.overflow='hidden';setTimeout(()=>{const f=d.querySelector('[data-autofocus]')||d.querySelector('.dlg-head button');f&&f.focus()},50)}
-function closeDlg(){$('#dlg').classList.remove('on');$('#scrim').classList.remove('on');document.body.style.overflow='';lastFocus&&lastFocus.focus&&lastFocus.focus()}
+/* DLG_GEN changes whenever a new dialog opens or a dialog closes (not when an open dialog redraws itself),
+   so a save can close only the dialog it was started from. */
+let DLG_GEN=0;
+function openDlg(html){const d=$('#dlg');if(!d.classList.contains('on')){lastFocus=document.activeElement;DLG_GEN++}d.innerHTML=html;d.classList.add('on');$('#scrim').classList.add('on');document.body.style.overflow='hidden';setTimeout(()=>{const f=d.querySelector('[data-autofocus]')||d.querySelector('.dlg-head button');f&&f.focus()},50)}
+function closeDlg(){DLG_GEN++;$('#dlg').classList.remove('on');$('#scrim').classList.remove('on');document.body.style.overflow='';lastFocus&&lastFocus.focus&&lastFocus.focus()}
 const head=(title,icon='close',act='closeDlg',data)=>`<div class="dlg-head"><button class="icon-btn st" data-act="${act}" ${dataAttrs(data)} aria-label="${t('close')}">${ms(icon)}</button><h2 class="t-title-l" id="dlgTitle">${title}</h2></div>`;
 let snT;function snack(msg,ic='check_circle'){const s=$('#snack');s.innerHTML=ms(ic)+`<span>${esc(msg)}</span>`;s.classList.add('on');clearTimeout(snT);snT=setTimeout(()=>s.classList.remove('on'),3200)}
 
