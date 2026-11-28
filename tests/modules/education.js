@@ -4,6 +4,8 @@ module.exports = async function (t) {
   const denied = (r, what) => { if (r.ok) throw new Error(what + ' was allowed'); };
   let progId, famId, stuId, secId;
   /* snackbars sit outside <main>, so UI writes are confirmed by reading the database until the row appears */
+  /* wait until the dialog an action came from has closed, so no save is still running when the next step starts */
+  const dlgClosed = () => t.page.waitForFunction(() => { const d = document.querySelector('#dlg'); return !d || !d.classList.contains('on'); }, null, { timeout: 15000 });
   const until = async (op, vars, ok, what) => { for (let i = 0; i < 40; i++) { const r = await t.q(op, vars); if (r.ok && ok(r.data)) return r.data; await t.page.waitForTimeout(250); } throw new Error(what + ' not saved from the UI'); };
   const click = (sel) => t.page.evaluate((s) => { const e = document.querySelector(s); if (!e) throw new Error('missing ' + s); e.click(); }, sel);
   const area = async (a, re) => { await click(`[data-act="ed_area"][data-v="${a}"]`); await t.waitText(re); const tx = await t.text(); if (/could not load|Something went wrong/.test(tx)) throw new Error(a + ': ' + tx.slice(0, 200)); };
@@ -102,6 +104,7 @@ module.exports = async function (t) {
     await t.page.waitForSelector('#ed_attList');
     await click('#ed_attList .ed_attrow:first-child button[data-v="T"]');
     await click('[data-act="ed_saveAtt"]');
+    await dlgClosed();
     await t.waitText(/present/);
     const d = await t.q('EdAttendance', { from: '2026-01-01', to: '2027-12-31' });
     if (!d.ok || !d.data.edAttendanceRows.some((r) => r.code === 'T')) throw new Error('attendance not saved from the UI');
@@ -120,6 +123,7 @@ module.exports = async function (t) {
     await t.page.waitForSelector('#dlg .tf.err');
     await t.page.fill('#ed_scS', '17');
     await click('[data-act="ed_scSave"]');
+    await dlgClosed();
     await t.waitText(/Scoresheet/);
   });
   await t.step('UI: write a report card comment from the gradebook', async () => {
@@ -135,6 +139,7 @@ module.exports = async function (t) {
     await click('[data-act="ed_cbank"]');
     await click('.ed_seg[data-f="rcCo"] button[data-v="3"]');
     await click('[data-act="ed_rcEntrySave"]');
+    await dlgClosed();
     await until('EdRecords', {}, (r) => r.edReportEntries.some((x) => /Reads with confidence/.test(x.comment || '') && x.conduct === 3), 'report card comment');
     await t.waitText(/Reads with confidence/);
     await area('rc', /Report cards/);
@@ -150,6 +155,7 @@ module.exports = async function (t) {
     await click('[data-act="ed_reDlg"]');
     await click('.ed_seg[data-f="reI"] button[data-v="undecided"]');
     await click('[data-act="ed_reSave"]');
+    await dlgClosed();
     await until('EdRecords', {}, (r) => r.edReenrollments.filter((x) => x.intent === 'undecided').length > und0, 'reenrollment');
     await t.page.waitForSelector('[data-act="ed_rollDlg"]');
     await click('[data-act="ed_rollDlg"]');
@@ -161,6 +167,7 @@ module.exports = async function (t) {
     await click('[data-act="ed_absDlg"]');
     await t.page.waitForSelector('#ed_abT');
     await click('[data-act="ed_absSave"]');
+    await dlgClosed();
     await until('EdRecords', {}, (r) => r.edCoverages.some((x) => x.status === 'open' && x.reason === 'sick'), 'teacher absence');
     await t.waitText(/Needs a substitute/);
     await area('bill', /Accounts receivable aging/);
@@ -170,6 +177,7 @@ module.exports = async function (t) {
     await t.page.evaluate(() => document.querySelector('#ed_btT').dispatchEvent(new Event('change', { bubbles: true })));
     await t.page.waitForSelector('[data-act="ed_batchSave"]:not([disabled])');
     await click('[data-act="ed_batchSave"]');
+    await dlgClosed();
     await until('EdBilling', {}, (b) => b.edInvoices.some((i) => i.title === 'Test batch tuition'), 'batch invoices');
     await t.waitText(/Accounts receivable aging/);
     await area('dis', /car tag/i);

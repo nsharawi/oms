@@ -40,7 +40,7 @@ function testDlg(sid,v={},e={}){openDlg(head(et('recordTest'))+`<div class="dlg-
 ACT.ed_testDlg=d=>testDlg(d.id);
 ACT.ed_testSave=async(d,el)=>{const v={j:+val('ed_tJ'),by:val('ed_tBy'),sc:val('ed_tSc')};const n=+v.sc;if(v.sc===''||!(n>=0&&n<=100))return testDlg(d.id,v,{sc:tt('e_score')});const res=n>=80?'pass':'retake';
  const r=await save('EdRecordHifzTest',{studentId:d.id,juz:v.j,day:iso(today()),score:n,result:res,examiner:v.by||null},el,tt(res==='pass'?'testPass':'testRetake',{n:v.j}),{icon:'military_tech'});
- if(r&&res==='pass'&&!HX().juz(d.id).has(v.j))await MH.mutate('EdAddJuz',{studentId:d.id,juz:v.j},{invalidate:['education.']})};
+ if(r&&res==='pass'&&!HX().juz(d.id).has(v.j)){await MH.mutate('EdAddJuz',{studentId:d.id,juz:v.j},{});refresh()}};
 /* ---------- staff: directory, credentials, compliance (Edit to view, Manage to change) ---------- */
 const roleL=r=>tt('role_'+r);
 AV.stf=()=>{if(canE())LD.sens();const tab=ui('stf','dir');const tabs=[['dir',tt('directory')]];if(canE())tabs.push(['comp',tt('complianceT')]);tabs.push(['subs',tt('subsT')]);

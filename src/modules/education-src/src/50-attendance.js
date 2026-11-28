@@ -32,7 +32,7 @@ ACT.ed_take=d=>{if(!ready('att')){LD.att();snack(tt('loadingAtt'),'hourglass_emp
 ACT.ed_allP=()=>{document.querySelectorAll('#ed_attList .ed_seg').forEach(g=>g.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.v==='P');b.setAttribute('aria-checked',b.dataset.v==='P')}));attSum()};
 ACT.ed_saveAtt=async(d,el)=>{const isG=d.g!=null&&d.g!=='';const r=isG?inGrade(+d.g):roster(d.id);const day=attDay();el.disabled=true;let n=0,err=null;
  for(const s of r){const code=segV('a_'+s.id)||'P';try{await MH.db.m('EdMarkAttendance',{studentId:s.id,day,scope:isG?'day':d.id,code});n++}catch(e){err=e;break}}
- MH.invalidate('education.att');if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeDlg();snack(tt('attSaved',{n}),'fact_check');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('attSaved',{n}),'fact_check');render()};
 
 w({attSub:['Daily register, class sessions and chronic absence','السجل اليومي وجلسات الفصول والغياب المزمن'],dailyReg:['Daily register','السجل اليومي'],sessions:['Program sessions','جلسات البرامج'],chronic:['Chronic absence','الغياب المزمن'],attReports:['Reports','التقارير'],parentReports:['Parent reports','بلاغات الأهل'],
  reqSoon:['Parents will report absences from the parent portal, which is coming soon.','سيبلّغ الأهل عن الغياب من بوابة أولياء الأمور التي ستتوفر قريبًا.'],date:['Date','التاريخ'],gradesTaken:['Grades marked','الصفوف المسجَّلة'],absentL:['Absent','غائب'],homerooms:['Grades (daily register)','الصفوف (السجل اليومي)'],

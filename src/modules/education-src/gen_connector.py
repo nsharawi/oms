@@ -287,5 +287,22 @@ o.append(mut('EdDeleteCoverage', ['$id: UUID!'],
 # ---------------- demo seed ----------------
 seed_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'seed.gql')
 o.append(open(seed_path, encoding='utf-8').read())
-open(OUT, 'w', encoding='utf-8').write(''.join(o))
+# Every list field gets an explicit limit (integration rule), including ownership lookups.
+import re
+def _limit(txt):
+    out=[]
+    for line in txt.split('\n'):
+        m=re.match(r'^(\s*(?:\w+: )?ed\w+\(where: )', line)
+        if m and 'limit:' not in line and '_' not in line.split('(')[0]:
+            depth=0
+            start=line.index('(')
+            for i in range(start, len(line)):
+                if line[i]=='(': depth+=1
+                elif line[i]==')':
+                    depth-=1
+                    if depth==0:
+                        line=line[:i]+', limit: 5000'+line[i:]; break
+        out.append(line)
+    return '\n'.join(out)
+open(OUT, 'w', encoding='utf-8').write(_limit(''.join(o)))
 print('wrote', OUT, sum(1 for x in o if x.startswith(('query', 'mutation', '#'))), 'blocks')

@@ -90,16 +90,14 @@ const nextYear=()=>{const a=+schoolYearOf(today()).slice(0,4)+1;return a+'-'+Str
 /* ---------- data access: every read goes through a loader, every write through MH.mutate ---------- */
 const canE=()=>MH.can('education','edit'),canM=()=>MH.can('education','manage');
 const attFrom=()=>iso(addDays(today(),-180));
-const LD={
- base:()=>MH.loader('education.base',()=>MH.db.q('EdBase',{})),
- adm:()=>MH.loader('education.adm',()=>MH.db.q('EdAdmissions',{})),
- att:()=>MH.loader('education.att',()=>MH.db.q('EdAttendance',{from:attFrom(),to:iso(addDays(today(),60))})),
- gr:()=>MH.loader('education.gr',()=>MH.db.q('EdGrades',{})),
- hz:()=>MH.loader('education.hz',()=>MH.db.q('EdHifz',{})),
- bill:()=>MH.loader('education.bill',()=>MH.db.q('EdBilling',{})),
- com:()=>MH.loader('education.com',()=>MH.db.q('EdComms',{})),
- rec:()=>MH.loader('education.rec',()=>MH.db.q('EdRecords',{})),
- sens:()=>canE()?MH.loader('education.sens',()=>MH.db.q('EdSensitive',{})):null};
+const QY={base:()=>MH.db.q('EdBase',{}),adm:()=>MH.db.q('EdAdmissions',{}),att:()=>MH.db.q('EdAttendance',{from:attFrom(),to:iso(addDays(today(),60))}),gr:()=>MH.db.q('EdGrades',{}),hz:()=>MH.db.q('EdHifz',{}),
+ bill:()=>MH.db.q('EdBilling',{}),com:()=>MH.db.q('EdComms',{}),rec:()=>MH.db.q('EdRecords',{}),sens:()=>MH.db.q('EdSensitive',{})};
+/* After a write, reload the reads already in use but keep showing their current data until the new data arrives.
+   Throwing the cache away instead blanks the whole page with a spinner and makes buttons disappear under the user's finger. */
+const USED=new Set();const LD={};
+Object.keys(QY).forEach(k=>LD[k]=o=>{if(k==='sens'&&!canE())return null;USED.add(k);return MH.loader('education.'+k,QY[k],o)});
+MH.onOrgChange(()=>USED.clear());
+function refresh(keys){(keys||[...USED]).forEach(k=>{if(USED.has(k))LD[k]({force:true})})}
 /* returns a loading / error view while any of the named reads is not ready, otherwise '' */
 function need(...ks){for(const k of ks){const l=LD[k]();if(!l)continue;if(l.status==='error'&&!l.data)return MH.errorView(l.error,'ed_retry');if(!l.data)return MH.loadingView()}return ''}
 const ready=k=>{const l=LD[k]();return l&&l.data?l.data:null};
@@ -164,7 +162,9 @@ const immReq=s=>IMMS.filter(([k])=>k!=='tdap'||(s.gradeLevel!=null&&s.gradeLevel
 const immStatus=s=>{const I=(SX()||{I:{}}).I[s.id]||{};const miss=immReq(s).filter(([k,n])=>!I[k]||I[k].doses<n);const due=Object.values(I).map(x=>x.dueOn).filter(Boolean).sort()[0];return{ok:!miss.length,miss,due,recorded:Object.keys(I).length>0}};
 const staffIssues=s=>{const c=(SX()||{CK:{}}).CK[s.id];const out=[];if(!c||c.fingerprintStatus!=='cleared')out.push('fp');if(!c||!c.reporterTrainedOn||daysBetween(pd(c.reporterTrainedOn),today())>365)out.push('mr');if(c&&c.tbScreenedOn&&daysBetween(pd(c.tbScreenedOn),today())>365*4)out.push('tb');return out};
 /* writes */
-const save=(op,vars,el,msg,o={})=>MH.mutate(op,vars,{btn:el,success:msg,invalidate:['education.'],close:o.close!==false,icon:o.icon});
+/* close the dialog only if it is still the one the action came from (a slow save must not close a dialog opened since) */
+const closeMine=el=>{if(el&&el.isConnected&&el.closest('#dlg'))closeDlg()};
+async function save(op,vars,el,msg,o={}){const inDlg=!!(el&&el.closest&&el.closest('#dlg'));const r=await MH.mutate(op,vars,{btn:el,success:msg,icon:o.icon});if(r){if(o.close!==false&&inDlg)closeMine(el);refresh()}return r}
 const soon=(k)=>MH.emptyView('construction',tt('soonT'),tt(k||'soonSub'));
 
 
@@ -277,8 +277,8 @@ ACT.ed_enrollDlg=async(d,el)=>{const a=appById(d.id);const cs=ckV('con_signed'),
 ACT.ed_enrollSave=async(d,el)=>{const a=appById(d.id);const v={first:val('ed_enF'),last:val('ed_enL'),fam:val('ed_enFam'),sec:val('ed_enSec')},e={};if(!v.first)e.first=tt('e_name');if(!v.last)e.last=tt('e_name');if(Object.keys(e).length)return enrollDlg(d.id,v,e);
  let fid=v.fam;el.disabled=true;
  if(fid==='new'){const r=await MH.mutate('EdCreateFamily',{name:v.last,address:null,carTag:null,plan:a.programKind==='academy'?'p10':'none',guardianName:a.guardianName,relation:'guardian',phone:a.phone,email:a.email||null},{btn:el});if(!r)return;fid=r.edFamily_insert.id}
- const r2=await MH.mutate('EdEnrollApplication',{id:a.id,familyId:fid,firstName:v.first,lastName:v.last,gradeLevel:a.programKind==='academy'?a.gradeLevel:null,birthDate:a.birthDate||null,status:a.schoolYear===schoolYearOf(today())?'active':'incoming',enrolledOn:iso(today())},{btn:el,invalidate:['education.'],success:tt('enrolledMsg',{c:a.childName}),close:true,icon:'how_to_reg'});
- if(r2&&v.sec)await MH.mutate('EdAddToSection',{sectionId:v.sec,studentId:r2.edStudent_insert.id},{invalidate:['education.']})};
+ const r2=await MH.mutate('EdEnrollApplication',{id:a.id,familyId:fid,firstName:v.first,lastName:v.last,gradeLevel:a.programKind==='academy'?a.gradeLevel:null,birthDate:a.birthDate||null,status:a.schoolYear===schoolYearOf(today())?'active':'incoming',enrolledOn:iso(today())},{btn:el,success:tt('enrolledMsg',{c:a.childName}),icon:'how_to_reg'});
+ if(r2&&v.sec)await MH.mutate('EdAddToSection',{sectionId:v.sec,studentId:r2.edStudent_insert.id},{});if(r2){closeMine(el);refresh()}};
 /* application form: public (EdSubmitApplication, insert only) or office entry */
 function appForm(v={},e={},pub){st.ui.formPub=pub;v.p=v.p||'academy';v.g=v.g??'0';v.y=v.y||nextYear();
  openDlg(head(pub?et('pubTitle'):et('newApp'))+`<div class="dlg-body ed_dlg">${pub?`<div class="ed_pubhead">${lead('mosque','pri')}<div><div class="t-title-m">${esc(MH.org?MH.org.name:'')}</div><div class="t-body-m">${et('pubIntro')}</div></div></div>${note('link',et('pubLinkSoon'))}`:''}
@@ -295,7 +295,7 @@ ACT.ed_newApp=d=>appForm({},{},d.pub==='1');
 ACT.ed_submitApp=async(d,el)=>{const v=appVals(),e={},pub=st.ui.formPub;if(v.child.length<2)e.child=tt('e_child');if(v.gn.length<2)e.gn=tt('e_g');if(!phoneOk(v.ph))e.ph=tt('e_ph');if(!emailOk(v.em))e.em=tt('e_em');if(v.note.length>1000)e.note=tt('e_long');if(pub&&!v.consent)e.consent=tt('e_consent');
  if(Object.keys(e).length)return appForm(v,e,pub);
  const vars={childName:v.child,gradeLevel:v.p==='academy'?+v.g:null,programKind:v.p,schoolYear:v.y,birthDate:v.dob||null,guardianName:v.gn,phone:v.ph,email:v.em||null,prevSchool:v.prev||null,notes:v.note||null};
- if(pub){const r=await MH.mutate('EdSubmitApplication',vars,{btn:el,invalidate:['education.adm']});if(r)openDlg(head(et('pubTitle'))+`<div class="dlg-body ed_dlg" style="text-align:center"><div class="success-ic">${ms('check')}</div><div class="t-title-l">${et('thanks')}</div><p class="t-body-m muted">${et('thanksSub',{c:v.child})}</p></div>${foot(btn('filled','closeDlg',null,tt('done')))}`)}
+ if(pub){const r=await MH.mutate('EdSubmitApplication',vars,{btn:el});if(r)refresh(['adm']);if(r&&el.isConnected)openDlg(head(et('pubTitle'))+`<div class="dlg-body ed_dlg" style="text-align:center"><div class="success-ic">${ms('check')}</div><div class="t-title-l">${et('thanks')}</div><p class="t-body-m muted">${et('thanksSub',{c:v.child})}</p></div>${foot(btn('filled','closeDlg',null,tt('done')))}`)}
  else await save('EdCreateApplication',{...vars,stage:v.stage||'new'},el,tt('appAdded',{c:v.child}),{icon:'how_to_reg'})};
 
 
@@ -510,7 +510,7 @@ ACT.ed_take=d=>{if(!ready('att')){LD.att();snack(tt('loadingAtt'),'hourglass_emp
 ACT.ed_allP=()=>{document.querySelectorAll('#ed_attList .ed_seg').forEach(g=>g.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.v==='P');b.setAttribute('aria-checked',b.dataset.v==='P')}));attSum()};
 ACT.ed_saveAtt=async(d,el)=>{const isG=d.g!=null&&d.g!=='';const r=isG?inGrade(+d.g):roster(d.id);const day=attDay();el.disabled=true;let n=0,err=null;
  for(const s of r){const code=segV('a_'+s.id)||'P';try{await MH.db.m('EdMarkAttendance',{studentId:s.id,day,scope:isG?'day':d.id,code});n++}catch(e){err=e;break}}
- MH.invalidate('education.att');if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeDlg();snack(tt('attSaved',{n}),'fact_check');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('attSaved',{n}),'fact_check');render()};
 
 
 
@@ -707,7 +707,7 @@ function testDlg(sid,v={},e={}){openDlg(head(et('recordTest'))+`<div class="dlg-
 ACT.ed_testDlg=d=>testDlg(d.id);
 ACT.ed_testSave=async(d,el)=>{const v={j:+val('ed_tJ'),by:val('ed_tBy'),sc:val('ed_tSc')};const n=+v.sc;if(v.sc===''||!(n>=0&&n<=100))return testDlg(d.id,v,{sc:tt('e_score')});const res=n>=80?'pass':'retake';
  const r=await save('EdRecordHifzTest',{studentId:d.id,juz:v.j,day:iso(today()),score:n,result:res,examiner:v.by||null},el,tt(res==='pass'?'testPass':'testRetake',{n:v.j}),{icon:'military_tech'});
- if(r&&res==='pass'&&!HX().juz(d.id).has(v.j))await MH.mutate('EdAddJuz',{studentId:d.id,juz:v.j},{invalidate:['education.']})};
+ if(r&&res==='pass'&&!HX().juz(d.id).has(v.j)){await MH.mutate('EdAddJuz',{studentId:d.id,juz:v.j},{});refresh()}};
 /* ---------- staff: directory, credentials, compliance (Edit to view, Manage to change) ---------- */
 const roleL=r=>tt('role_'+r);
 AV.stf=()=>{if(canE())LD.sens();const tab=ui('stf','dir');const tabs=[['dir',tt('directory')]];if(canE())tabs.push(['comp',tt('complianceT')]);tabs.push(['subs',tt('subsT')]);
@@ -772,7 +772,7 @@ function rollDlg(){const P_=rollPlan();const c=k=>P_.ch.filter(x=>x.why===k).len
 ACT.ed_rollDlg=()=>rollDlg();
 ACT.ed_rollRun=async(d,el)=>{const P_=rollPlan();el.disabled=true;let n=0,err=null;
  for(const x of P_.ch){try{await MH.db.m('EdPromoteStudent',{id:x.s.id,gradeLevel:x.g??null,status:x.st});n++}catch(e){err=e;break}}
- MH.invalidate('education.');if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeDlg();snack(tt('rollDone',{n}),'event_repeat');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('rollDone',{n}),'event_repeat');render()};
 
 /* ---------- substitute coverage: record a teacher absence, cover each class, track the fill rate (modeled on Frontline Absence Management) ---------- */
 const REASONS=['sick','personal','training','other'];
@@ -803,7 +803,7 @@ const absVals=()=>{const t_=val('ed_abT');return{t:t_,d:val('ed_abD'),r:segV('ab
 ACT.ed_absDlg=()=>{if(!ready('rec')){LD.rec();snack(tt('loadingAtt'),'hourglass_empty');return}absDlg()};
 ACT.ed_absSave=async(d,el)=>{const v=absVals(),e={};if(!v.d)e.d=tt('e_date');if(!v.secs.length)e.s=tt('e_secs');if(Object.keys(e).length)return absDlg(v,e);el.disabled=true;let n=0,err=null;
  for(const id of v.secs){try{await MH.db.m('EdCreateCoverage',{day:v.d,absentId:v.t,sectionId:id,subId:v.sub||null,reason:v.r||'other',status:v.sub?'covered':'open',note:v.n||null});n++}catch(x){err=x;break}}
- MH.invalidate('education.rec');if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}st.ui.covDay=v.d;closeDlg();snack(tt('absSaved',{n}),'person_off');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}st.ui.covDay=v.d;closeMine(el);snack(tt('absSaved',{n}),'person_off');render()};
 function covDlg(id){const c=RX().cov.find(x=>x.id===id);if(!c)return;const x=sec(c.sec);const a=staffBy(c.abs);const iss=c.sub?subIssues(c.sub,[c.sec],c.day,c.id):[];
  openDlg(head(et('coverClass'))+`<div class="dlg-body ed_dlg"><div class="t-title-m">${esc(x?x.name:'')}</div><div class="t-body-m muted">${esc(fDay(pd(c.day)))}${x&&secWhen(x)?' \u00b7 '+esc(secWhen(x)):''}</div>
  ${kvs([['person_off',tt('absentT'),esc(a?a.name:'\u2014')],['info',tt('reason'),et('rs_'+c.reason)],c.note?['notes',tt('noteSub'),esc(c.note)]:null])}${iss.length?note('warning',esc(iss.join(' \u00b7 ')),'ed_warnn'):''}
@@ -847,7 +847,7 @@ ACT.ed_batchDlg=()=>{if(!ready('bill')){LD.bill();snack(tt('loadingAtt'),'hourgl
 ACT.ed_batchSave=async(d,el)=>{const v={t:val('ed_btT'),i:val('ed_btI'),d:val('ed_btD')},e={};if(!v.t)e.t=tt('e_title');if(!v.d)e.d=tt('e_date');if(Object.keys(e).length)return batchDlg(v,e);
  const go_=batchRows(v.t,v.d).filter(r=>!r.dup);el.disabled=true;let n=0,err=null;
  for(const r of go_){try{await MH.db.m('EdCreateInvoice',{familyId:r.f.id,title:v.t,issuedOn:v.i||iso(today()),dueOn:v.d,amountCents:r.sg.amount,discountCents:r.sg.disc,aidCents:r.sg.aid});n++}catch(x){err=x;break}}
- MH.invalidate('education.bill');if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeDlg();snack(tt('batchDone',{n}),'receipt_long');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('batchDone',{n}),'receipt_long');render()};
 
 
 

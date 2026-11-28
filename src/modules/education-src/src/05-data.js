@@ -34,16 +34,14 @@ const nextYear=()=>{const a=+schoolYearOf(today()).slice(0,4)+1;return a+'-'+Str
 /* ---------- data access: every read goes through a loader, every write through MH.mutate ---------- */
 const canE=()=>MH.can('education','edit'),canM=()=>MH.can('education','manage');
 const attFrom=()=>iso(addDays(today(),-180));
-const LD={
- base:()=>MH.loader('education.base',()=>MH.db.q('EdBase',{})),
- adm:()=>MH.loader('education.adm',()=>MH.db.q('EdAdmissions',{})),
- att:()=>MH.loader('education.att',()=>MH.db.q('EdAttendance',{from:attFrom(),to:iso(addDays(today(),60))})),
- gr:()=>MH.loader('education.gr',()=>MH.db.q('EdGrades',{})),
- hz:()=>MH.loader('education.hz',()=>MH.db.q('EdHifz',{})),
- bill:()=>MH.loader('education.bill',()=>MH.db.q('EdBilling',{})),
- com:()=>MH.loader('education.com',()=>MH.db.q('EdComms',{})),
- rec:()=>MH.loader('education.rec',()=>MH.db.q('EdRecords',{})),
- sens:()=>canE()?MH.loader('education.sens',()=>MH.db.q('EdSensitive',{})):null};
+const QY={base:()=>MH.db.q('EdBase',{}),adm:()=>MH.db.q('EdAdmissions',{}),att:()=>MH.db.q('EdAttendance',{from:attFrom(),to:iso(addDays(today(),60))}),gr:()=>MH.db.q('EdGrades',{}),hz:()=>MH.db.q('EdHifz',{}),
+ bill:()=>MH.db.q('EdBilling',{}),com:()=>MH.db.q('EdComms',{}),rec:()=>MH.db.q('EdRecords',{}),sens:()=>MH.db.q('EdSensitive',{})};
+/* After a write, reload the reads already in use but keep showing their current data until the new data arrives.
+   Throwing the cache away instead blanks the whole page with a spinner and makes buttons disappear under the user's finger. */
+const USED=new Set();const LD={};
+Object.keys(QY).forEach(k=>LD[k]=o=>{if(k==='sens'&&!canE())return null;USED.add(k);return MH.loader('education.'+k,QY[k],o)});
+MH.onOrgChange(()=>USED.clear());
+function refresh(keys){(keys||[...USED]).forEach(k=>{if(USED.has(k))LD[k]({force:true})})}
 /* returns a loading / error view while any of the named reads is not ready, otherwise '' */
 function need(...ks){for(const k of ks){const l=LD[k]();if(!l)continue;if(l.status==='error'&&!l.data)return MH.errorView(l.error,'ed_retry');if(!l.data)return MH.loadingView()}return ''}
 const ready=k=>{const l=LD[k]();return l&&l.data?l.data:null};
@@ -108,6 +106,8 @@ const immReq=s=>IMMS.filter(([k])=>k!=='tdap'||(s.gradeLevel!=null&&s.gradeLevel
 const immStatus=s=>{const I=(SX()||{I:{}}).I[s.id]||{};const miss=immReq(s).filter(([k,n])=>!I[k]||I[k].doses<n);const due=Object.values(I).map(x=>x.dueOn).filter(Boolean).sort()[0];return{ok:!miss.length,miss,due,recorded:Object.keys(I).length>0}};
 const staffIssues=s=>{const c=(SX()||{CK:{}}).CK[s.id];const out=[];if(!c||c.fingerprintStatus!=='cleared')out.push('fp');if(!c||!c.reporterTrainedOn||daysBetween(pd(c.reporterTrainedOn),today())>365)out.push('mr');if(c&&c.tbScreenedOn&&daysBetween(pd(c.tbScreenedOn),today())>365*4)out.push('tb');return out};
 /* writes */
-const save=(op,vars,el,msg,o={})=>MH.mutate(op,vars,{btn:el,success:msg,invalidate:['education.'],close:o.close!==false,icon:o.icon});
+/* close the dialog only if it is still the one the action came from (a slow save must not close a dialog opened since) */
+const closeMine=el=>{if(el&&el.isConnected&&el.closest('#dlg'))closeDlg()};
+async function save(op,vars,el,msg,o={}){const inDlg=!!(el&&el.closest&&el.closest('#dlg'));const r=await MH.mutate(op,vars,{btn:el,success:msg,icon:o.icon});if(r){if(o.close!==false&&inDlg)closeMine(el);refresh()}return r}
 const soon=(k)=>MH.emptyView('construction',tt('soonT'),tt(k||'soonSub'));
 w({famOf:['{n} family','عائلة {n}'],noClass:['No class yet','لا فصل بعد'],soonT:['Coming soon','قريبًا'],soonSub:['This part of Education is not connected to the database yet, so it is hidden instead of showing sample data.','هذا الجزء من التعليم غير متصل بقاعدة البيانات بعد، لذا أُخفي بدلًا من عرض بيانات افتراضية.']});
