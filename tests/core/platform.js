@@ -16,7 +16,7 @@ module.exports = async function (t) {
   const toOrg = async () => {
     await t.waitText(/Assalamu alaikum/);
     const cur = await page.evaluate(() => MH.org && MH.org.id);
-    if (cur !== O) { await page.evaluate((id) => { const b = document.createElement('button'); b.dataset.act = 'switchOrg'; b.dataset.id = id; document.body.appendChild(b); b.click(); b.remove(); }, O); await until(async () => (await page.evaluate(() => MH.org && MH.org.id)) === O, 'org switch'); }
+    if (cur !== O) { await page.evaluate((id) => { const b = document.createElement('button'); b.dataset.act = 'switchOrg'; b.dataset.id = id; document.body.appendChild(b); b.click(); b.remove(); }, O); await until(async () => (await page.evaluate(() => MH.org && MH.org.id)) === O, 'org switch'); await sleep(1500); await t.waitText(/Assalamu alaikum/); }
   };
   const as = async (u) => { await t.signInAs(u.email, u.password); await toOrg(); };
   const defs = async () => ok(await t.q('WfDefs', { orgId: O }), 'WfDefs');
@@ -317,6 +317,7 @@ module.exports = async function (t) {
 
   // ---------- Owner rule: permissions and delegations decide, admin controlled ----------
   await t.step('access dialog: role presets never set the Workflows level; the admin chooses it', async () => {
+    await fire('closeSearchFull'); await page.keyboard.press('Escape');
     await as(t.admin);
     await t.go('org');
     await t.waitText(/Members/);
