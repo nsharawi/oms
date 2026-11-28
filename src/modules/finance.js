@@ -126,7 +126,7 @@ function view(){const l=LD();const H=x=>deptHead(H1(t('mod_finance')),'go','depa
  if(!l.data&&!cache)return'<div class="fi_root">'+H()+MH.loadingView()+'</div>';
  sync();
  if(!M.cfg)return'<div class="fi_root">'+H()+EV('account_balance','fi_e_setup',canM()?'fi_e_setup_s':'fi_e_setup_ask',canM()?BTN('fi_setup','rocket_launch','fi_setup_btn'):'')+'</div>';
- if(st.page==='recon'){const r=M.recons.find(x=>x.id===st.reconId);if(r)return'<div class="fi_root">'+reconPage(r)+'</div>';st.page='main'}
+ if(st.page==='recon'){const r=M.recons.find(x=>x.id===st.reconId);if(r)return'<div class="fi_root">'+reconPage(r)+'</div>';if(l.status!=='ready')return'<div class="fi_root">'+H()+MH.loadingView()+'</div>';st.page='main'}
  if(!TABS.includes(st.tab))st.tab='overview';
  const d=deskAct(st.tab);const btn=d?`<button class="btn filled has-icon st desk-only" data-act="${d[2]}">${ms(d[0])}${t(d[1])}</button>`:'';
  const cnt={overview:'',txns:drafts().length||'',bills:pendingBills().length||'',banking:'',budgets:'',reports:'',setup:''};
@@ -374,13 +374,12 @@ function csvRender(){const r=M.recons.find(x=>x.id===st.ctx.r);const res=st.csv;
 /* ---------- budgets ---------- */
 function budgetsTab(){if(!M.accts.length)return overviewTab();
  if(!M.budgets.length)return EV('request_page','fi_e_budgets','fi_e_budgets_s',canE()?BTN('fi_bud_new','add','fi_new_budget'):'');
- if(!M.budgets.find(b=>b.id===st.chip.bud))st.chip.bud=M.budgets[0].id;
- const b=M.budgets.find(x=>x.id===st.chip.bud);const lines=M.blines.filter(l=>l.b===b.id);const draft=b.status==='draft';
+ const b=M.budgets.find(x=>x.id===st.chip.bud)||M.budgets[0];if(LD().status==='ready')st.chip.bud=b.id;const lines=M.blines.filter(l=>l.b===b.id);const draft=b.status==='draft';
  const grp=ty=>lines.filter(l=>acct(l.a).type===ty).sort((x,y)=>acct(x.a).code.localeCompare(acct(y.a).code));
  const sum=ty=>grp(ty).reduce((s,l)=>s+l.annual,0);
  const row=l=>`<button class="li st" data-act="fi_bl_edit" data-id="${l.id}" ${canE()&&draft?'':'disabled'}><span class="grow"><div class="t-body-l">${esc(aName(l.a))}</div><div class="t-body-m muted">${esc(fund(l.f).name+(l.months.length?' · '+t('fi_phased'):''))}</div></span><span class="t-title-s num">${fm(l.annual)}</span></button>`;
  const sect=(ty,h)=>grp(ty).length?`<section class="section"><div class="section-h"><h3 class="t-title-s">${t(h)}</h3><span class="num t-title-s">${fm(sum(ty))}</span></div><div class="list">${grp(ty).map(row).join('')}</div></section>`:'';
- return CHIPS(st.chip.bud,M.budgets.map(x=>x.id),'fi_chip_bud',id=>{const x=M.budgets.find(y=>y.id===id);return x.name})+
+ return CHIPS(b.id,M.budgets.map(x=>x.id),'fi_chip_bud',id=>{const x=M.budgets.find(y=>y.id===id);return x.name})+
  `<div class="fi_card" style="margin-top:12px"><div class="fi_ctop"><span class="lead sq ter">${ms('request_page')}</span><span class="grow"><h2 class="t-title-m fi_h">${esc(b.name)}</h2><div class="t-body-m muted">${esc(fyLabel(b.fy))}</div></span>${tag(draft?'warn':'ok',t('fi_bud_'+b.status))}</div>
   ${MINI([[fm(sum('revenue')),t('fi_income')],[fm(sum('expense')),t('fi_expenses')],[fm(sum('revenue')-sum('expense')),t('fi_net')]])}
   <div class="btn-row">${canM()?`<button class="btn text st" data-act="fi_bud_status" data-id="${b.id}" data-v="${draft?'adopted':'draft'}">${t(draft?'fi_adopt':'fi_back_draft')}</button>`:''}${canE()&&draft?BTN('fi_bl_new','add','fi_add_bline',{id:b.id},'tonal'):''}<button class="btn text st" data-act="fi_bva" data-id="${b.id}">${t('fi_see_bva')}</button></div>
