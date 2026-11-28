@@ -543,7 +543,7 @@ module.exports = async function (t) {
     d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
     const link = d.fnFamilyLinks.find((x) => x.funeralCase.id === hid);
     if (!link || JSON.stringify(link).includes(token) || JSON.stringify(link).includes(h)) throw new Error('token or hash exposed to staff list');
-    if (new Date(link.expiresAt) < new Date(Date.now() + 2.5 * 86400e3)) throw new Error('expiry not set server-side: ' + link.expiresAt);
+    if (new Date(link.expiresAt) < new Date(Date.now() + 2.5 * 86400e3) || new Date(link.expiresAt) > new Date(Date.now() + 3.1 * 86400e3)) throw new Error('default 3-day expiry not set server-side: ' + link.expiresAt);
     deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId: hid, h, days: 30, answers: '{}', changed: '[]' }), 'link valid longer than 14 days');
     deny(await t.m('FnCreateFamilyLink', { orgId: t.otherOrgId, caseId: hid, h, days: 3, answers: '{}', changed: '[]' }), 'cross-org link', /not found/);
     // the family, signed out
@@ -629,14 +629,48 @@ module.exports = async function (t) {
     await page.evaluate(() => { MH.invalidate('funeral.'); MH.go('funeral'); });
     await t.waitText(/Staff changed \d+ answers the family gave/);
     await click('#main [data-act="fn_famReconf"]');
+    if ((await page.inputValue('#fn_flDays')) !== '3') throw new Error('3 days is not pre-selected');
+    await page.selectOption('#fn_flDays', '7');
     await click('[data-act="fn_famCreate"]');
     await waitDlg(/nothing was sent/);
     const tk2 = (await page.inputValue('#fn_flUrl')).split('#f/')[1];
     const g3 = await page.evaluate(async (tk) => MH.db.q('FnFamilyGet', { h: await MH.pub.hash(tk) }, { org: false }), tk2);
     if (!JSON.parse(g3.fnFamilyLinks[0].changedKeys || '[]').includes('f9')) throw new Error('changed value not highlighted for the family');
+    const l7 = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5').fnFamilyLinks.filter((x) => x.funeralCase.id === hid)[0];
+    const days7 = (new Date(l7.expiresAt) - Date.now()) / 86400e3;
+    if (!(days7 > 6.9 && days7 < 7.1)) throw new Error('custom 7-day expiry not applied: ' + l7.expiresAt);
     await page.keyboard.press('Escape');
     const ar = await t.q('AuditLog', { orgId: t.orgId, limit: 500 }); const au = ar.ok ? (ar.data.auditEvents || []) : [];
     if (au.length && !['family.link.open', 'family.form.confirm', 'family.link.revoke'].every((a) => au.some((e) => e.action === a))) throw new Error('family link access not audited');
+  });
+
+  await t.step('rules: coroner hold blocks care steps on the server until released; marking signed and amendments need Manage', async () => {
+    const id = must(await t.m('FnCreateCase', { orgId: t.orgId, name: 'Hold Test', gender: 'm', age: 60, diedAt: new Date(Date.now() - 3600e3).toISOString(), placeType: 'hosp', placeName: 'Test Hospital', releaseStatus: 'released', coordinator: null, nokName: 'Kin Test', nokRelation: 'Son', nokPhone: '4085550133' }), 'FnCreateCase').fnCase_insert.id;
+    must(await t.m('FnSetHold', { orgId: t.orgId, caseId: id, holdCoroner: true, holdWaitFor: 'autopsy', flags: {} }), 'hold on');
+    for (const step of ['transport', 'ghusl', 'kafan']) deny(await t.m('FnCareStepDone', { orgId: t.orgId, caseId: id, step, responsible: 'Funeral home' }), step + ' during a coroner hold', /coroner case/);
+    deny(await t.m('FnStepDone', { orgId: t.orgId, caseId: id, step: 'ghusl', responsible: 'Funeral home' }), 'ghusl through the generic step');
+    must(await t.m('FnStepDone', { orgId: t.orgId, caseId: id, step: 'dc', responsible: 'Funeral home' }), 'dc');
+    must(await t.m('FnPermitDone', { orgId: t.orgId, caseId: id, responsible: 'Funeral home' }), 'permit');
+    deny(await t.m('FnBurialDone', { orgId: t.orgId, caseId: id, responsible: 'Funeral home' }), 'burial during a coroner hold');
+    must(await t.m('FnSetHold', { orgId: t.orgId, caseId: id, holdCoroner: false, holdWaitFor: '', flags: {} }), 'hold released');
+    must(await t.m('FnCareStepDone', { orgId: t.orgId, caseId: id, step: 'ghusl', responsible: 'Funeral home' }), 'ghusl after release');
+    const ar = await t.q('AuditLog', { orgId: t.orgId, limit: 300 });
+    if (ar.ok && !(ar.data.auditEvents || []).some((e) => e.action === 'case.exceptions' && e.summary === 'Coroner hold off')) throw new Error('hold release not audited');
+    must(await t.m('FnSaveCertInfo', { orgId: t.orgId, caseId: id, ssnStatus: 'verified', certName: '', certFacility: '', certAddress: '1 Test St', certPhone: '', backupName: '', backupPhone: '', certNpi: '', certSpecialty: '', backupNpi: '' }), 'cert info');
+    must(await t.m('FnEdrsReady', { orgId: t.orgId, caseId: id }), 'ready');
+    const em = 'editor-funeral@example.org', pw = 'test-pass-editor';
+    const uid = await t.mkUser(em, pw);
+    must(await t.m('SetAccess', { orgId: t.orgId, userUid: uid, module: 'funeral', level: 'edit', email: null }), 'SetAccess edit');
+    const asUser = async (e, p) => { await page.evaluate(() => { location.hash = '#home'; }); await t.signInAs(e, p); await page.evaluate((o) => { try { localStorage.setItem('oms-org', o); } catch (x) {} }, t.orgId); await page.reload(); await t.waitText(/Assalamu alaikum/); };
+    await asUser(em, pw);
+    deny(await t.m('FnEdrsSigned', { orgId: t.orgId, caseId: id }), 'mark signed with Edit', /Manage access/);
+    deny(await t.m('FnAddAmendment', { orgId: t.orgId, caseId: id, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'amendment with Edit', /Manage access/);
+    must(await t.m('FnSaveCertWorksheet', { orgId: t.orgId, caseId: id, status: 'ip', values: { f9: 'Egypt' } }), 'Edit can still fill the worksheet');
+    await page.evaluate((cid) => { MH.state.funeral.caseId = cid; MH.state.funeral.ctab = 'docs'; MH.go('funeral'); }, id);
+    await t.waitText(/Only Funeral managers can mark it signed/);
+    if (await page.$('#main [data-act="fn_edrsSign"]')) throw new Error('Edit user sees the Mark signed button');
+    await asUser(t.admin.email, t.admin.password);
+    must(await t.m('FnEdrsSigned', { orgId: t.orgId, caseId: id }), 'mark signed with Manage');
   });
 
   await t.step('backend: view user reads only announcements and cannot write', async () => {

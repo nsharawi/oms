@@ -104,13 +104,27 @@ mutation FnStepUndo($orgId: UUID!, $caseId: UUID!, $step: String!) @auth(expr: "
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "step.undo", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.step", actorEmail_expr: "auth.token.email"})
 }
 
-mutation FnStepDone($orgId: UUID!, $caseId: UUID!, $step: String!, $responsible: String!) @auth(expr: "vars.step in ['dc', 'transport', 'ghusl', 'kafan', 'salah']") @transaction {
+mutation FnStepDone($orgId: UUID!, $caseId: UUID!, $step: String!, $responsible: String!) @auth(expr: "vars.step in ['dc', 'salah']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
     }
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+  }
+  fnCaseStep_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, step: $step, responsible: $responsible, doneAt_expr: "request.time", doneByEmail_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "step.done", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.step", actorEmail_expr: "auth.token.email"})
+}
+
+# Transport, ghusl and kafan: refused while a coroner hold is active.
+mutation FnCareStepDone($orgId: UUID!, $caseId: UUID!, $step: String!, $responsible: String!) @auth(expr: "vars.step in ['transport', 'ghusl', 'kafan']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
+      @check(expr: "this != null", message: "You do not have access to Funeral services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+    }
+    fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
+    hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
   }
   fnCaseStep_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, step: $step, responsible: $responsible, doneAt_expr: "request.time", doneByEmail_expr: "auth.token.email", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "step.done", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.step", actorEmail_expr: "auth.token.email"})
@@ -135,7 +149,8 @@ mutation FnBurialDone($orgId: UUID!, $caseId: UUID!, $responsible: String!) @aut
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
-    }
+      hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
+  }
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
     permit: fnCaseSteps(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, step: {eq: "permit"}, doneAt: {isNull: false}}, limit: 5000)
       @check(expr: "this.size() > 0", message: "The burial permit must be done before burial.") { step }
@@ -379,7 +394,8 @@ mutation FnCreateTrip($orgId: UUID!, $caseId: UUID!, $kind: String!, $vehicleId:
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
-    }
+      hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
+  }
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
     fnVehicles(where: {id: {eq: $vehicleId}, orgId: {eq: $orgId}, inMaintenance: {eq: false}}, limit: 5000) @check(expr: "this.size() > 0", message: "This vehicle is not available in your organization") { id }
     fnStaffs(where: {id: {eq: $driverId}, orgId: {eq: $orgId}, isEstablishment: {eq: true}}, limit: 5000) @check(expr: "this.size() > 0", message: "This driver is not staff of the licensed establishment. Choose another driver.") { id }
@@ -408,7 +424,8 @@ mutation FnTripDepart($orgId: UUID!, $tripId: UUID!, $caseId: UUID!) @auth(level
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
-    }
+      hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
+  }
     trip: fnTrips(where: {_and: [{id: {eq: $tripId}}, {orgId: {eq: $orgId}}, {funeralCaseId: {eq: $caseId}}, {_or: [{kind: {ne: "cem"}}, {permitOnBoard: {eq: true}}]}]}, limit: 5000)
       @check(expr: "this.size() > 0", message: "Confirm the disposition permit is on board before this trip continues (HSC §103075).") { id }
   }
@@ -775,7 +792,7 @@ mutation FnEdrsSigned($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transac
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
-      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+      level @check(expr: "this in ['manage']", message: "You need Manage access to Funeral services to do this")
     }
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
     lock: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsSignedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() == 0", message: "The death certificate was signed in EDRS, so this worksheet is locked. Record an amendment instead.") { id }
@@ -790,7 +807,7 @@ mutation FnAddAmendment($orgId: UUID!, $caseId: UUID!, $item: String!, $oldValue
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
-      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
+      level @check(expr: "this in ['manage']", message: "You need Manage access to Funeral services to do this")
     }
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
     signed: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, edrsSignedAt: {isNull: false}}, limit: 1) @check(expr: "this.size() > 0", message: "Amendments are for certificates already signed in EDRS. Correct the worksheet directly instead.") { id }
@@ -809,7 +826,7 @@ mutation FnSetHold($orgId: UUID!, $caseId: UUID!, $holdCoroner: Boolean!, $holdW
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
   }
   fnCaseExtra_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, holdCoroner: $holdCoroner, holdWaitFor: $holdWaitFor, flags: $flags, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.exceptions", entity: "case", entityId_expr: "vars.caseId", actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "case.exceptions", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.holdCoroner ? 'Coroner hold on' : 'Coroner hold off'", actorEmail_expr: "auth.token.email"})
 }
 
 # Consumer Guide (B&P §7685.5(c)) and declaration handed to the family
