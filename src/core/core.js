@@ -74,7 +74,12 @@ function listItem(it){const lead=it.date?`<span class="datebox"><b class="num">$
 let lastFocus=null,DLG_GEN=0,DLG_ON_CLOSE=null;
 const dlgIsOpen=()=>$('#dlg').classList.contains('on');
 const dlgGen=()=>DLG_GEN;
-function openDlg(html,o){const d=$('#dlg');if(!d.classList.contains('on')){lastFocus=document.activeElement;DLG_GEN++;DLG_ON_CLOSE=null}if(o&&o.onClose)DLG_ON_CLOSE=o.onClose;d.innerHTML=html;d.classList.add('on');$('#scrim').classList.add('on');document.body.style.overflow='hidden';setTimeout(()=>{const f=d.querySelector('[data-autofocus]')||d.querySelector('.dlg-head button');f&&f.focus()},50);return DLG_GEN}
+function openDlg(html,o){const d=$('#dlg');const wasOn=d.classList.contains('on');if(!wasOn){lastFocus=document.activeElement;DLG_GEN++;DLG_ON_CLOSE=null}if(o&&o.onClose)DLG_ON_CLOSE=o.onClose;const g=DLG_GEN,a0=document.activeElement,typing=wasOn&&a0&&d.contains(a0)&&a0.matches('input,textarea,select')?a0.id:'';
+ d.innerHTML=html;d.classList.add('on');$('#scrim').classList.add('on');document.body.style.overflow='hidden';
+ /* A redraw keeps the field the person is in (not the first field), and the delayed focus never fires into a dialog
+    that has since closed or been replaced, nor away from a field the person has moved to meanwhile. */
+ const back=typing&&document.getElementById(typing);if(back&&d.contains(back))back.focus();
+ setTimeout(()=>{if(DLG_GEN!==g||!dlgIsOpen())return;const a=document.activeElement;if(a&&d.contains(a)&&a!==d)return;const f=d.querySelector('[data-autofocus]')||d.querySelector('.dlg-head button');f&&f.focus()},50);return DLG_GEN}
 function closeDlg(){const was=dlgIsOpen();$('#dlg').classList.remove('on');$('#scrim').classList.remove('on');document.body.style.overflow='';if(was&&DLG_ON_CLOSE){const f=DLG_ON_CLOSE;DLG_ON_CLOSE=null;safe(f)}lastFocus&&lastFocus.focus&&lastFocus.focus()}
 const head=(title,icon='close',act='closeDlg',data)=>`<div class="dlg-head"><button class="icon-btn st" data-act="${act}" ${dataAttrs(data)} aria-label="${t('close')}">${ms(icon)}</button><h2 class="t-title-l" id="dlgTitle">${title}</h2></div>`;
 let snT;function snack(msg,ic='check_circle'){const s=$('#snack');s.innerHTML=ms(ic)+`<span>${esc(msg)}</span>`;s.classList.add('on');clearTimeout(snT);snT=setTimeout(()=>s.classList.remove('on'),3200)}
@@ -162,7 +167,17 @@ function layout(){const w=innerWidth,app=$('#app');const open=app.classList.cont
  const rail=!open&&((w>=600&&w<1200&&!app.classList.contains('expanded'))||(w>=1200&&app.classList.contains('collapsed')));app.classList.toggle('rail',rail)}
 function renderFab(){const m=byKey[S.view];const f=m&&m.fab?safe(()=>m.fab(),null):null;
  $('#fabSlot').innerHTML=f?`<button class="fab st" data-act="${f.act}" ${dataAttrs(f.data)}>${ms(f.icon||'add')}<span>${esc(f.label)}</span></button>`:''}
-function render(){const ready=SESSION.ready&&SESSION.user&&SESSION.org&&!SESSION.err;$('#app').classList.toggle('signed-out',!ready);$('#app').classList.toggle('no-user',!SESSION.user);renderShell();$('#main').innerHTML=viewHTML();renderFab()}
+/* render(): redraws the shell and #main (never the open dialog). The field the person is typing in keeps its focus and
+   caret; on a background redraw (data arriving, renderBg) it also keeps what they typed, since the view was drawn
+   from data, not from their keystrokes. */
+let BG=false;
+function render(){const ready=SESSION.ready&&SESSION.user&&SESSION.org&&!SESSION.err;$('#app').classList.toggle('signed-out',!ready);$('#app').classList.toggle('no-user',!SESSION.user);renderShell();
+ const main=$('#main'),a=document.activeElement;let k=null;
+ if(a&&a.id&&main.contains(a)&&a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea'))k={id:a.id,v:a.value,s:a.selectionStart,e:a.selectionEnd};
+ main.innerHTML=viewHTML();renderFab();
+ if(k){const n=document.getElementById(k.id);if(n&&main.contains(n)&&n.matches('input,textarea')){if(BG&&n.value!==k.v)n.value=k.v;n.focus();try{if(k.s!=null)n.setSelectionRange(k.s,k.e)}catch(e){}}}}
+/* Background redraws (a loader settling, MH.refresh) are batched into one per frame */
+let bgT=0;function renderBg(){if(bgT)return;bgT=setTimeout(()=>{bgT=0;BG=true;try{render()}finally{BG=false}},0)}
 const go=v=>{S.view=v;setDrawer(false);closeMenus();if(location.hash!=='#'+v)history.replaceState(null,'','#'+v);render();window.scrollTo(0,0)};
 
 /* ---------- drawer, menus, search ---------- */

@@ -81,7 +81,7 @@ const LOADS={};
 const lkey=k=>(SESSION.org?SESSION.org.id:'-')+'|'+k;
 function loader(key,fn,opt={}){const K=lkey(key);let l=LOADS[K];
  if(!l||opt.force){l=LOADS[K]={status:'loading',data:l&&l.data||null,error:null};
-  Promise.resolve().then(fn).then(d=>{l.status='ready';l.data=d;l.error=null},e=>{l.status='error';l.error=normErr(e)}).finally(()=>{if(booted)render()})}
+  Promise.resolve().then(fn).then(d=>{l.status='ready';l.data=d;l.error=null},e=>{l.status='error';l.error=normErr(e)}).finally(()=>{if(booted)renderBg()})}
  l.fn=fn;return l}
 function invalidate(prefix){const p=lkey(prefix||'');for(const k in LOADS)if(k.startsWith(p))delete LOADS[k]}
 /* refresh(prefix): reload the matching loaders but KEEP their current data on screen until the new data arrives
@@ -93,7 +93,7 @@ function refresh(prefix){const p=lkey(prefix||'');const ps=[];
   if(l.status==='loading')continue;
   const g=l.gen=(l.gen||0)+1;l.refreshing=true;
   ps.push(Promise.resolve().then(l.fn).then(d=>{if(l.gen===g){l.data=d;l.error=null;l.status='ready'}},e=>{if(l.gen===g){l.refreshError=normErr(e);snack(l.refreshError.message||t('genericErr'),'error')}}).finally(()=>{if(l.gen===g)l.refreshing=false}))}
- return Promise.all(ps).then(()=>{if(booted)render()})}
+ return Promise.all(ps).then(()=>{if(booted)renderBg()})}
 /* Mutation helper: busy button, snackbar on success or error, invalidate caches, re-render. */
 /* opt.close: true closes whatever dialog is open when the save finishes (old behavior, kept for now).
    opt.close:'own' closes the dialog only if the dialog the save started from is still the one open (same dialog
