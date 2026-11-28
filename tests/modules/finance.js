@@ -245,11 +245,13 @@ module.exports = async function (t) {
     await waitDlg(/1 matched.*1 not in the books/);
     await click('[data-act="fi_csv_apply"]');
     await dlgClosed();
+    const settled = () => page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 15000 }).then(() => page.waitForTimeout(1200));
+    await settled();
     for (let i = 0; i < 20; i++) {
       const box = await page.$('[data-act="fi_rtog"][aria-checked="false"]');
       if (!box) break;
       await box.click();
-      await page.waitForTimeout(1500);
+      await settled();
     }
     await t.waitText(/Difference is \$0\.00/);
     await t.shot('reconcile');

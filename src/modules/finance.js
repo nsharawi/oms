@@ -123,7 +123,7 @@ const DESK={txns:['edit_note','fi_new_je','fi_je',1],bills:['receipt_long','fi_n
 const deskAct=k=>{const d=DESK[k];return d&&(!d[3]||canE())&&M&&M.cfg?d:null};
 function view(){const l=LD();const H=x=>deptHead(H1(t('mod_finance')),'go','departments',x||'');
  if(l.status==='error'&&!l.data)return'<div class="fi_root">'+H()+MH.errorView(l.error,'fi_retry')+'</div>';
- if(!l.data)return'<div class="fi_root">'+H()+MH.loadingView()+'</div>';
+ if(!l.data&&!cache)return'<div class="fi_root">'+H()+MH.loadingView()+'</div>';
  sync();
  if(!M.cfg)return'<div class="fi_root">'+H()+EV('account_balance','fi_e_setup',canM()?'fi_e_setup_s':'fi_e_setup_ask',canM()?BTN('fi_setup','rocket_launch','fi_setup_btn'):'')+'</div>';
  if(st.page==='recon'){const r=M.recons.find(x=>x.id===st.reconId);if(r)return'<div class="fi_root">'+reconPage(r)+'</div>';st.page='main'}
@@ -655,7 +655,7 @@ const A={
   if(r){st.reconId=r.fiRecon_insert.id;st.page='recon';st.rchip='all';render()}},
  fi_recon_go:d=>{st.reconId=d.id;st.page='recon';st.rchip='all';render();window.scrollTo(0,0)},
  fi_recon_back:()=>{st.page='main';st.tab='banking';render()},
- fi_rtog:async(d,el)=>{const r=M.recons.find(x=>x.id===st.reconId);if(!r||r.status!=='open')return;const g=reconGroups(r).find(x=>x.j===d.j);if(!g)return;
+ fi_rtog:async(d,el)=>{if(LD().status!=='ready')return;const r=M.recons.find(x=>x.id===st.reconId);if(!r||r.status!=='open')return;const g=reconGroups(r).find(x=>x.j===d.j);if(!g)return;
   await run(async()=>{try{for(const x of g.lines){if(g.rec){if(x.rec===r.id)await MH.db.m('FiUnclearLine',{id:x.id,reconId:r.id,debit:x.d,credit:x.c})}else if(!x.rec)await MH.db.m('FiClearLine',{id:x.id,reconId:r.id,accountId:r.a,debit:x.d,credit:x.c})}}catch(e){snack(e.message,'error')}reload()},el)},
  fi_recon_edit:d=>{const r=M.recons.find(x=>x.id===d.id);st.err={};st.ctx={kind:'redit',id:r.id};st.f={date:r.date,stmt:inAmt(r.stmt)};A.fi_redit_dlg()},
  fi_redit_dlg:()=>openDlg(head(t('fi_edit_stmt'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">${tf('date',t('fi_stmt_date'),{type:'date'})}${amtF('stmt',t('fi_stmt_bal'),{help:t('fi_stmt_bal_help')})}</div></div>${foot(t('fi_save'),'fi_redit_ok')}`),
