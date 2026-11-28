@@ -36,7 +36,7 @@ const LM=()=>MH.loader('volunteers.me',()=>MH.db.q('VlMe',{}));
 const CFG0={youth:false,miles:MILES0,signer:'',title:''};
 const EMPTY={vols:[],teams:[],opps:[],shifts:[],hours:[],reqs:[],trs:[],letters:[],rec:new Set(),cfg:CFG0};
 let M=EMPTY;
-function sync(){const a=LD(),p=LP();if(!a.data){M=EMPTY;return null}const pd=p&&p.data;
+function sync(){const a=LD(),p=LP();if(!a.data){/* keep the last data while a save reloads it */if(cache&&a.status==='loading'){M=cache.m;return M}M=EMPTY;return null}const pd=p&&(p.data||(p.status==='loading'&&cache?cache.p:null));
  if(cache&&cache.a===a.data&&cache.p===pd){M=cache.m;return M}
  const d=a.data,m={};
  const c0=d.vlConfig;m.cfg=c0?{youth:!!c0.youthRules,miles:(c0.milestones&&c0.milestones.length?c0.milestones.slice().sort((x,y)=>x-y):MILES0),signer:c0.signerName||'',title:c0.signerTitle||''}:CFG0;MILES=m.cfg.miles;
@@ -145,7 +145,7 @@ function view(){const a=LD();LP();LM();
  if(!a.data)return'<div class="vl_root">'+deptHead(H1(t('mod_volunteers')),'go','departments')+MH.loadingView()+'</div>';
  const prev=M;sync();if(st.kiosk)setTimeout(kioskPaint,0);
  /* fresh data after a save: redraw the open dialog so it shows the change */
- if(M!==prev&&prev!==EMPTY&&st.redraw&&MH.$('#dlg').classList.contains('on')){const f=st.redraw;setTimeout(()=>{if(st.redraw===f&&MH.$('#dlg').classList.contains('on'))f()},0)}
+ if(M!==prev&&M!==EMPTY&&st.redraw&&MH.$('#dlg').classList.contains('on')){const f=st.redraw;setTimeout(()=>{if(st.redraw===f&&MH.$('#dlg').classList.contains('on'))f()},0)}
  if(st.page==='opp'&&opp(st.oppId))return oppPage();st.page='main';
  if(!TABS().includes(st.tab))st.tab='opps';
  const cnt={opps:M.opps.filter(o=>!o.arch).length,mine:M.shifts.filter(s=>upcoming(s)&&mySu(s)).length,ci:todayShifts().length,people:M.vols.length,teams:M.teams.length,hours:pend().length,rec:'',rep:''};
