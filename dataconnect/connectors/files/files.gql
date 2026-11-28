@@ -60,3 +60,20 @@ mutation FlSetSensitive($orgId: UUID!, $module: String!, $id: UUID!, $sensitive:
   flFile_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, module: {eq: $module}, status: {eq: "active"}}}, data: {sensitive: $sensitive, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: $module, action_expr: "vars.sensitive ? 'file.sensitive.on' : 'file.sensitive.off'", entity: "file", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
+
+# ---------- Server-only writes (Cloud Functions) ----------
+# Called only by the Cloud Functions through the Admin SDK with impersonation: the function verifies the caller's
+# ID token and Access row first, then runs these as that user (auth.uid) with the extra claim mhServer = true.
+# Firebase Auth tokens issued to people never carry that claim (it can only be set with the Admin SDK), so
+# clients cannot call these operations.
+mutation FlSrvInsertFile($orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String, $id: UUID!, $entity: String!, $entityId: String!, $name: String!, $type: String!, $size: Int!, $pages: Int, $sensitive: Boolean!, $source: String!, $storagePath: String!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") @transaction {
+  flFile_insert(data: {id: $id, orgId: $orgId, module: $module, entity: $entity, entityId: $entityId, name: $name, type: $type, size: $size, pages: $pages, sensitive: $sensitive, source: $source, storagePath: $storagePath, uploadedBy: $uid, uploadedByEmail: $email, createdBy: $uid})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email})
+}
+
+mutation FlSrvAudit($orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") { auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email}) }
+
+mutation FlSrvDeleteFile($orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String, $id: UUID!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") @transaction {
+  flFile_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "deleted", deletedAt_expr: "request.time", deletedBy: $uid, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email})
+}

@@ -140,6 +140,14 @@ module.exports = async function (t) {
     expect((await list()).find((f) => f.id === bylawsId).name === 'Bylaws 2026.pdf', 'name changed by cross-org call');
   });
 
+  await step('people cannot call the server-only write operations, even as a manager', async () => {
+    const a = await t.m('FlSrvAudit', { orgId: t.orgId, module: 'files', action: 'file.view', auditEntity: 'file', auditId: 'x', summary: null, uid: 'forged', email: null });
+    expect(!a.ok, 'FlSrvAudit callable by a person');
+    const b = await t.m('FlSrvDeleteFile', { orgId: t.orgId, module: 'files', action: 'file.delete', auditEntity: 'file', auditId: bylawsId, summary: null, uid: 'forged', email: null, id: bylawsId });
+    expect(!b.ok, 'FlSrvDeleteFile callable by a person');
+    expect((await list()).some((f) => f.id === bylawsId), 'file deleted by a forged call');
+  });
+
   await step('scan two pages with the phone scanner at 400px, reorder, and save one PDF', async () => {
     await page.setViewportSize({ width: 400, height: 860 });
     await page.click('.fl-card [data-act="fl_scan"]');

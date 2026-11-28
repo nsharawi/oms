@@ -35,13 +35,19 @@ function functionUrl(name) {
 }
 
 let dc;
-/** Run GraphQL with the Admin SDK. Writes pass `as` ({uid, email}): the request is impersonated so that
-    column defaults such as createdBy = auth.uid resolve to the person (or system actor) doing the work. */
-async function gql(query, variables, as) {
+const dcs = {};
+/** Read with the Admin SDK (ad-hoc GraphQL, admin privileges). Used only after the caller's identity is verified. */
+async function gql(query, variables) {
   dc = dc || getDataConnect({ serviceId: 'oms', location: REGION });
-  const opt = { variables };
-  if (as && as.uid) opt.impersonate = { authClaims: { sub: as.uid, ...(as.email ? { email: as.email, email_verified: true } : {}) } };
-  const r = await dc.executeGraphql(query, opt);
+  const r = await dc.executeGraphql(query, { variables });
+  return r.data;
+}
+/** Write through a server-only connector operation, impersonating the actor ({uid, email}) so auth.uid defaults
+    resolve, with the claim mhServer = true that those operations require (people's ID tokens never carry it). */
+async function op(connector, name, variables, as) {
+  const d = dcs[connector] || (dcs[connector] = getDataConnect({ serviceId: 'oms', location: REGION, connector }));
+  const claims = { sub: as.uid, mhServer: true, ...(as.email ? { email: as.email, email_verified: true } : {}) };
+  const r = await d.executeMutation(name, variables, { impersonate: { authClaims: claims } });
   return r.data;
 }
 
@@ -80,4 +86,4 @@ function handle(fn) {
   };
 }
 
-module.exports = { EMU, PROJECT, REGION, UUID, MODULE_KEY, LV, atLeast, ORIGINS, httpErr, bucket, functionUrl, gql, caller, levelOf, handle };
+module.exports = { EMU, PROJECT, REGION, UUID, MODULE_KEY, LV, atLeast, ORIGINS, httpErr, bucket, functionUrl, gql, op, caller, levelOf, handle };

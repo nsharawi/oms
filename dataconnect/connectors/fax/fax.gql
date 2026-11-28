@@ -101,3 +101,49 @@ mutation FxSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   f3: fxFax_insert(data: {orgId: $orgId, direction: "inbound", status: "received", fromNumber: "+16505550142", toNumber: "+14085550100", pages: 1, finishedAt_expr: "request.time", createdBy: "system:telnyx"})
   auditEvent_insert(data: {orgId: $orgId, module: "fax", action: "seed.demo", entity: "fax", summary: "Sample faxes", actorEmail_expr: "auth.token.email"})
 }
+
+# ---------- Server-only writes (Cloud Functions) ----------
+# Called only by the Cloud Functions through the Admin SDK with impersonation: the function verifies the caller's
+# ID token and Access row first, then runs these as that user (auth.uid) with the extra claim mhServer = true.
+# Firebase Auth tokens issued to people never carry that claim (it can only be set with the Admin SDK), so
+# clients cannot call these operations.
+mutation FxSrvPrepare($id: UUID!, $attempts: Int!, $hash: String!, $expires: Timestamp!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") {
+  fxFax_update(id: $id, data: {attempts: $attempts, mediaTokenHash: $hash, mediaTokenExpires: $expires, updatedAt_expr: "request.time"})
+}
+
+mutation FxSrvQueued($orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String, $id: UUID!, $telnyxId: String!, $from: String!, $eventType: String!, $telnyxEventId: String, $evStatus: String, $detail: String, $occurredAt: Timestamp!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") @transaction {
+  telnyx: fxFax_update(id: $id, data: {telnyxId: $telnyxId, fromNumber: $from, updatedAt_expr: "request.time"})
+  queued: fxFax_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "failed"]}}}, data: {status: "queued", queuedAt_expr: "request.time", failureReason: null, finishedAt: null})
+  fxEvent_insert(data: {orgId: $orgId, faxId: $id, eventType: $eventType, telnyxEventId: $telnyxEventId, status: $evStatus, detail: $detail, occurredAt: $occurredAt})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email})
+}
+
+mutation FxSrvRefused($orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String, $id: UUID!, $reason: String!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") @transaction {
+  fxFax_update(id: $id, data: {failureReason: $reason, mediaTokenHash: null, mediaTokenExpires: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email})
+}
+
+mutation FxSrvProgress($orgId: UUID!, $id: UUID!, $status: String!, $telnyxId: String!, $eventType: String!, $telnyxEventId: String, $evStatus: String, $detail: String, $occurredAt: Timestamp!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") @transaction {
+  fxFax_update(id: $id, data: {status: $status, telnyxId: $telnyxId, updatedAt_expr: "request.time"})
+  fxEvent_insert(data: {orgId: $orgId, faxId: $id, eventType: $eventType, telnyxEventId: $telnyxEventId, status: $evStatus, detail: $detail, occurredAt: $occurredAt})
+}
+
+mutation FxSrvDelivered($orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String, $id: UUID!, $telnyxId: String!, $pages: Int, $eventType: String!, $telnyxEventId: String, $evStatus: String, $detail: String, $occurredAt: Timestamp!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") @transaction {
+  fxFax_update(id: $id, data: {status: "delivered", telnyxId: $telnyxId, pages: $pages, finishedAt_expr: "request.time", mediaTokenHash: null, mediaTokenExpires: null, updatedAt_expr: "request.time"})
+  fxEvent_insert(data: {orgId: $orgId, faxId: $id, eventType: $eventType, telnyxEventId: $telnyxEventId, status: $evStatus, detail: $detail, occurredAt: $occurredAt})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email})
+}
+
+mutation FxSrvFailed($orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String, $id: UUID!, $telnyxId: String!, $reason: String!, $eventType: String!, $telnyxEventId: String, $evStatus: String, $detail: String, $occurredAt: Timestamp!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") @transaction {
+  fxFax_update(id: $id, data: {status: "failed", telnyxId: $telnyxId, failureReason: $reason, finishedAt_expr: "request.time", mediaTokenHash: null, mediaTokenExpires: null, updatedAt_expr: "request.time"})
+  fxEvent_insert(data: {orgId: $orgId, faxId: $id, eventType: $eventType, telnyxEventId: $telnyxEventId, status: $evStatus, detail: $detail, occurredAt: $occurredAt})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email})
+}
+
+mutation FxSrvEvent($orgId: UUID!, $id: UUID!, $eventType: String!, $telnyxEventId: String, $evStatus: String, $detail: String, $occurredAt: Timestamp!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") { fxEvent_insert(data: {orgId: $orgId, faxId: $id, eventType: $eventType, telnyxEventId: $telnyxEventId, status: $evStatus, detail: $detail, occurredAt: $occurredAt}) }
+
+mutation FxSrvInbound($orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String, $id: UUID!, $from: String, $to: String!, $pages: Int, $telnyxId: String!, $fileId: UUID!, $eventType: String!, $telnyxEventId: String, $evStatus: String, $detail: String, $occurredAt: Timestamp!) @auth(expr: "has(auth.token.mhServer) && auth.token.mhServer == true") @transaction {
+  fxFax_insert(data: {id: $id, orgId: $orgId, direction: "inbound", status: "received", fromNumber: $from, toNumber: $to, pages: $pages, telnyxId: $telnyxId, fileId: $fileId, coverSheet: false, finishedAt_expr: "request.time", createdBy: $uid})
+  fxEvent_insert(data: {orgId: $orgId, faxId: $id, eventType: $eventType, telnyxEventId: $telnyxEventId, status: $evStatus, detail: $detail, occurredAt: $occurredAt})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email})
+}
