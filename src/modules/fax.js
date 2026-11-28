@@ -184,11 +184,11 @@ async function openFax(id){const f=faxes().find(x=>x.id===id);if(!f)return;detai
  if(f.direction==='inbound'&&!f.readAt&&canE()){MH.db.m('FxMarkRead',{id}).then(()=>{f.readAt=new Date().toISOString();MH.render()},()=>{})}
  try{const r=await MH.db.q('FxEvents',{faxId:id});if(document.getElementById('dlg').classList.contains('on'))detail(id,r.fxEvents)}catch(e){}}
 
-async function submit(id,retry,el){if(el)el.disabled=true;try{await MH.files.call('fax',retry?'/retry':'/send',{method:'POST',body:{orgId:MH.org.id,faxId:id}});MH.closeDlg();snack(retry?t('fx_retried'):t('fx_queuedSnack'),'send')}
- catch(e){snack(e.message||t('genericErr'),'error');if(el&&el.isConnected)el.disabled=false}finally{MH.invalidate('fax.data');MH.render()}}
+async function submit(id,retry,el,g=MH.dlgGen()){if(el)el.disabled=true;try{await MH.files.call('fax',retry?'/retry':'/send',{method:'POST',body:{orgId:MH.org.id,faxId:id}});if(MH.dlgIsOpen()&&MH.dlgGen()===g)MH.closeDlg();snack(retry?t('fx_retried'):t('fx_queuedSnack'),'send')}
+ catch(e){snack(e.message||t('genericErr'),'error');if(el&&el.isConnected)el.disabled=false}finally{MH.refresh('fax.data')}}
 
 const A={
- fx_reload:()=>{MH.invalidate('fax.');render()},
+ fx_reload:()=>{MH.refresh('fax.')},
  fx_tab:d=>{st.tab=d.v;if(MH.view!=='fax')go('fax');else render()},
  fx_chip:d=>{st.chip=d.v;render()},
  fx_copy:async d=>{try{await navigator.clipboard.writeText(d.v);snack(t('fx_copied'),'content_copy')}catch(e){snack(t('genericErr'),'error')}},
@@ -201,24 +201,24 @@ const A={
   try{const blob=await MH.files.blob(f.id,'inline');st.c.doc={blob,name:f.name,pages:f.pages,fileId:f.id};compose()}catch(e){snack(e.message,'error');el.disabled=false}},
  fx_scan:()=>{keep();MH.closeDlg();MH.files.scan({filter:'bw',name:'Fax '+new Date().toISOString().slice(0,10),onPdf:(blob,name,n)=>{st.c.doc={blob,name,pages:n};compose()},onCancel:()=>compose()})},
  fx_go:async(d,el)=>{keep();const c=st.c;const errs={};c.num=normNum(c.to);if(!E164.test(c.num))errs.to=1;if(!c.doc)errs.doc='fx_docNeed';if(errs.to||errs.doc)return compose(errs);
-  const send=d.v==='send'&&connected();el.disabled=true;const lbl=el.innerHTML;el.textContent=t('fx_preparing');
+  const send=d.v==='send'&&connected(),g=MH.dlgGen();el.disabled=true;const lbl=el.innerHTML;el.textContent=t('fx_preparing');
   let id=null;
   try{const pdf=await buildFaxPdf(c);
    const r=await MH.db.m('FxCreateDraft',{toNumber:c.num,recipientName:c.name.trim()||null,subject:c.subject.trim()||null,note:c.msg.trim()||null,coverSheet:!!c.cover,sourceFileId:c.doc.fileId||null});id=r.fxFax_insert.id;
    const up=await MH.files.upload({module:'fax',entity:'fax',entityId:id},pdf.blob,{name:(c.name.trim()||c.num)+' fax.pdf'});
    await MH.db.m('FxSetDocument',{id,fileId:up.id,pages:up.pages||pdf.pages});
-   MH.invalidate('fax.data');st.tab='sent';
-   if(send){await submit(id,false,null)}else{MH.closeDlg();snack(t('fx_draftSnack'),'draft');render()}st.c=null}
-  catch(e){snack(e.message||t('genericErr'),'error');if(el.isConnected){el.disabled=false;el.innerHTML=lbl}if(id){MH.invalidate('fax.data');render()}}},
+   st.tab='sent';
+   if(send){await submit(id,false,null,g)}else{if(MH.dlgIsOpen()&&MH.dlgGen()===g)MH.closeDlg();snack(t('fx_draftSnack'),'draft');MH.refresh('fax.data')}st.c=null}
+  catch(e){snack(e.message||t('genericErr'),'error');if(el.isConnected){el.disabled=false;el.innerHTML=lbl}if(id)MH.refresh('fax.data')}},
  fx_open:d=>openFax(d.id),
  fx_doc:d=>MH.files.preview(d.id,{name:d.name,type:'application/pdf'}),
  fx_retry:(d,el)=>submit(d.id,true,el),
  fx_senddraft:(d,el)=>submit(d.id,false,el),
- fx_deldraft:async(d,el)=>{await MH.mutate('FxDeleteDraft',{id:d.id},{btn:el,success:t('fx_delDone'),invalidate:['fax.data'],close:true})},
+ fx_deldraft:async(d,el)=>{await MH.mutate('FxDeleteDraft',{id:d.id},{btn:el,success:t('fx_delDone'),refresh:['fax.data'],close:'own'})},
  fx_saveset:async(d,el)=>{const v=id=>document.getElementById(id).value.trim();const num=v('fx_s_num')?normNum(v('fx_s_num')):'';const con=v('fx_s_conn');
   document.getElementById('fx_t_num').classList.toggle('err',!!num&&!E164.test(num));document.getElementById('fx_t_conn').classList.toggle('err',!!con&&!/^[A-Za-z0-9_-]{1,64}$/.test(con));
   if(num&&!E164.test(num)){snack(t('fx_set_numErr'),'error');return}if(con&&!/^[A-Za-z0-9_-]{1,64}$/.test(con)){snack(t('fx_set_connErr'),'error');return}
-  await MH.mutate('FxSaveSettings',{faxNumber:num||null,connectionId:con||null,senderName:v('fx_s_name')||null,senderNameAr:v('fx_s_nameAr')||null,senderPhone:v('fx_s_phone')||null},{btn:el,success:t('fx_set_saved'),invalidate:['fax.data']})}
+  await MH.mutate('FxSaveSettings',{faxNumber:num||null,connectionId:con||null,senderName:v('fx_s_name')||null,senderNameAr:v('fx_s_nameAr')||null,senderPhone:v('fx_s_phone')||null},{btn:el,success:t('fx_set_saved'),refresh:['fax.data']})}
 };
 
 register({key:'fax',icon:'fax',core:false,defaultOn:false,order:96,i18n,seed:'FxSeedDemo',

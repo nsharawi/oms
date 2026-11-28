@@ -168,10 +168,19 @@ async function scCamera(){scStop();SC.camErr=false;if(!(navigator.mediaDevices&&
  try{SC.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false})}catch(e){SC.camErr=true}}
 function scOpen(opt={}){Object.assign(SC,{on:true,view:'capture',pages:[],cur:-1,filter:opt.filter||'color',name:opt.name||('Scan '+new Date().toISOString().slice(0,16).replace('T',' ').replace(':','.')),busy:false,opt});
  let el=scEl();if(!el){el=document.createElement('div');el.id='fl_scan';el.className='fl-scan';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');document.body.appendChild(el)}
- document.body.classList.add('fl-scan-on');scPaint();scCamera().then(scPaint)}
+ document.body.classList.add('fl-scan-on');scPaint();scCamera().then(()=>{if(SC.view==='capture')scPaint()})}
 function scClose(cancelled=true){scStop();const cb=cancelled&&SC.on&&SC.opt.onCancel;SC.on=false;SC.pages=[];const el=scEl();if(el)el.remove();document.body.classList.remove('fl-scan-on');if(cb)safe(cb)}
 const scBar=(title,right='')=>`<div class="fl-sbar"><button class="icon-btn st" data-act="fl_s_close" aria-label="${t('close')}">${ms('close')}</button><div class="t-title-l grow">${esc(title)}</div>${right}</div>`;
-function scPaint(){const el=scEl();if(!el||!SC.on)return;const n=SC.pages.length;
+/* Full repaint of the scanner, used only when the structure changes (view, pages added, removed or moved). It keeps the
+   focused field and its caret, so typing in the document name is never interrupted. Background updates
+   (thumbnails, the filter chips, the Save progress) use scPatch(), which does not touch the name field. */
+function scPaint(){const el=scEl();if(!el||!SC.on)return;const a=document.activeElement,fid=a&&el.contains(a)&&a.id?a.id:null,sel=fid&&'selectionStart' in a?[a.selectionStart,a.selectionEnd]:null;
+ scPaint0(el);if(fid){const b=document.getElementById(fid);if(b){b.focus();if(sel&&b.setSelectionRange)try{b.setSelectionRange(sel[0],sel[1])}catch(e){}}}}
+function scPatch(){const el=scEl();if(!el||!SC.on||SC.view!=='pages')return;const f=SC.filter,n=SC.pages.length;
+ el.querySelectorAll('[data-act="fl_s_filter"]').forEach(b=>{const on=b.dataset.v===f;b.classList.toggle('on',on);b.setAttribute('aria-checked',on);b.innerHTML=(on?ms('check'):'')+esc(t('sc_f_'+b.dataset.v))});
+ SC.pages.forEach(p=>{const th=el.querySelector(`[data-thumb="${p.id}"]`);if(!th)return;const img=th.querySelector('img');if(p.thumb){if(img){if(img.getAttribute('src')!==p.thumb)img.src=p.thumb}else{const sp=th.querySelector('.spinner');if(sp)sp.remove();const i=document.createElement('img');i.src=p.thumb;i.alt='';th.prepend(i)}}});
+ const sv=el.querySelector('[data-act="fl_s_save"]');if(sv){sv.disabled=!!SC.busy||!n;sv.textContent=SC.busy||t('sc_save')}}
+function scPaint0(el){const n=SC.pages.length;
  if(SC.view==='capture'){
   el.innerHTML=scBar(t('sc_title'))+`<div class="fl-cam">${SC.stream?`<video id="fl_video" autoplay playsinline muted></video>`:`<div class="fl-nocam">${ms('no_photography','state-ic')}<div class="t-body-l">${SC.camErr?t('sc_noCam'):t('loading')}</div></div>`}</div>
    <div class="fl-cbar"><label class="btn tonal has-icon st fl-lbl">${ms('photo_library')}<span>${t('sc_pick')}</span><input type="file" accept="image/*" multiple hidden data-sc-in="pick"></label>
@@ -188,7 +197,7 @@ function scPaint(){const el=scEl();if(!el||!SC.on)return;const n=SC.pages.length
  el.innerHTML=scBar(t('sc_pagesT'),`<button class="btn filled st" data-act="fl_s_save" ${SC.busy||!n?'disabled':''}>${SC.busy?esc(SC.busy):t('sc_save')}</button>`)+`<div class="fl-review">
   <label class="tf"><input id="fl_s_name" value="${esc(SC.name)}" maxlength="180"><span class="lbl">${t('sc_name')}</span></label>
   <div class="fl-filt"><span class="t-label-l muted">${t('sc_filter')}</span><div class="chips" role="radiogroup" aria-label="${t('sc_filter')}">${['color','gray','bw'].map(k=>`<button class="chip st ${f===k?'on':''}" role="radio" aria-checked="${f===k}" data-act="fl_s_filter" data-v="${k}">${f===k?ms('check'):''}${t('sc_f_'+k)}</button>`).join('')}</div></div>
-  <div class="fl-pgrid">${SC.pages.map((p,k)=>`<button class="fl-pg st" data-act="fl_s_page" data-i="${k}" aria-label="${esc(t('sc_pageN',{n:k+1}))}"><span class="fl-thumb">${p.thumb?`<img src="${p.thumb}" alt="">`:'<span class="spinner"></span>'}<span class="fl-pn num">${k+1}</span></span><span class="fl-pl t-label-l">${ms('tune','sm')}${t('sc_edit')}</span></button>`).join('')}
+  <div class="fl-pgrid">${SC.pages.map((p,k)=>`<button class="fl-pg st" data-act="fl_s_page" data-i="${k}" aria-label="${esc(t('sc_pageN',{n:k+1}))}"><span class="fl-thumb" data-thumb="${p.id}">${p.thumb?`<img src="${p.thumb}" alt="">`:'<span class="spinner"></span>'}<span class="fl-pn num">${k+1}</span></span><span class="fl-pl t-label-l">${ms('tune','sm')}${t('sc_edit')}</span></button>`).join('')}
    <button class="fl-pg fl-add st" data-act="fl_s_add" ${n>=FL_MAX_PAGES?'disabled':''}>${ms('add_a_photo')}<span class="t-label-l">${t('sc_add')}</span></button></div></div>`}
 let scImg=null;
 async function scCropSetup(p){const stage=document.getElementById('fl_stage');if(!stage)return;scImg=await decode(p.blob);const c=document.getElementById('fl_cropc');if(!c)return;
@@ -206,13 +215,13 @@ async function scAddImages(files){for(const f of files){if(SC.pages.length>=FL_M
 
 const SC_A={
  fl_s_close:()=>{if(SC.pages.length&&SC.view!=='crop'){openDlg(head(t('sc_discard'))+`<div class="dlg-body"><p class="t-body-m">${t('sc_discardSub')}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="fl_s_discard">${t('sc_discardBtn')}</button></div>`);return}
-  if(SC.view==='crop'&&SC.pages.length){SC.view=SC.opt.fromReview?'pages':'capture';SC.opt.fromReview=false;if(SC.view==='capture')scCamera().then(scPaint);scPaint();return}scClose()},
+  if(SC.view==='crop'&&SC.pages.length){SC.view=SC.opt.fromReview?'pages':'capture';SC.opt.fromReview=false;if(SC.view==='capture')scCamera().then(()=>{if(SC.view==='capture')scPaint()});scPaint();return}scClose()},
  fl_s_discard:()=>{closeDlg();scClose()},
  fl_s_shoot:async(d,el)=>{const v=document.getElementById('fl_video');if(!v||!v.videoWidth)return;if(SC.pages.length>=FL_MAX_PAGES){snack(t('sc_max',{n:FL_MAX_PAGES}),'error');return}el.disabled=true;
   const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);SC.pages.push(await addSource(c));SC.cur=SC.pages.length-1;SC.view='crop';SC.opt.fromReview=false;scPaint()},
  fl_s_review:()=>{SC.view='pages';scPaint()},
- fl_s_retake:()=>{SC.pages.splice(SC.cur,1);SC.view='capture';scPaint();scCamera().then(scPaint)},
- fl_s_keep:async()=>{await scThumb(SC.pages[SC.cur]);SC.view='capture';scPaint();scCamera().then(scPaint)},
+ fl_s_retake:()=>{SC.pages.splice(SC.cur,1);SC.view='capture';scPaint();scCamera().then(()=>{if(SC.view==='capture')scPaint()})},
+ fl_s_keep:async()=>{await scThumb(SC.pages[SC.cur]);SC.view='capture';scPaint();scCamera().then(()=>{if(SC.view==='capture')scPaint()})},
  fl_s_cropok:async()=>{await scThumb(SC.pages[SC.cur]);SC.view='pages';SC.opt.fromReview=false;scPaint()},
  fl_s_page:d=>{const k=+d.i,n=SC.pages.length;const it=(act,ic,lbl,dis)=>`<button class="li st" data-act="${act}" data-i="${k}" ${dis?'disabled':''}><span class="lead sq lo">${ms(ic,ic.startsWith('arrow')?'flip':'')}</span><span class="grow t-body-l">${lbl}</span></button>`;
   openDlg(head(t('sc_pageN',{n:k+1}))+`<div class="dlg-body"><div class="list">${it('fl_s_rot','rotate_left',t('sc_rotL'))}${it('fl_s_rotr','rotate_right',t('sc_rotR'))}${it('fl_s_edit','crop',t('sc_crop'))}${it('fl_s_up','arrow_back',t('sc_earlier'),!k)}${it('fl_s_down','arrow_forward',t('sc_later'),k>=n-1)}${it('fl_s_del','delete',t('sc_del'))}</div></div>`)},
@@ -221,14 +230,14 @@ const SC_A={
  fl_s_up:d=>{closeDlg();const i=+d.i;if(i<1)return;[SC.pages[i-1],SC.pages[i]]=[SC.pages[i],SC.pages[i-1]];scPaint()},
  fl_s_down:d=>{closeDlg();const i=+d.i;if(i>=SC.pages.length-1)return;[SC.pages[i+1],SC.pages[i]]=[SC.pages[i],SC.pages[i+1]];scPaint()},
  fl_s_whole:()=>{const p=SC.pages[SC.cur];p.quad=[[0,0],[p.w,0],[p.w,p.h],[0,p.h]];scPaint()},
- fl_s_filter:async d=>{SC.filter=d.v;scPaint();for(const p of SC.pages){await scThumb(p)}scPaint()},
+ fl_s_filter:async d=>{SC.filter=d.v;scPatch();const f=d.v;for(const p of SC.pages){if(SC.filter!==f)return;await scThumb(p);scPatch()}},
  fl_s_edit:d=>{closeDlg();SC.cur=+d.i;SC.view='crop';SC.opt.fromReview=true;scPaint()},
  fl_s_del:d=>{closeDlg();SC.pages.splice(+d.i,1);scPaint()},
- fl_s_add:()=>{SC.view='capture';scPaint();scCamera().then(scPaint)},
+ fl_s_add:()=>{SC.view='capture';scPaint();scCamera().then(()=>{if(SC.view==='capture')scPaint()})},
  fl_s_save:async(d,el)=>{const n=SC.pages.length;if(!n){snack(t('sc_none'),'error');return}const nm=(($('#fl_s_name')||{}).value||'').trim()||SC.name;SC.name=nm;
-  SC.busy=t('sc_making');scPaint();
-  try{const blob=await buildPdf(SC.pages,SC.filter,k=>{SC.busy=t('sc_making')+' '+(k+1)+'/'+n;scPaint()});const name=/\.pdf$/i.test(nm)?nm:nm+'.pdf';const cb=SC.opt.onPdf;scClose(false);if(cb)await cb(blob,name,n)}
-  catch(e){SC.busy=false;scPaint();snack(e.message||t('genericErr'),'error')}}
+  SC.busy=t('sc_making');scPatch();
+  try{const blob=await buildPdf(SC.pages,SC.filter,k=>{SC.busy=t('sc_making')+' '+(k+1)+'/'+n;scPatch()});const name=/\.pdf$/i.test(nm)?nm:nm+'.pdf';const cb=SC.opt.onPdf;scClose(false);if(cb)await cb(blob,name,n)}
+  catch(e){SC.busy=false;scPatch();snack(e.message||t('genericErr'),'error')}}
 };
 
 /* ---------- actions for the Files card ---------- */
@@ -242,10 +251,10 @@ const FL_A={
  fl_menu:(d,el)=>flMenu(+d.k,d.id,el),
  fl_ren:d=>{const f=flFind(+d.k,d.id);if(!f)return;openDlg(head(t('fl_rename'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><label class="tf" id="fl_rn_tf"><input id="fl_rn" value="${esc(f.name)}" maxlength="200" data-autofocus><span class="lbl">${t('fl_name')}</span></label></div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="fl_rensave" data-k="${d.k}" data-id="${esc(d.id)}">${t('save')}</button></div>`)},
  fl_rensave:async(d,el)=>{const i=+d.k,name=$('#fl_rn').value.trim();if(!name){$('#fl_rn_tf').classList.add('err');snack(t('fl_nameErr'),'error');return}
-  const r=await mutate('FlRename',{module:FLK[i].spec.module,id:d.id,name},{btn:el,success:t('fl_renamed'),close:true});if(r)flLoad(i,true)},
+  const r=await mutate('FlRename',{module:FLK[i].spec.module,id:d.id,name},{btn:el,success:t('fl_renamed'),close:'own'});if(r)flLoad(i,true)},
  fl_sens:async d=>{const i=+d.k,f=flFind(i,d.id);if(!f)return;const r=await mutate('FlSetSensitive',{module:FLK[i].spec.module,id:d.id,sensitive:!f.sensitive},{success:t(f.sensitive?'fl_sensOff':'fl_sensOn'),icon:'lock'});if(r)flLoad(i,true)},
  fl_delq:d=>{const f=flFind(+d.k,d.id);if(!f)return;openDlg(head(t('fl_delQ'))+`<div class="dlg-body"><p class="t-body-m">${esc(t('fl_delSub',{n:f.name}))}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="fl_del" data-k="${d.k}" data-id="${esc(d.id)}">${t('fl_delete')}</button></div>`)},
- fl_del:async(d,el)=>{const i=+d.k;el.disabled=true;try{await fnCall('files','/delete',{method:'POST',body:{orgId:SESSION.org.id,id:d.id}});closeDlg();snack(t('fl_deleted'),'delete');flLoad(i,true)}catch(e){snack(e.message,'error');el.disabled=false}}
+ fl_del:async(d,el)=>{const i=+d.k,g=dlgGen();el.disabled=true;try{await fnCall('files','/delete',{method:'POST',body:{orgId:SESSION.org.id,id:d.id}});if(dlgIsOpen()&&dlgGen()===g)closeDlg();snack(t('fl_deleted'),'delete');flLoad(i,true)}catch(e){snack(e.message,'error');el.disabled=false}}
 };
 for(const k in FL_A){FL_A[k].__core=true;A[k]=FL_A[k]}for(const k in SC_A){SC_A[k].__core=true;A[k]=SC_A[k]}
 document.addEventListener('change',e=>{const el=e.target;if(!(el instanceof HTMLInputElement)||el.type!=='file')return;
