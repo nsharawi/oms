@@ -145,8 +145,9 @@ function view(){const a=LD();LP();
  if(a.status==='error'&&!a.data)return shell(MH.errorView(a.error,'bd_retry'));
  if(!a.data)return shell(MH.loadingView());
  sync();
- if(st.page==='mtg'){if(mtg(st.mtgId))return mtgPage();if(a.status==='loading')return shell(MH.loadingView())}
- if(st.page==='el'){if(elc(st.elId))return elPage();if(a.status==='loading')return shell(MH.loadingView())}
+ /* a record just created is not in the old data yet while it reloads (MH.refresh keeps the old data on screen) */
+ if(st.page==='mtg'){if(mtg(st.mtgId))return mtgPage();if(a.status==='loading'||a.refreshing)return shell(MH.loadingView())}
+ if(st.page==='el'){if(elc(st.elId))return elPage();if(a.status==='loading'||a.refreshing)return shell(MH.loadingView())}
  st.page='main';if(!TABS().includes(st.tab))st.tab='roster';
  const cal=calendar();const cnt={roster:active().length,meetings:upcomingMtg().length,actions:openActions().length,resolutions:M.motions.filter(x=>x.rno).length,policies:M.policies.length,coi:'',filings:cal.filter(c=>c.s==='overdue'||c.s==='open').length,elections:M.elections.length};
  const d=deskAct(st.tab);const btn=d?`<button class="btn filled has-icon st desk-only" data-act="${d[2]}">${ms(d[0])}${t(d[1])}</button>`:'';

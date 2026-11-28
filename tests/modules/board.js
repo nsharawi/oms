@@ -149,7 +149,7 @@ module.exports = async function (t) {
     await click('#dlg [data-act="bd_wz_row"][data-list="rows"][data-op="rm"][data-i="1"]');
     await next();
     await waitDlg(/Governance and nominating committee/);
-    if (/Finance committee/.test(await dlgText())) throw new Error('existing committee offered again');
+    if (await page.$('#bd_w_c_finance')) throw new Error('existing committee offered again');
     await click('#bd_w_c_audit');
     await next();
     await waitDlg(/Legal profile/);
@@ -187,7 +187,9 @@ module.exports = async function (t) {
     await page.fill('#bd_w_time', '19:00');
     await page.fill('#bd_w_loc', 'Conference room');
     await next();
-    await waitDlg(/Call to order.*New business.*Adjourn/);
+    await waitDlg(/Standard order/);
+    const std = await page.$$eval('#dlg [id^="bd_w_at"]', (els) => els.map((e) => e.value).join('|'));
+    if (!/^Call to order\|.*New business\|Adjourn$/.test(std)) throw new Error('standard agenda not filled in: ' + std);
     await click('#dlg [data-act="bd_wz_src"][data-v="blank"]');
     await page.fill('#bd_w_at0', 'Treasurer report');
     await page.fill('#bd_w_ad0', '15');
