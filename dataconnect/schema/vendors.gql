@@ -1,0 +1,226 @@
+# ───────────────────────── Vendors and purchasing (prefix Vn) ─────────────────────────
+# Organization-wide vendor directory and procure-to-receive: purchase request → approval →
+# purchase order → receiving → closed. Accounts payable (bills and payments) belongs to Finance.
+# Money is an Int in cents. Dates use Date; moments use Timestamp.
+#
+# Status sets:
+#   VnVendor.status         active | preferred | blocked
+#   VnVendor.category       facilities | cleaning | food | av | it | printing | office | security |
+#                           construction | landscaping | professional | events | education | transport | utilities | other
+#   VnVendor.w9Status       none | requested | received | notneeded      (status and date only: never a TIN)
+#   VnInsurance.kind        gl | auto | wc | professional | umbrella | property | other
+#   VnContract.status       active | ended
+#   VnRequest.status        draft | pending | returned | approved | rejected | ordered | cancelled
+#   VnRequest.approverLevel edit | manage
+#   VnApproval.decision     approved | returned | rejected
+#   VnOrder.status          issued | partial | received | closed | cancelled
+
+# Purchasing rules, one row per organization (set by a Vendors manager).
+type VnSetting @table(key: ["org"], plural: "vnSettings") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  quoteCents: Int! @default(value: 500000)     # above this: 3 quotes or a sole-source reason
+  managerCents: Int! @default(value: 100000)   # above this: only a Manage-level approver
+  dualCents: Int! @default(value: 1000000)     # above this: two different approvers
+  poPrefix: String! @default(value: "PO-")
+  poStart: Int! @default(value: 1001)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VnVendor @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  category: String!
+  status: String! @default(value: "active")
+  website: String
+  phone: String
+  email: String
+  address: String
+  notes: String
+  blockReason: String
+  w9Status: String! @default(value: "none")
+  w9On: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VnContact @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  vendor: VnVendor!
+  name: String!
+  role: String
+  email: String
+  phone: String
+  isPrimary: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Certificate of insurance (for example an ACORD 25). Limits are kept as written on the certificate.
+type VnInsurance @table(plural: "vnInsurances") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  vendor: VnVendor!
+  kind: String!
+  insurer: String!
+  limits: String
+  startsOn: Date
+  expiresOn: Date!
+  additionalInsured: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VnContract @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  vendor: VnVendor!
+  title: String!
+  startsOn: Date!
+  endsOn: Date
+  autoRenew: Boolean! @default(value: false)
+  renewMonths: Int! @default(value: 12)
+  noticeDays: Int! @default(value: 30)
+  valueCents: Int! @default(value: 0)
+  status: String! @default(value: "active")
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Purchase request (requisition). Totals are kept by the line operations on the server.
+type VnRequest @table @unique(fields: ["org", "number"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  number: Int!
+  title: String!
+  category: String!
+  vendor: VnVendor
+  neededBy: Date
+  justification: String
+  status: String! @default(value: "draft")
+  totalCents: Int! @default(value: 0)
+  qtyTotal: Int! @default(value: 0)
+  lineCount: Int! @default(value: 0)
+  quoteCount: Int! @default(value: 0)
+  quoteChosen: Boolean! @default(value: false)
+  chosenCents: Int! @default(value: 0)
+  chooseReason: String
+  quotesNeeded: Boolean! @default(value: false)
+  soleSource: String
+  approverLevel: String! @default(value: "edit")
+  approvalsNeeded: Int! @default(value: 1)
+  approvalsCount: Int! @default(value: 0)
+  round: Int! @default(value: 0)
+  requesterEmail: String
+  submittedAt: Timestamp
+  decidedAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Request lines become the purchase order lines once the order is issued.
+type VnRequestLine @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  request: VnRequest!
+  description: String!
+  qty: Int!
+  unitCents: Int!
+  lineCents: Int!
+  receivedQty: Int! @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type VnQuote @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  request: VnRequest!
+  vendor: VnVendor!
+  amountCents: Int!
+  validUntil: Date
+  notes: String
+  chosen: Boolean! @default(value: false)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# One row per decision. "round" counts submissions, so a returned and resubmitted request starts fresh.
+type VnApproval @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  request: VnRequest!
+  round: Int!
+  decision: String!
+  note: String
+  approverUid: String!
+  approverEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Purchase order. The number is assigned on the server (next in sequence for the organization).
+type VnOrder @table @unique(fields: ["org", "number"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  number: Int!
+  request: VnRequest! @unique
+  vendor: VnVendor!
+  title: String!
+  status: String! @default(value: "issued")
+  totalCents: Int!
+  qtyOrdered: Int!
+  qtyReceived: Int! @default(value: 0)
+  expectedOn: Date
+  shipTo: String
+  notes: String
+  sentAt: Timestamp
+  closedAt: Timestamp
+  closeNote: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A delivery recorded against one order line (partial or full).
+type VnReceipt @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  po: VnOrder!
+  line: VnRequestLine!
+  qty: Int!
+  receivedOn: Date!
+  note: String
+  receivedByEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Vendor performance after receipt: one review per purchase order.
+type VnReview @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  vendor: VnVendor!
+  po: VnOrder! @unique
+  rating: Int!
+  onTime: Boolean!
+  note: String
+  reviewerEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
