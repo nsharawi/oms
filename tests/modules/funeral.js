@@ -127,9 +127,9 @@ module.exports = async function (t) {
     must(await t.m('FnSaveStatement', { ...base, fundCents: 0 }), 'FnSaveStatement');
     deny(await t.m('FnSetDestination', { orgId: t.orgId, caseId: id, destKind: 'intl', destPlace: null }), 'overseas destination without a country');
     must(await t.m('FnSetDestination', { orgId: t.orgId, caseId: id, destKind: 'intl', destPlace: 'Jordan', repConsulate: null, repAirline: null, repFlight: null, repReceiver: null }), 'FnSetDestination');
-    must(await t.m('FnCheckItem', { orgId: t.orgId, caseId: id, list: 'rep', item: 'consulate', note: null }), 'FnCheckItem');
-    must(await t.m('FnCheckItem', { orgId: t.orgId, caseId: id, list: 'rep', item: 'certs', note: null }), 'FnCheckItem certs');
-    must(await t.m('FnUncheckItem', { orgId: t.orgId, caseId: id, list: 'rep', item: 'certs' }), 'FnUncheckItem');
+    must(await t.m('FnCheckItem', { orgId: t.orgId, caseId: id, listKey: 'rep', item: 'consulate', note: null }), 'FnCheckItem');
+    must(await t.m('FnCheckItem', { orgId: t.orgId, caseId: id, listKey: 'rep', item: 'certs', note: null }), 'FnCheckItem certs');
+    must(await t.m('FnUncheckItem', { orgId: t.orgId, caseId: id, listKey: 'rep', item: 'certs' }), 'FnUncheckItem');
     deny(await t.m('FnPermitReturned', { orgId: t.orgId, caseId: id, at: new Date().toISOString() }), 'permit return before burial', /burial/);
     const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
     const c = d.fnCases.find((x) => x.id === id);
@@ -174,7 +174,7 @@ module.exports = async function (t) {
   await t.step('backend: cross-organization access is denied (guessed id)', async () => {
     deny(await t.m('FnSetRelease', { orgId: t.otherOrgId, caseId, releaseStatus: 'pending' }), 'cross-org update', /not found/);
     deny(await t.m('FnAddContact', { orgId: t.otherOrgId, caseId, name: 'X', phone: '4085550100' }), 'cross-org contact', /not found/);
-    deny(await t.m('FnCheckItem', { orgId: t.otherOrgId, caseId, list: 'rep', item: 'certs', note: null }), 'cross-org checklist', /not found/);
+    deny(await t.m('FnCheckItem', { orgId: t.otherOrgId, caseId, listKey: 'rep', item: 'certs', note: null }), 'cross-org checklist', /not found/);
     deny(await t.m('FnSaveStatement', { orgId: t.otherOrgId, caseId, lines: { lines: [] }, status: 'ip', costKafan: 0, costTransport: 0, costPlot: 0, costOpen: 0, costPermit: 0, costOther: 0, fundCents: 0, familyPaid: false }), 'cross-org statement', /not found/);
     const d = must(await t.q('FnWorkspace', { orgId: t.otherOrgId }), 'FnWorkspace other');
     if (d.fnCases.length) throw new Error('other org sees cases');
@@ -226,7 +226,7 @@ module.exports = async function (t) {
     deny(await t.m('FnCreateCase', { orgId: t.orgId, name: 'X', gender: 'm', diedAt: new Date().toISOString(), placeType: 'home', releaseStatus: 'pending', nokName: 'Y', nokPhone: '4085550100' }), 'FnCreateCase as viewer', /Edit access/);
     deny(await t.m('FnSetRelease', { orgId: t.orgId, caseId, releaseStatus: 'pending' }), 'FnSetRelease as viewer', /Edit access/);
     deny(await t.m('FnAddPriceItem', { orgId: t.orgId, code: 'basic', name: 'X', priceCents: 1, unit: 'flat', descr: null }), 'FnAddPriceItem as viewer', /Manage access/);
-    deny(await t.m('FnCheckItem', { orgId: t.orgId, caseId, list: 'rep', item: 'certs', note: null }), 'FnCheckItem as viewer', /Edit access/);
+    deny(await t.m('FnCheckItem', { orgId: t.orgId, caseId, listKey: 'rep', item: 'certs', note: null }), 'FnCheckItem as viewer', /Edit access/);
     await t.go('funeral');
     await t.waitText(/Janazah announcements.*Amina Yusuf/);
     const main = await t.text();
