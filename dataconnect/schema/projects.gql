@@ -1,0 +1,191 @@
+# ───────────────────────── Projects (prefix Pj) ─────────────────────────
+# Masjid initiatives and capital projects: expansion, renovation, parking lot, school wing,
+# Ramadan program setup, website launch. Modeled on Asana / monday.com / Basecamp (tasks, board,
+# status updates) and on capital-project practice (phases, budget vs committed vs actual, RAID log,
+# permits and inspections).
+#
+# Status sets:
+#   PjProject.kind        capital | program | other
+#   PjProject.status      planned | active | onhold | done
+#   PjProject.health      ontrack | atrisk | offtrack        (set by the latest status update)
+#   PjPhase.kind          phase | milestone                  (a milestone has only endOn = due date)
+#   PjPhase.status        todo | doing | done
+#   PjTask.status         todo | doing | blocked | done
+#   PjTask.priority       low | normal | high
+#   PjFunding.kind        donations | campaign | grant | loan | reserves | inkind | other
+#   PjRisk.kind           risk | issue
+#   PjRisk.likelihood     low | med | high                   (risks only; issues use "high")
+#   PjRisk.impact         low | med | high
+#   PjRisk.status         open | mitigating | closed
+#   PjPermit.status       needed | preparing | submitted | approved | denied | expired
+#   PjInspection.result   scheduled | passed | failed | cancelled
+# Money is Int cents. Amounts are entered by hand; there is no link to the Finance module yet.
+
+type PjProject @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  status: String!
+  health: String!
+  owner: String
+  sponsor: String
+  startOn: Date
+  targetOn: Date
+  summary: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PjPhase @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  name: String!
+  kind: String!
+  status: String!
+  sort: Int!
+  startOn: Date
+  endOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PjTask @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  phase: PjPhase
+  title: String!
+  status: String!
+  priority: String!
+  assignee: String
+  dueOn: Date
+  notes: String
+  completedAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PjCheckItem @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  task: PjTask!
+  text: String!
+  done: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Budget vs committed (signed contracts, purchase orders) vs spent (paid), per cost category.
+type PjBudgetLine @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  category: String!
+  budgetCents: Int!
+  committedCents: Int!
+  spentCents: Int!
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Funding sources. campaignName links to a Giving campaign by name only (no reference across modules).
+type PjFunding @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  source: String!
+  kind: String!
+  pledgedCents: Int!
+  receivedCents: Int!
+  campaignName: String
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PjRisk @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  kind: String!
+  title: String!
+  likelihood: String!
+  impact: String!
+  status: String!
+  owner: String
+  responsePlan: String
+  reviewOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PjDecision @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  title: String!
+  decidedOn: Date!
+  decidedBy: String
+  rationale: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Weekly status update posts (Asana status updates / Basecamp check-ins). Posting one sets the project's health.
+type PjUpdate @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  health: String!
+  summary: String!
+  nextSteps: String
+  blockers: String
+  authorEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PjPermit @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  permitType: String!
+  agency: String
+  refNumber: String
+  status: String!
+  submittedOn: Date
+  approvedOn: Date
+  expiresOn: Date
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PjInspection @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  project: PjProject!
+  permit: PjPermit
+  inspType: String!
+  scheduledOn: Date
+  result: String!
+  inspector: String
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
