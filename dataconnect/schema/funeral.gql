@@ -56,6 +56,15 @@ type FnCase @table {
   rtcName: String
   rtcRelation: String
   rtcCategory: Int! @default(value: 0)               # 0 = not set, 1..9 = HSC §7100 order
+  # wave 2 (additive): statement bucket for services, permit return, destination and repatriation
+  costOther: Int! @default(value: 0)                 # services and other items from the itemized statement
+  permitReturnedAt: Timestamp                        # endorsed permit returned to the registrar (HSC §103080, 10 days)
+  destKind: String! @default(value: "local")         # local | oos (another US state) | intl (another country)
+  destPlace: String                                  # state or country of final disposition
+  repConsulate: String
+  repAirline: String
+  repFlight: String
+  repReceiver: String                                # receiving funeral home or cemetery at the destination
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -215,7 +224,7 @@ type FnStaff @table {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
-# kind: first | masjid | cem.  status: sched | enroute | picked | deliv
+# kind: first | masjid | cem.  status: sched | enroute | picked | deliv | cancel
 type FnTrip @table {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
@@ -242,6 +251,134 @@ type FnCustody @table {
   at: Timestamp!
   fromParty: String!
   toParty: String!
+  staffName: String!
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# ───────── wave 2 ─────────
+# First call (removal call) taken on the on-call phone. One per case.
+type FnFirstCall @table(key: ["funeralCase"], plural: "fnFirstCalls") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  receivedAt: Timestamp!
+  takenBy: String!
+  callerName: String!
+  callerPhone: String!
+  callerRelation: String
+  pronouncedBy: String          # physician, hospice nurse or coroner who pronounced death
+  hospice: Boolean! @default(value: false)
+  facilityContact: String
+  facilityPhone: String
+  pickupAddress: String
+  readyAt: Timestamp            # when the remains can be picked up
+  weightLbs: Int                # approximate, to send enough staff
+  stairs: Boolean! @default(value: false)
+  priceAsked: Boolean! @default(value: false)   # caller asked for prices (FTC 16 CFR 453.2(b)(1))
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Family arrangement conference. One per case.
+# embalming: unknown | declined | approved. viewing: none | family. container: shroud | alt | casket. payment: family | fund | mixed
+type FnArrangement @table(key: ["funeralCase"], plural: "fnArrangements") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  heldAt: Timestamp!
+  attendees: String
+  gplGivenAt: Timestamp         # General Price List handed over (16 CFR 453.2(b)(4))
+  guideGivenAt: Timestamp       # Bureau Consumer Guide handed over (B&P §7685.5(c))
+  embalming: String! @default(value: "unknown")
+  viewing: String! @default(value: "none")
+  container: String! @default(value: "shroud")
+  payment: String
+  announceOk: Boolean! @default(value: true)
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Per-case checklist ticks. list: rep (out-of-state / overseas repatriation). item: fixed keys defined in the module.
+type FnChecklistItem @table(key: ["funeralCase", "list", "item"], plural: "fnChecklistItems") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  funeralCase: FnCase!
+  list: String!
+  item: String!
+  doneAt: Timestamp
+  doneByEmail: String
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# General Price List items. code: FTC 16 CFR 453.2(b)(4) item or masjid item (see module PRICE_CODES). unit: flat | mile | hour
+type FnPriceItem @table(plural: "fnPriceItems") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  code: String!
+  name: String!
+  priceCents: Int!
+  unit: String! @default(value: "flat")
+  descr: String
+  active: Boolean! @default(value: true)
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Header of the General Price List (provider name, address, phone, effective date). One per organization.
+type FnGplInfo @table(key: ["org"], plural: "fnGplInfos") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  providerName: String!
+  address: String!
+  phone: String!
+  effectiveDate: Date!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Interment right (deed) records for the masjid's plots. status: active | transferred
+# spouseConsent: na | yes  (HSC §8602: a spouse's vested right needs the spouse's written consent)
+type FnPlotDeed @table(plural: "fnPlotDeeds") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  section: FnSection!
+  number: Int!
+  deedNo: String!
+  ownerName: String!
+  ownerPhone: String
+  issuedAt: Date!
+  status: String! @default(value: "active")
+  prevDeedNo: String
+  spouseConsent: String! @default(value: "na")
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Vehicle inspections and service. kind: inspect | service | repair. failed: comma list of failed inspection items
+type FnVehicleLog @table(plural: "fnVehicleLogs") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  vehicle: FnVehicle!
+  kind: String!
+  at: Timestamp!
+  miles: Int
+  passed: Boolean! @default(value: true)
+  failed: String
+  costCents: Int! @default(value: 0)
   staffName: String!
   note: String
   createdAt: Timestamp! @default(expr: "request.time")

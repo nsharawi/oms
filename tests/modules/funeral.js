@@ -15,6 +15,7 @@ module.exports = async function (t) {
     await click('[data-act="fn_tab"][data-v="dispatch"]'); await t.waitText(/No vehicles yet/);
     await click('[data-act="fn_tab"][data-v="teams"]'); await t.waitText(/No ghusl volunteers yet/);
     await click('[data-act="fn_tab"][data-v="fund"]'); await t.waitText(/No fund activity yet/);
+    await click('[data-act="fn_tab"][data-v="prices"]'); await t.waitText(/No prices yet/);
     await click('[data-act="fn_tab"][data-v="cases"]');
     await t.shot('empty');
   });
@@ -90,9 +91,91 @@ module.exports = async function (t) {
     deny(await t.m('FnStepDone', { orgId: t.orgId, caseId: id, step: 'burial', responsible: 'x' }), 'burial through the generic step');
   });
 
+
+  await t.step('ui: first call script opens a case and stores the intake answers', async () => {
+    await page.evaluate(() => { MH.state.funeral.caseId = null; MH.state.funeral.tab = 'cases'; MH.go('funeral'); });
+    await click('#main [data-act="fn_fc"]');
+    await waitDlg(/do not ask for a name or number first/i);
+    await click('[data-act="fn_fcSave"]');
+    if ((await page.$$('#dlg .tf.err')).length < 3) throw new Error('first call validation did not flag the empty fields');
+    await page.fill('#fn_fcCn', 'Sara Karim');
+    await page.fill('#fn_fcCp', '4085550155');
+    await page.fill('#fn_fcCr', 'Daughter');
+    await page.fill('#fn_fcName', 'Hassan Karim');
+    await page.fill('#fn_fcAddr', 'Room 412, Test Hospital');
+    await page.fill('#fn_fcLbs', '180');
+    await page.selectOption('#fn_fcBy', 'Funeral home');
+    await click('[data-act="fn_fcSave"]');
+    await t.waitText(/Case file.*Hassan Karim/);
+    await t.waitText(/From Sara Karim \(Daughter\)/);
+    const id = await page.evaluate(() => MH.state.funeral.caseId);
+    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const fc = d.fnFirstCalls.find((x) => x.funeralCase.id === id);
+    if (!fc || fc.callerPhone !== '4085550155' || fc.weightLbs !== 180 || fc.takenBy !== 'Funeral home') throw new Error('first call not stored: ' + JSON.stringify(fc));
+    const c = d.fnCases.find((x) => x.id === id);
+    if (c.nokName !== 'Sara Karim') throw new Error('caller not stored as next of kin');
+    await t.shot('first-call');
+  });
+
+  await t.step('backend: arrangement, itemized statement, destination checklist and permit return', async () => {
+    const id = caseId;
+    must(await t.m('FnSaveArrangement', { orgId: t.orgId, caseId: id, heldAt: new Date(Date.now() - 600e3).toISOString(), attendees: 'Omar Yusuf', gplGivenAt: new Date().toISOString(), guideGivenAt: new Date().toISOString(), embalming: 'declined', viewing: 'none', container: 'shroud', payment: 'family', announceOk: true, notes: null, gplGiven: true }), 'FnSaveArrangement');
+    deny(await t.m('FnSaveArrangement', { orgId: t.orgId, caseId: id, heldAt: new Date().toISOString(), embalming: 'maybe', viewing: 'none', container: 'shroud', announceOk: true, gplGiven: true }), 'arrangement with a bad embalming value');
+    const lines = { lines: [{ code: 'basic', name: 'Basic services', cents: 100000, qty: 1 }, { code: 'cpermit', name: 'County fees', cents: 5000, qty: 2 }] };
+    const base = { orgId: t.orgId, caseId: id, lines, status: 'ip', costKafan: 0, costTransport: 0, costPlot: 0, costOpen: 0, costPermit: 10000, costOther: 100000, familyPaid: false };
+    deny(await t.m('FnSaveStatement', { ...base, fundCents: 200000 }), 'fund larger than the statement total');
+    must(await t.m('FnSaveStatement', { ...base, fundCents: 0 }), 'FnSaveStatement');
+    deny(await t.m('FnSetDestination', { orgId: t.orgId, caseId: id, destKind: 'intl', destPlace: null }), 'overseas destination without a country');
+    must(await t.m('FnSetDestination', { orgId: t.orgId, caseId: id, destKind: 'intl', destPlace: 'Jordan', repConsulate: null, repAirline: null, repFlight: null, repReceiver: null }), 'FnSetDestination');
+    must(await t.m('FnCheckItem', { orgId: t.orgId, caseId: id, listKey: 'rep', item: 'consulate', note: null }), 'FnCheckItem');
+    must(await t.m('FnCheckItem', { orgId: t.orgId, caseId: id, listKey: 'rep', item: 'certs', note: null }), 'FnCheckItem certs');
+    must(await t.m('FnUncheckItem', { orgId: t.orgId, caseId: id, listKey: 'rep', item: 'certs' }), 'FnUncheckItem');
+    deny(await t.m('FnPermitReturned', { orgId: t.orgId, caseId: id, at: new Date().toISOString() }), 'permit return before burial', /burial/);
+    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const c = { ...d.fnCases.find((x) => x.id === id), ...d.fnCaseMore.find((x) => x.id === id) };
+    if (!c.gplGiven || c.costOther !== 100000 || c.costPermit !== 10000 || c.destKind !== 'intl' || c.destPlace !== 'Jordan') throw new Error('case fields not stored: ' + JSON.stringify(c));
+    const doc = d.fnDocuments.find((x) => x.doc === 'sgs' && x.funeralCase.id === id);
+    if (!doc || !doc.values || doc.values.lines.length !== 2) throw new Error('statement lines not stored');
+    const ck = d.fnChecklistItems.filter((x) => x.funeralCase.id === id);
+    if (!ck.find((x) => x.item === 'consulate' && x.doneAt) || ck.find((x) => x.item === 'certs' && x.doneAt)) throw new Error('checklist not stored: ' + JSON.stringify(ck));
+    await page.evaluate((cid) => { MH.invalidate('funeral.'); MH.state.funeral.caseId = cid; MH.state.funeral.ctab = 'rep'; MH.go('funeral'); }, id);
+    await t.waitText(/Repatriation checklist/);
+    await t.waitText(/Questions for a scholar/);
+    await click('[data-act="fn_ctab"][data-v="comp"]');
+    await t.waitText(/Key dates/);
+    await t.waitText(/Give the Bureau's Consumer Guide before the contract/);
+  });
+
+  await t.step('backend: prices, deeds and vehicle log (manage), trip cancel', async () => {
+    must(await t.m('FnSaveGplInfo', { orgId: t.orgId, providerName: 'Test Funeral Services', address: '1 Test St', phone: '4085550100', effectiveDate: '2026-01-01' }), 'FnSaveGplInfo');
+    const pi = must(await t.m('FnAddPriceItem', { orgId: t.orgId, code: 'hearse', name: 'Hearse', priceCents: 30000, unit: 'flat', descr: null }), 'FnAddPriceItem');
+    must(await t.m('FnUpdatePriceItem', { orgId: t.orgId, id: pi.fnPriceItem_insert.id, code: 'hearse', name: 'Hearse (local)', priceCents: 32500, unit: 'flat', descr: null, active: true }), 'FnUpdatePriceItem');
+    deny(await t.m('FnUpdatePriceItem', { orgId: t.otherOrgId, id: pi.fnPriceItem_insert.id, code: 'hearse', name: 'X', priceCents: 1, unit: 'flat', descr: null, active: true }), 'cross-org price update', /not found/);
+    const sec = must(await t.m('FnAddSection', { orgId: t.orgId, code: 'Z', cemetery: 'Test Cemetery', address: null, plotCount: 4 }), 'FnAddSection').fnSection_insert.id;
+    deny(await t.m('FnIssueDeed', { orgId: t.orgId, sectionId: sec, number: 9, deedNo: 'Z-9', ownerName: 'Nobody', issuedAt: '2026-01-02' }), 'deed for a plot outside the section', /not found/);
+    must(await t.m('FnIssueDeed', { orgId: t.orgId, sectionId: sec, number: 2, deedNo: 'Z-2-1', ownerName: 'First Owner', ownerPhone: null, issuedAt: '2026-01-02', note: null }), 'FnIssueDeed');
+    deny(await t.m('FnIssueDeed', { orgId: t.orgId, sectionId: sec, number: 2, deedNo: 'Z-2-X', ownerName: 'Second', issuedAt: '2026-01-02' }), 'second active deed', /active deed/);
+    let d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const deed = d.fnPlotDeeds.find((x) => x.deedNo === 'Z-2-1');
+    deny(await t.m('FnTransferDeed', { orgId: t.otherOrgId, deedId: deed.id, deedNo: 'Z-2-2', ownerName: 'Thief', issuedAt: '2026-02-01', spouseConsent: 'na' }), 'cross-org deed transfer', /not active/);
+    must(await t.m('FnTransferDeed', { orgId: t.orgId, deedId: deed.id, deedNo: 'Z-2-2', ownerName: 'New Owner', ownerPhone: null, issuedAt: '2026-02-01', spouseConsent: 'yes', note: null }), 'FnTransferDeed');
+    const veh = must(await t.m('FnAddVehicle', { orgId: t.orgId, name: 'Test hearse', kind: 'hearse', plate: 'TEST1', capacity: 1, miles: 1000, serviceDue: null }), 'FnAddVehicle').fnVehicle_insert.id;
+    must(await t.m('FnLogVehicle', { orgId: t.orgId, vehicleId: veh, kind: 'inspect', at: new Date().toISOString(), miles: 1010, passed: false, failed: 'brakes', costCents: 0, staffName: 'Tester', note: null, vehicleMiles: 1010, serviceDue: null, inMaintenance: true }), 'FnLogVehicle');
+    d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const ds = d.fnPlotDeeds.filter((x) => x.section.id === sec && x.number === 2);
+    if (!ds.find((x) => x.deedNo === 'Z-2-1' && x.status === 'transferred') || !ds.find((x) => x.deedNo === 'Z-2-2' && x.status === 'active' && x.prevDeedNo === 'Z-2-1')) throw new Error('deed transfer not stored: ' + JSON.stringify(ds));
+    const v = d.fnVehicles.find((x) => x.id === veh);
+    if (!v.inMaintenance || v.miles !== 1010) throw new Error('vehicle not updated by the log: ' + JSON.stringify(v));
+    if (!d.fnVehicleLogs.find((x) => x.vehicle.id === veh && !x.passed && x.failed === 'brakes')) throw new Error('vehicle log missing');
+    if (!d.fnPriceItems.find((x) => x.name === 'Hearse (local)' && x.priceCents === 32500)) throw new Error('price update missing');
+    deny(await t.m('FnCreateTrip', { orgId: t.orgId, caseId, kind: 'first', vehicleId: veh, driverId: '00000000-0000-0000-0000-000000000000', fromPlace: 'A', toPlace: 'B', startsAt: new Date().toISOString(), durationMin: 60 }), 'trip with a vehicle out of service', /not available/);
+  });
+
   await t.step('backend: cross-organization access is denied (guessed id)', async () => {
     deny(await t.m('FnSetRelease', { orgId: t.otherOrgId, caseId, releaseStatus: 'pending' }), 'cross-org update', /not found/);
     deny(await t.m('FnAddContact', { orgId: t.otherOrgId, caseId, name: 'X', phone: '4085550100' }), 'cross-org contact', /not found/);
+    deny(await t.m('FnCheckItem', { orgId: t.otherOrgId, caseId, listKey: 'rep', item: 'certs', note: null }), 'cross-org checklist', /not found/);
+    deny(await t.m('FnSaveStatement', { orgId: t.otherOrgId, caseId, lines: { lines: [] }, status: 'ip', costKafan: 0, costTransport: 0, costPlot: 0, costOpen: 0, costPermit: 0, costOther: 0, fundCents: 0, familyPaid: false }), 'cross-org statement', /not found/);
     const d = must(await t.q('FnWorkspace', { orgId: t.otherOrgId }), 'FnWorkspace other');
     if (d.fnCases.length) throw new Error('other org sees cases');
   });
@@ -105,6 +188,10 @@ module.exports = async function (t) {
     await click('[data-act="fn_tab"][data-v="plots"]'); await t.waitText(/Al-Rahma Muslim Cemetery \(sample\)/);
     await click('[data-act="fn_tab"][data-v="fund"]'); await t.waitText(/Jumu'ah collection/);
     await click('[data-act="fn_tab"][data-v="rules"]'); await t.waitText(/Register the death within 8 days/);
+    await click('[data-act="fn_tab"][data-v="prices"]'); await t.waitText(/Basic services of funeral director and staff/);
+    await click('#main [data-act="fn_gpl"]'); await waitDlg(/General Price List.*You may choose only the items you desire/);
+    await page.keyboard.press('Escape');
+    await click('[data-act="fn_tab"][data-v="dispatch"]'); await t.waitText(/Failed check/);
     await click('[data-act="fn_tab"][data-v="dir"]'); await t.waitText(/Find nearest/, 20000);
     await t.shot('seeded');
   });
@@ -116,6 +203,11 @@ module.exports = async function (t) {
     must(await t.m('FnTripPermit', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id }), 'FnTripPermit');
     must(await t.m('FnTripDepart', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id }), 'FnTripDepart');
     must(await t.m('FnTripHandoff', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id, status: 'picked', fromParty: 'Masjid main hall', toParty: 'Khalid Mansour, Hearse 1', staffName: 'Khalid Mansour', note: null }), 'FnTripHandoff');
+    const van = d.fnVehicles.find((x) => x.name === 'First-call van'), drv = d.fnStaffs.find((x) => x.name === 'Yusuf Ibrahim');
+    const nt = must(await t.m('FnCreateTrip', { orgId: t.orgId, caseId: trip.funeralCase.id, kind: 'first', vehicleId: van.id, driverId: drv.id, fromPlace: 'Home', toPlace: 'Masjid', startsAt: new Date(Date.now() + 86400e3).toISOString(), durationMin: 60 }), 'FnCreateTrip').fnTrip_insert.id;
+    deny(await t.m('FnCancelTrip', { orgId: t.otherOrgId, tripId: nt }), 'cross-org trip cancel', /cancelled/);
+    must(await t.m('FnCancelTrip', { orgId: t.orgId, tripId: nt }), 'FnCancelTrip');
+    deny(await t.m('FnCancelTrip', { orgId: t.orgId, tripId: trip.id }), 'cancel a trip that already left', /cancelled/);
   });
 
   await t.step('ui: record a janazah announcement (saved, not sent)', async () => {
@@ -138,6 +230,8 @@ module.exports = async function (t) {
     deny(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace as viewer', /Edit access/);
     deny(await t.m('FnCreateCase', { orgId: t.orgId, name: 'X', gender: 'm', diedAt: new Date().toISOString(), placeType: 'home', releaseStatus: 'pending', nokName: 'Y', nokPhone: '4085550100' }), 'FnCreateCase as viewer', /Edit access/);
     deny(await t.m('FnSetRelease', { orgId: t.orgId, caseId, releaseStatus: 'pending' }), 'FnSetRelease as viewer', /Edit access/);
+    deny(await t.m('FnAddPriceItem', { orgId: t.orgId, code: 'basic', name: 'X', priceCents: 1, unit: 'flat', descr: null }), 'FnAddPriceItem as viewer', /Manage access/);
+    deny(await t.m('FnCheckItem', { orgId: t.orgId, caseId, listKey: 'rep', item: 'certs', note: null }), 'FnCheckItem as viewer', /Edit access/);
     await t.go('funeral');
     await t.waitText(/Janazah announcements.*Amina Yusuf/);
     const main = await t.text();
