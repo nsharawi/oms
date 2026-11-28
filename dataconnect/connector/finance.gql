@@ -1,0 +1,757 @@
+# ───────────────────────── Finance operations (prefix Fi) ─────────────────────────
+# Reads need view. Bookkeeping (drafts, posting, deposits, bills, reconciliation) needs edit.
+# Settings, chart of accounts, funds, approvals at or above the threshold, reversals, voids,
+# period close and deletes need manage. Every mutation checks access, filters by orgId and
+# writes one AuditEvent in the same transaction. Donor names are never read or stored here.
+
+query FiData($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Finance") { level }
+  fiConfigs(where: {orgId: {eq: $orgId}}) { id fyStartMonth approvalThreshold lockedThrough apAccount { id } }
+  fiAccounts(where: {orgId: {eq: $orgId}}, orderBy: [{code: ASC}]) { id code name acctType subtype functional irs990Line last4 active }
+  fiFunds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id name kind netAssetClass description active }
+  fiJournals(where: {orgId: {eq: $orgId}}, orderBy: [{txnDate: DESC}, {createdAt: DESC}]) { id txnDate memo source status payee method checkNo debitTotal creditTotal reverses { id } reversedBy { id } postedAt createdAt createdBy }
+  fiLines(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id journal { id } account { id } fund { id } debit credit functional zakatCat memo posted txnDate recon { id } }
+  fiBills(where: {orgId: {eq: $orgId}}, orderBy: [{billDate: DESC}, {createdAt: DESC}]) { id kind status payee ref billDate dueDate amount memo expenseAccount { id } fund { id } functional zakatCat hasReceipt submittedBy submittedEmail approvedEmail approvedAt rejectReason entry { id } paidOn method checkNo bankAccount { id } payEntry { id } createdAt }
+  fiRecons(where: {orgId: {eq: $orgId}}, orderBy: [{statementDate: DESC}]) { id account { id } statementDate beginBalance statementBalance clearedDebits clearedCredits status finishedAt }
+  fiBudgets(where: {orgId: {eq: $orgId}}, orderBy: [{fiscalYear: DESC}]) { id name fiscalYear status }
+  fiBudgetLines(where: {orgId: {eq: $orgId}}) { id budget { id } account { id } fund { id } annual months }
+}
+
+mutation FiSetup($orgId: UUID!, $fyStartMonth: Int!, $approvalThreshold: Int!) @auth(expr: "vars.fyStartMonth >= 1 && vars.fyStartMonth <= 12 && vars.approvalThreshold >= 0 && vars.approvalThreshold <= 1000000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Finance is already set up for this organization") { id }
+  }
+  fiConfig_insert(data: {orgId: $orgId, fyStartMonth: $fyStartMonth, approvalThreshold: $approvalThreshold})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "finance.setup", entity: "config", summary_expr: "'threshold ' + string(vars.approvalThreshold)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiAdoptTemplate($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    na: fiAccounts(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Your chart of accounts already has accounts. Add more one at a time.") { id }
+    nf: fiFunds(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Your organization already has funds. Add more one at a time.") { id }
+  }
+  a1000: fiAccount_insert(data: {orgId: $orgId, code: "1000", name: "Operating checking", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
+  a1010: fiAccount_insert(data: {orgId: $orgId, code: "1010", name: "Savings", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
+  a1050: fiAccount_insert(data: {orgId: $orgId, code: "1050", name: "Cash on hand and petty cash", acctType: "asset", subtype: "cash", functional: "", irs990Line: "", last4: "", active: true})
+  a1100: fiAccount_insert(data: {orgId: $orgId, code: "1100", name: "Pledges receivable", acctType: "asset", subtype: "receivable", functional: "", irs990Line: "", last4: "", active: true})
+  a1200: fiAccount_insert(data: {orgId: $orgId, code: "1200", name: "Prepaid expenses", acctType: "asset", subtype: "prepaid", functional: "", irs990Line: "", last4: "", active: true})
+  a1500: fiAccount_insert(data: {orgId: $orgId, code: "1500", name: "Land", acctType: "asset", subtype: "fixed", functional: "", irs990Line: "", last4: "", active: true})
+  a1510: fiAccount_insert(data: {orgId: $orgId, code: "1510", name: "Building and improvements", acctType: "asset", subtype: "fixed", functional: "", irs990Line: "", last4: "", active: true})
+  a1520: fiAccount_insert(data: {orgId: $orgId, code: "1520", name: "Furniture and equipment", acctType: "asset", subtype: "fixed", functional: "", irs990Line: "", last4: "", active: true})
+  a1590: fiAccount_insert(data: {orgId: $orgId, code: "1590", name: "Accumulated depreciation", acctType: "asset", subtype: "contra", functional: "", irs990Line: "", last4: "", active: true})
+  a1700: fiAccount_insert(data: {orgId: $orgId, code: "1700", name: "Endowment (waqf) investments", acctType: "asset", subtype: "investment", functional: "", irs990Line: "", last4: "", active: true})
+  a2000: fiAccount_insert(data: {orgId: $orgId, code: "2000", name: "Accounts payable", acctType: "liability", subtype: "payable", functional: "", irs990Line: "", last4: "", active: true})
+  a2100: fiAccount_insert(data: {orgId: $orgId, code: "2100", name: "Accrued payroll and payroll taxes", acctType: "liability", subtype: "accrued", functional: "", irs990Line: "", last4: "", active: true})
+  a2200: fiAccount_insert(data: {orgId: $orgId, code: "2200", name: "Tuition and fees received in advance", acctType: "liability", subtype: "deferred", functional: "", irs990Line: "", last4: "", active: true})
+  a2500: fiAccount_insert(data: {orgId: $orgId, code: "2500", name: "Loans payable (qard hasan)", acctType: "liability", subtype: "loan", functional: "", irs990Line: "", last4: "", active: true})
+  a3000: fiAccount_insert(data: {orgId: $orgId, code: "3000", name: "Net assets without donor restrictions", acctType: "netassets", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a3500: fiAccount_insert(data: {orgId: $orgId, code: "3500", name: "Net assets with donor restrictions", acctType: "netassets", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4000: fiAccount_insert(data: {orgId: $orgId, code: "4000", name: "General donations (sadaqah)", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4010: fiAccount_insert(data: {orgId: $orgId, code: "4010", name: "Jumuah collections", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4020: fiAccount_insert(data: {orgId: $orgId, code: "4020", name: "Zakat al-mal received", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4030: fiAccount_insert(data: {orgId: $orgId, code: "4030", name: "Zakat al-fitr received", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4040: fiAccount_insert(data: {orgId: $orgId, code: "4040", name: "Ramadan and iftar donations", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4050: fiAccount_insert(data: {orgId: $orgId, code: "4050", name: "Building fund donations", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4060: fiAccount_insert(data: {orgId: $orgId, code: "4060", name: "Waqf (endowment) gifts", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4100: fiAccount_insert(data: {orgId: $orgId, code: "4100", name: "Grants", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4200: fiAccount_insert(data: {orgId: $orgId, code: "4200", name: "Weekend school tuition", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4210: fiAccount_insert(data: {orgId: $orgId, code: "4210", name: "Program and event fees", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4300: fiAccount_insert(data: {orgId: $orgId, code: "4300", name: "Facility rental income", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4400: fiAccount_insert(data: {orgId: $orgId, code: "4400", name: "Fundraising dinner income", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4500: fiAccount_insert(data: {orgId: $orgId, code: "4500", name: "Investment income (Shariah-compliant)", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4900: fiAccount_insert(data: {orgId: $orgId, code: "4900", name: "Other income", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a5000: fiAccount_insert(data: {orgId: $orgId, code: "5000", name: "Salaries - imam and religious staff", acctType: "expense", subtype: "", functional: "program", irs990Line: "7", last4: "", active: true})
+  a5010: fiAccount_insert(data: {orgId: $orgId, code: "5010", name: "Salaries - teachers", acctType: "expense", subtype: "", functional: "program", irs990Line: "7", last4: "", active: true})
+  a5020: fiAccount_insert(data: {orgId: $orgId, code: "5020", name: "Salaries - administrative staff", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "7", last4: "", active: true})
+  a5030: fiAccount_insert(data: {orgId: $orgId, code: "5030", name: "Payroll taxes", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "10", last4: "", active: true})
+  a5040: fiAccount_insert(data: {orgId: $orgId, code: "5040", name: "Employee benefits", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "9", last4: "", active: true})
+  a5100: fiAccount_insert(data: {orgId: $orgId, code: "5100", name: "Zakat distributions to individuals", acctType: "expense", subtype: "", functional: "program", irs990Line: "2", last4: "", active: true})
+  a5110: fiAccount_insert(data: {orgId: $orgId, code: "5110", name: "Assistance to individuals and families", acctType: "expense", subtype: "", functional: "program", irs990Line: "2", last4: "", active: true})
+  a5120: fiAccount_insert(data: {orgId: $orgId, code: "5120", name: "Grants to other organizations", acctType: "expense", subtype: "", functional: "program", irs990Line: "1", last4: "", active: true})
+  a5200: fiAccount_insert(data: {orgId: $orgId, code: "5200", name: "Utilities", acctType: "expense", subtype: "", functional: "program", irs990Line: "16", last4: "", active: true})
+  a5210: fiAccount_insert(data: {orgId: $orgId, code: "5210", name: "Janitorial and cleaning", acctType: "expense", subtype: "", functional: "program", irs990Line: "16", last4: "", active: true})
+  a5220: fiAccount_insert(data: {orgId: $orgId, code: "5220", name: "Repairs and maintenance", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5230: fiAccount_insert(data: {orgId: $orgId, code: "5230", name: "Insurance", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "23", last4: "", active: true})
+  a5300: fiAccount_insert(data: {orgId: $orgId, code: "5300", name: "Program supplies", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5310: fiAccount_insert(data: {orgId: $orgId, code: "5310", name: "Ramadan, iftar and Eid programs", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5320: fiAccount_insert(data: {orgId: $orgId, code: "5320", name: "Youth programs", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5330: fiAccount_insert(data: {orgId: $orgId, code: "5330", name: "Funeral services", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5400: fiAccount_insert(data: {orgId: $orgId, code: "5400", name: "Office supplies and postage", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "13", last4: "", active: true})
+  a5410: fiAccount_insert(data: {orgId: $orgId, code: "5410", name: "Information technology and software", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "14", last4: "", active: true})
+  a5500: fiAccount_insert(data: {orgId: $orgId, code: "5500", name: "Accounting and audit fees", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "11c", last4: "", active: true})
+  a5510: fiAccount_insert(data: {orgId: $orgId, code: "5510", name: "Legal fees", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "11b", last4: "", active: true})
+  a5520: fiAccount_insert(data: {orgId: $orgId, code: "5520", name: "Other professional services", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "11g", last4: "", active: true})
+  a5600: fiAccount_insert(data: {orgId: $orgId, code: "5600", name: "Advertising and promotion", acctType: "expense", subtype: "", functional: "fund", irs990Line: "12", last4: "", active: true})
+  a5610: fiAccount_insert(data: {orgId: $orgId, code: "5610", name: "Fundraising event costs", acctType: "expense", subtype: "", functional: "fund", irs990Line: "24", last4: "", active: true})
+  a5620: fiAccount_insert(data: {orgId: $orgId, code: "5620", name: "Payment processing fees", acctType: "expense", subtype: "", functional: "fund", irs990Line: "24", last4: "", active: true})
+  a5700: fiAccount_insert(data: {orgId: $orgId, code: "5700", name: "Travel", acctType: "expense", subtype: "", functional: "program", irs990Line: "17", last4: "", active: true})
+  a5710: fiAccount_insert(data: {orgId: $orgId, code: "5710", name: "Conferences and meetings", acctType: "expense", subtype: "", functional: "program", irs990Line: "19", last4: "", active: true})
+  a5800: fiAccount_insert(data: {orgId: $orgId, code: "5800", name: "Depreciation", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "22", last4: "", active: true})
+  a5810: fiAccount_insert(data: {orgId: $orgId, code: "5810", name: "Interest and loan fees", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "20", last4: "", active: true})
+  a5900: fiAccount_insert(data: {orgId: $orgId, code: "5900", name: "Bank fees", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "24", last4: "", active: true})
+  a5990: fiAccount_insert(data: {orgId: $orgId, code: "5990", name: "Other expenses", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "24", last4: "", active: true})
+  fgen: fiFund_insert(data: {orgId: $orgId, name: "General fund", kind: "general", netAssetClass: "without", description: "Day-to-day operations of the masjid", active: true})
+  fres: fiFund_insert(data: {orgId: $orgId, name: "Operating reserve", kind: "board", netAssetClass: "without", description: "Set aside by the board; not restricted by donors", active: true})
+  fzak: fiFund_insert(data: {orgId: $orgId, name: "Zakat al-mal", kind: "zakat", netAssetClass: "with", description: "Zakat kept separate and given only to eligible recipients", active: true})
+  ffit: fiFund_insert(data: {orgId: $orgId, name: "Zakat al-fitr", kind: "fitr", netAssetClass: "with", description: "Zakat al-fitr collected before Eid al-Fitr", active: true})
+  fsad: fiFund_insert(data: {orgId: $orgId, name: "Sadaqah for the needy", kind: "sadaqah", netAssetClass: "with", description: "Donations given for helping people in need", active: true})
+  fbld: fiFund_insert(data: {orgId: $orgId, name: "Building fund", kind: "purpose", netAssetClass: "with", description: "Donations for construction and expansion", active: true})
+  fwqf: fiFund_insert(data: {orgId: $orgId, name: "Waqf endowment", kind: "perpetual", netAssetClass: "with", description: "Principal kept in perpetuity; income is used", active: true})
+  fiConfig_updateMany(where: {orgId: {eq: $orgId}}, data: {apAccountId_expr: "response.a2000.id", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "coa.template", entity: "account", summary: "Standard masjid chart of accounts", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiSaveConfig($orgId: UUID!, $fyStartMonth: Int!, $approvalThreshold: Int!, $apAccountId: UUID!) @auth(expr: "vars.fyStartMonth >= 1 && vars.fyStartMonth <= 12 && vars.approvalThreshold >= 0 && vars.approvalThreshold <= 1000000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    ap: fiAccounts(where: {id: {eq: $apAccountId}, orgId: {eq: $orgId}, acctType: {eq: "liability"}}) @check(expr: "this.size() > 0", message: "Choose a liability account for accounts payable") { id }
+  }
+  fiConfig_updateMany(where: {orgId: {eq: $orgId}}, data: {fyStartMonth: $fyStartMonth, approvalThreshold: $approvalThreshold, apAccountId: $apAccountId, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "config.update", entity: "config", summary_expr: "'threshold ' + string(vars.approvalThreshold)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiClosePeriod($orgId: UUID!, $lockedThrough: Date!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+  }
+  fiConfig_updateMany(where: {orgId: {eq: $orgId}}, data: {lockedThrough: $lockedThrough, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "period.close", entity: "config", summary_expr: "'closed through ' + string(vars.lockedThrough)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiReopenAll($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+  }
+  fiConfig_updateMany(where: {orgId: {eq: $orgId}}, data: {lockedThrough: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "period.reopen", entity: "config", summary: "All periods reopened", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiCreateAccount($orgId: UUID!, $code: String!, $name: String!, $acctType: String!, $subtype: String!, $functional: String!, $irs990Line: String!, $last4: String!) @auth(expr: "vars.acctType in ['asset', 'liability', 'netassets', 'revenue', 'expense'] && vars.subtype in ['', 'bank', 'cash', 'receivable', 'prepaid', 'fixed', 'contra', 'investment', 'payable', 'accrued', 'deferred', 'loan', 'other'] && vars.functional in ['', 'program', 'mgmt', 'fund'] && vars.irs990Line in ['', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11a', '11b', '11c', '11d', '11e', '11f', '11g', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24'] && size(vars.code) >= 1 && size(vars.code) <= 10 && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.last4.matches('^([0-9]{4})?$')") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    dup: fiAccounts(where: {orgId: {eq: $orgId}, code: {eq: $code}}) @check(expr: "this.size() == 0", message: "Another account already uses this number. Pick a different number.") { id }
+  }
+  fiAccount_insert(data: {orgId: $orgId, code: $code, name: $name, acctType: $acctType, subtype: $subtype, functional: $functional, irs990Line: $irs990Line, last4: $last4, active: true})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "account.create", entity: "account", entityId_expr: "string(response.fiAccount_insert.id)", summary_expr: "vars.code + ' ' + vars.name", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiUpdateAccount($orgId: UUID!, $id: UUID!, $code: String!, $name: String!, $subtype: String!, $functional: String!, $irs990Line: String!, $last4: String!, $active: Boolean!) @auth(expr: "vars.subtype in ['', 'bank', 'cash', 'receivable', 'prepaid', 'fixed', 'contra', 'investment', 'payable', 'accrued', 'deferred', 'loan', 'other'] && vars.functional in ['', 'program', 'mgmt', 'fund'] && vars.irs990Line in ['', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11a', '11b', '11c', '11d', '11e', '11f', '11g', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24'] && size(vars.code) >= 1 && size(vars.code) <= 10 && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.last4.matches('^([0-9]{4})?$')") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    a: fiAccounts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This account was not found in your organization") { id }
+    dup: fiAccounts(where: {orgId: {eq: $orgId}, code: {eq: $code}, id: {ne: $id}}) @check(expr: "this.size() == 0", message: "Another account already uses this number. Pick a different number.") { id }
+  }
+  fiAccount_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {code: $code, name: $name, subtype: $subtype, functional: $functional, irs990Line: $irs990Line, last4: $last4, active: $active, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "account.update", entity: "account", entityId_expr: "string(vars.id)", summary_expr: "vars.code + ' ' + vars.name", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiCreateFund($orgId: UUID!, $name: String!, $kind: String!, $netAssetClass: String!, $description: String) @auth(expr: "vars.kind in ['general', 'board', 'purpose', 'time', 'perpetual', 'zakat', 'fitr', 'sadaqah'] && vars.netAssetClass in ['without', 'with'] && size(vars.name) >= 2 && size(vars.name) <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+  }
+  fiFund_insert(data: {orgId: $orgId, name: $name, kind: $kind, netAssetClass: $netAssetClass, description: $description, active: true})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "fund.create", entity: "fund", entityId_expr: "string(response.fiFund_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiUpdateFund($orgId: UUID!, $id: UUID!, $name: String!, $kind: String!, $netAssetClass: String!, $description: String, $active: Boolean!) @auth(expr: "vars.kind in ['general', 'board', 'purpose', 'time', 'perpetual', 'zakat', 'fitr', 'sadaqah'] && vars.netAssetClass in ['without', 'with'] && size(vars.name) >= 2 && size(vars.name) <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    f: fiFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+  }
+  fiFund_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, kind: $kind, netAssetClass: $netAssetClass, description: $description, active: $active, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "fund.update", entity: "fund", entityId_expr: "string(vars.id)", summary_expr: "vars.name + ' · ' + vars.netAssetClass", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiCreateEntry($orgId: UUID!, $txnDate: Date!, $memo: String, $source: String!, $payee: String, $method: String!, $checkNo: String!) @auth(expr: "vars.source in ['manual', 'deposit', 'expense', 'opening', 'transfer'] && vars.method in ['', 'check', 'ach', 'card', 'cash', 'zelle', 'other'] && size(vars.checkNo) <= 20") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+  }
+  fiJournal_insert(data: {orgId: $orgId, txnDate: $txnDate, memo: $memo, source: $source, status: "draft", payee: $payee, method: $method, checkNo: $checkNo})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.create", entity: "journal", entityId_expr: "string(response.fiJournal_insert.id)", summary_expr: "vars.source + ' draft ' + string(vars.txnDate)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiCreateReversalDraft($orgId: UUID!, $reversesId: UUID!, $txnDate: Date!, $memo: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    o: fiJournals(where: {id: {eq: $reversesId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}) @check(expr: "this.size() > 0", message: "Only a posted entry that has not been reversed can be reversed") { id }
+  }
+  fiJournal_insert(data: {orgId: $orgId, txnDate: $txnDate, memo: $memo, source: "reversal", status: "draft", reversesId: $reversesId, method: "", checkNo: ""})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.reverse.draft", entity: "journal", entityId_expr: "string(response.fiJournal_insert.id)", summary_expr: "'reverses ' + string(vars.reversesId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiUpdateEntry($orgId: UUID!, $id: UUID!, $txnDate: Date!, $memo: String, $payee: String, $method: String!, $checkNo: String!) @auth(expr: "vars.method in ['', 'check', 'ach', 'card', 'cash', 'zelle', 'other'] && size(vars.checkNo) <= 20") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Only a draft can be changed. Posted entries are corrected by reversing them.") { id }
+  }
+  fiJournal_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {txnDate: $txnDate, memo: $memo, payee: $payee, method: $method, checkNo: $checkNo, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.update", entity: "journal", entityId_expr: "string(vars.id)", summary_expr: "'draft ' + string(vars.txnDate)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiAddLine($orgId: UUID!, $journalId: UUID!, $accountId: UUID!, $fundId: UUID!, $debit: Int!, $credit: Int!, $functional: String!, $zakatCat: String!, $memo: String) @auth(expr: "vars.debit >= 0 && vars.credit >= 0 && vars.debit <= 1000000000 && vars.credit <= 1000000000 && ((vars.debit > 0 && vars.credit == 0) || (vars.credit > 0 && vars.debit == 0)) && vars.functional in ['', 'program', 'mgmt', 'fund'] && vars.zakatCat in ['', 'fuqara', 'masakin', 'amilin', 'muallafah', 'riqab', 'gharimin', 'fisabilillah', 'ibnsabil']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    j: fiJournals(where: {id: {eq: $journalId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Lines can only be added to a draft entry") { id }
+    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This account was not found in your organization") { id }
+    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+  }
+  fiLine_insert(data: {orgId: $orgId, journalId: $journalId, accountId: $accountId, fundId: $fundId, debit: $debit, credit: $credit, functional: $functional, zakatCat: $zakatCat, memo: $memo, posted: false})
+  fiJournal_update(first: {where: {id: {eq: $journalId}, orgId: {eq: $orgId}}}, data: {debitTotal_update: {inc: $debit}, creditTotal_update: {inc: $credit}, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "line.add", entity: "journal", entityId_expr: "string(vars.journalId)", summary_expr: "'debit ' + string(vars.debit) + ' credit ' + string(vars.credit)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiRemoveLine($orgId: UUID!, $id: UUID!, $journalId: UUID!, $debit: Int!, $credit: Int!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    j: fiJournals(where: {id: {eq: $journalId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Lines can only be removed from a draft entry") { id }
+    l: fiLines(where: {id: {eq: $id}, journalId: {eq: $journalId}, orgId: {eq: $orgId}, debit: {eq: $debit}, credit: {eq: $credit}}) @check(expr: "this.size() > 0", message: "This line was not found on the draft") { id }
+  }
+  fiLine_deleteMany(where: {id: {eq: $id}, journalId: {eq: $journalId}, orgId: {eq: $orgId}, posted: {eq: false}})
+  fiJournal_update(first: {where: {id: {eq: $journalId}, orgId: {eq: $orgId}}}, data: {debitTotal_update: {dec: $debit}, creditTotal_update: {dec: $credit}, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "line.remove", entity: "journal", entityId_expr: "string(vars.journalId)", summary_expr: "'debit ' + string(vars.debit) + ' credit ' + string(vars.credit)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiPostEntry($orgId: UUID!, $id: UUID!, $txnDate: Date!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}, txnDate: {eq: $txnDate}, reversesId: {isNull: true}}) @check(expr: "this.size() > 0", message: "This draft was not found. Reload and try again.") { id }
+    bal: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0 && this[0].debitTotal == this[0].creditTotal && this[0].debitTotal > 0", message: "Debits and credits must be equal and above zero before the entry can be posted") { debitTotal creditTotal }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+  }
+  fiJournal_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "posted", postedAt_expr: "request.time", postedBy_expr: "auth.uid", updatedAt_expr: "request.time"})
+  fiLine_updateMany(where: {journalId: {eq: $id}, orgId: {eq: $orgId}}, data: {posted: true, txnDate: $txnDate, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.post", entity: "journal", entityId_expr: "string(vars.id)", summary_expr: "string(vars.txnDate) + ' · ' + string(response.query.bal[0].debitTotal)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiPostReversal($orgId: UUID!, $id: UUID!, $txnDate: Date!, $reversesId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}, txnDate: {eq: $txnDate}, reversesId: {eq: $reversesId}}) @check(expr: "this.size() > 0", message: "This reversal draft was not found. Reload and try again.") { id }
+    o: fiJournals(where: {id: {eq: $reversesId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
+    bal: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0 && this[0].debitTotal == this[0].creditTotal && this[0].debitTotal > 0", message: "Debits and credits must be equal and above zero before the entry can be posted") { debitTotal creditTotal }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+  }
+  fiJournal_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "posted", postedAt_expr: "request.time", postedBy_expr: "auth.uid", updatedAt_expr: "request.time"})
+  fiLine_updateMany(where: {journalId: {eq: $id}, orgId: {eq: $orgId}}, data: {posted: true, txnDate: $txnDate, updatedAt_expr: "request.time"})
+  fiJournal_update(first: {where: {id: {eq: $reversesId}, orgId: {eq: $orgId}}}, data: {reversedById: $id, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.reverse", entity: "journal", entityId_expr: "string(vars.reversesId)", summary_expr: "string(vars.txnDate) + ' · ' + string(response.query.bal[0].debitTotal)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiDeleteDraft($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Only a draft can be discarded. Posted entries are corrected by reversing them.") { id debitTotal }
+  }
+  fiLine_deleteMany(where: {journalId: {eq: $id}, orgId: {eq: $orgId}, posted: {eq: false}})
+  fiJournal_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.delete", entity: "journal", entityId_expr: "string(vars.id)", summary_expr: "'draft ' + string(response.query.j[0].debitTotal)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiSubmitBill($orgId: UUID!, $kind: String!, $payee: String!, $ref: String, $billDate: Date!, $dueDate: Date, $amount: Int!, $memo: String, $expenseAccountId: UUID!, $fundId: UUID!, $functional: String!, $zakatCat: String!, $hasReceipt: Boolean!) @auth(expr: "vars.kind in ['bill', 'reimb'] && size(vars.payee) >= 2 && size(vars.payee) <= 120 && vars.amount > 0 && vars.amount <= 1000000000 && vars.functional in ['program', 'mgmt', 'fund'] && vars.zakatCat in ['', 'fuqara', 'masakin', 'amilin', 'muallafah', 'riqab', 'gharimin', 'fisabilillah', 'ibnsabil']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    a: fiAccounts(where: {id: {eq: $expenseAccountId}, orgId: {eq: $orgId}, acctType: {eq: "expense"}}) @check(expr: "this.size() > 0", message: "Choose an expense account from your chart of accounts") { id }
+    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+  }
+  fiBill_insert(data: {orgId: $orgId, kind: $kind, payee: $payee, ref: $ref, billDate: $billDate, dueDate: $dueDate, amount: $amount, memo: $memo, expenseAccountId: $expenseAccountId, fundId: $fundId, functional: $functional, zakatCat: $zakatCat, hasReceipt: $hasReceipt, status: "submitted", submittedBy_expr: "auth.uid", submittedEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.submit", entity: "bill", entityId_expr: "string(response.fiBill_insert.id)", summary_expr: "vars.payee + ' · ' + string(vars.amount)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiUpdateBill($orgId: UUID!, $id: UUID!, $kind: String!, $payee: String!, $ref: String, $billDate: Date!, $dueDate: Date, $amount: Int!, $memo: String, $expenseAccountId: UUID!, $fundId: UUID!, $functional: String!, $zakatCat: String!, $hasReceipt: Boolean!) @auth(expr: "vars.kind in ['bill', 'reimb'] && size(vars.payee) >= 2 && size(vars.payee) <= 120 && vars.amount > 0 && vars.amount <= 1000000000 && vars.functional in ['program', 'mgmt', 'fund'] && vars.zakatCat in ['', 'fuqara', 'masakin', 'amilin', 'muallafah', 'riqab', 'gharimin', 'fisabilillah', 'ibnsabil']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["submitted", "rejected"]}}) @check(expr: "this.size() > 0", message: "Only a bill waiting for approval or sent back can be changed") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    a: fiAccounts(where: {id: {eq: $expenseAccountId}, orgId: {eq: $orgId}, acctType: {eq: "expense"}}) @check(expr: "this.size() > 0", message: "Choose an expense account from your chart of accounts") { id }
+    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+  }
+  fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {kind: $kind, payee: $payee, ref: $ref, billDate: $billDate, dueDate: $dueDate, amount: $amount, memo: $memo, expenseAccountId: $expenseAccountId, fundId: $fundId, functional: $functional, zakatCat: $zakatCat, hasReceipt: $hasReceipt, status: "submitted", submittedBy_expr: "auth.uid", submittedEmail_expr: "auth.token.email", rejectReason: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.update", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "vars.payee + ' · ' + string(vars.amount)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiApproveBill($orgId: UUID!, $id: UUID!, $billDate: Date!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}, billDate: {eq: $billDate}}) @check(expr: "this.size() > 0", message: "This bill was not found or is not waiting for approval") { amount payee memo functional zakatCat expenseAccount { id } fund { id } }
+    other: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, submittedBy: {ne_expr: "auth.uid"}}) @check(expr: "this.size() > 0", message: "Someone other than the person who entered this bill must approve it") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $billDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+  }
+  je: fiJournal_insert(data: {orgId: $orgId, txnDate: $billDate, memo_expr: "response.query.b[0].memo", source: "bill", status: "posted", payee_expr: "response.query.b[0].payee", method: "", checkNo: "", debitTotal_expr: "response.query.b[0].amount", creditTotal_expr: "response.query.b[0].amount", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.b[0].expenseAccount.id", fundId_expr: "response.query.b[0].fund.id", debit_expr: "response.query.b[0].amount", credit: 0, functional_expr: "response.query.b[0].functional", zakatCat_expr: "response.query.b[0].zakatCat", posted: true, txnDate: $billDate})
+  l2: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.cfg[0].apAccount.id", fundId_expr: "response.query.b[0].fund.id", debit: 0, credit_expr: "response.query.b[0].amount", functional: "", zakatCat: "", posted: true, txnDate: $billDate})
+  fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "approved", approvedBy_expr: "auth.uid", approvedEmail_expr: "auth.token.email", approvedAt_expr: "request.time", entryId_expr: "response.je.id", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.approve", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "response.query.b[0].payee + ' · ' + string(response.query.b[0].amount)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiApproveSmallBill($orgId: UUID!, $id: UUID!, $billDate: Date!, $amount: Int!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}, billDate: {eq: $billDate}, amount: {eq: $amount}}) @check(expr: "this.size() > 0", message: "This bill was not found or is not waiting for approval") { amount payee memo functional zakatCat expenseAccount { id } fund { id } }
+    th: fiConfigs(where: {orgId: {eq: $orgId}, approvalThreshold: {gt: $amount}}) @check(expr: "this.size() > 0", message: "This amount needs approval by a second person with Manage access") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $billDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+  }
+  je: fiJournal_insert(data: {orgId: $orgId, txnDate: $billDate, memo_expr: "response.query.b[0].memo", source: "bill", status: "posted", payee_expr: "response.query.b[0].payee", method: "", checkNo: "", debitTotal_expr: "response.query.b[0].amount", creditTotal_expr: "response.query.b[0].amount", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.b[0].expenseAccount.id", fundId_expr: "response.query.b[0].fund.id", debit_expr: "response.query.b[0].amount", credit: 0, functional_expr: "response.query.b[0].functional", zakatCat_expr: "response.query.b[0].zakatCat", posted: true, txnDate: $billDate})
+  l2: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.cfg[0].apAccount.id", fundId_expr: "response.query.b[0].fund.id", debit: 0, credit_expr: "response.query.b[0].amount", functional: "", zakatCat: "", posted: true, txnDate: $billDate})
+  fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "approved", approvedBy_expr: "auth.uid", approvedEmail_expr: "auth.token.email", approvedAt_expr: "request.time", entryId_expr: "response.je.id", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.approve.small", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "response.query.b[0].payee + ' · ' + string(response.query.b[0].amount)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiRejectBill($orgId: UUID!, $id: UUID!, $reason: String!) @auth(expr: "size(vars.reason) >= 3 && size(vars.reason) <= 300") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}}) @check(expr: "this.size() > 0", message: "This bill is not waiting for approval") { id }
+  }
+  fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "rejected", rejectReason: $reason, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.reject", entity: "bill", entityId_expr: "string(vars.id)", summary: $reason, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiCancelBill($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["submitted", "rejected"]}}) @check(expr: "this.size() > 0", message: "Only a bill that is not approved yet can be cancelled") { payee amount }
+  }
+  fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "void", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.cancel", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "response.query.b[0].payee + ' · ' + string(response.query.b[0].amount)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiPayBill($orgId: UUID!, $id: UUID!, $bankAccountId: UUID!, $paidOn: Date!, $method: String!, $checkNo: String!) @auth(expr: "vars.method in ['check', 'ach', 'card', 'cash', 'zelle', 'other'] && size(vars.checkNo) <= 20") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "approved"}}) @check(expr: "this.size() > 0", message: "Only an approved bill can be paid") { amount payee memo fund { id } }
+    bk: fiAccounts(where: {id: {eq: $bankAccountId}, orgId: {eq: $orgId}, subtype: {in: ["bank", "cash"]}}) @check(expr: "this.size() > 0", message: "Choose the bank or cash account the money came from") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $paidOn}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+  }
+  je: fiJournal_insert(data: {orgId: $orgId, txnDate: $paidOn, memo_expr: "response.query.b[0].memo", source: "payment", status: "posted", payee_expr: "response.query.b[0].payee", method: $method, checkNo: $checkNo, debitTotal_expr: "response.query.b[0].amount", creditTotal_expr: "response.query.b[0].amount", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.cfg[0].apAccount.id", fundId_expr: "response.query.b[0].fund.id", debit_expr: "response.query.b[0].amount", credit: 0, functional: "", zakatCat: "", posted: true, txnDate: $paidOn})
+  l2: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId: $bankAccountId, fundId_expr: "response.query.b[0].fund.id", debit: 0, credit_expr: "response.query.b[0].amount", functional: "", zakatCat: "", posted: true, txnDate: $paidOn})
+  fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "paid", paidOn: $paidOn, method: $method, checkNo: $checkNo, bankAccountId: $bankAccountId, payEntryId_expr: "response.je.id", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.pay", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "response.query.b[0].payee + ' · ' + string(response.query.b[0].amount) + ' · ' + vars.method", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiVoidApprovedBill($orgId: UUID!, $id: UUID!, $entryId: UUID!, $txnDate: Date!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "approved"}, entryId: {eq: $entryId}}) @check(expr: "this.size() > 0", message: "Only an approved, unpaid bill can be voided") { payee amount memo }
+    oj: fiJournals(where: {id: {eq: $entryId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
+    dl: fiLines(where: {journalId: {eq: $entryId}, orgId: {eq: $orgId}, debit: {gt: 0}}) @check(expr: "this.size() == 1", message: "The original entry has no lines") { debit functional zakatCat account { id } fund { id } }
+    cl: fiLines(where: {journalId: {eq: $entryId}, orgId: {eq: $orgId}, credit: {gt: 0}}) @check(expr: "this.size() == 1", message: "The original entry has no lines") { credit functional zakatCat account { id } fund { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+  }
+  je: fiJournal_insert(data: {orgId: $orgId, txnDate: $txnDate, memo_expr: "response.query.b[0].memo", source: "reversal", status: "posted", payee_expr: "response.query.b[0].payee", method: "", checkNo: "", reversesId: $entryId, debitTotal_expr: "response.query.dl[0].debit", creditTotal_expr: "response.query.dl[0].debit", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.cl[0].account.id", fundId_expr: "response.query.cl[0].fund.id", debit_expr: "response.query.cl[0].credit", credit: 0, functional_expr: "response.query.cl[0].functional", zakatCat_expr: "response.query.cl[0].zakatCat", posted: true, txnDate: $txnDate})
+  l2: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.dl[0].account.id", fundId_expr: "response.query.dl[0].fund.id", debit: 0, credit_expr: "response.query.dl[0].debit", functional_expr: "response.query.dl[0].functional", zakatCat_expr: "response.query.dl[0].zakatCat", posted: true, txnDate: $txnDate})
+  fiJournal_update(first: {where: {id: {eq: $entryId}, orgId: {eq: $orgId}}}, data: {reversedById_expr: "response.je.id", updatedAt_expr: "request.time"})
+  fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "void", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.void", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "response.query.b[0].payee + ' · ' + string(response.query.b[0].amount)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiVoidPayment($orgId: UUID!, $id: UUID!, $payEntryId: UUID!, $txnDate: Date!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "paid"}, payEntryId: {eq: $payEntryId}}) @check(expr: "this.size() > 0", message: "Only a paid bill can have its payment voided") { payee amount memo }
+    oj: fiJournals(where: {id: {eq: $payEntryId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
+    dl: fiLines(where: {journalId: {eq: $payEntryId}, orgId: {eq: $orgId}, debit: {gt: 0}}) @check(expr: "this.size() == 1", message: "The original entry has no lines") { debit functional zakatCat account { id } fund { id } }
+    cl: fiLines(where: {journalId: {eq: $payEntryId}, orgId: {eq: $orgId}, credit: {gt: 0}}) @check(expr: "this.size() == 1", message: "The original entry has no lines") { credit functional zakatCat account { id } fund { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+  }
+  je: fiJournal_insert(data: {orgId: $orgId, txnDate: $txnDate, memo_expr: "response.query.b[0].memo", source: "reversal", status: "posted", payee_expr: "response.query.b[0].payee", method: "", checkNo: "", reversesId: $payEntryId, debitTotal_expr: "response.query.dl[0].debit", creditTotal_expr: "response.query.dl[0].debit", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.cl[0].account.id", fundId_expr: "response.query.cl[0].fund.id", debit_expr: "response.query.cl[0].credit", credit: 0, functional_expr: "response.query.cl[0].functional", zakatCat_expr: "response.query.cl[0].zakatCat", posted: true, txnDate: $txnDate})
+  l2: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.dl[0].account.id", fundId_expr: "response.query.dl[0].fund.id", debit: 0, credit_expr: "response.query.dl[0].debit", functional_expr: "response.query.dl[0].functional", zakatCat_expr: "response.query.dl[0].zakatCat", posted: true, txnDate: $txnDate})
+  fiJournal_update(first: {where: {id: {eq: $payEntryId}, orgId: {eq: $orgId}}}, data: {reversedById_expr: "response.je.id", updatedAt_expr: "request.time"})
+  fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "approved", paidOn: null, method: null, checkNo: null, bankAccountId: null, payEntryId: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.payment.void", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "response.query.b[0].payee + ' · ' + string(response.query.b[0].amount)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiStartRecon($orgId: UUID!, $accountId: UUID!, $statementDate: Date!, $beginBalance: Int!, $statementBalance: Int!) @auth(expr: "vars.statementBalance >= -1000000000 && vars.statementBalance <= 1000000000 && vars.beginBalance >= -1000000000 && vars.beginBalance <= 1000000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}, subtype: {in: ["bank", "cash"]}}) @check(expr: "this.size() > 0", message: "Choose a bank or cash account") { id }
+    open: fiRecons(where: {orgId: {eq: $orgId}, accountId: {eq: $accountId}, status: {eq: "open"}}) @check(expr: "this.size() == 0", message: "Finish or delete the reconciliation already in progress for this account first") { id }
+  }
+  fiRecon_insert(data: {orgId: $orgId, accountId: $accountId, statementDate: $statementDate, beginBalance: $beginBalance, statementBalance: $statementBalance, status: "open"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.start", entity: "recon", entityId_expr: "string(response.fiRecon_insert.id)", summary_expr: "string(vars.statementDate) + ' · ' + string(vars.statementBalance)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiUpdateRecon($orgId: UUID!, $id: UUID!, $statementDate: Date!, $statementBalance: Int!) @auth(expr: "vars.statementBalance >= -1000000000 && vars.statementBalance <= 1000000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "This reconciliation is finished. Reopen it to make changes.") { id }
+  }
+  fiRecon_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {statementDate: $statementDate, statementBalance: $statementBalance, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.update", entity: "recon", entityId_expr: "string(vars.id)", summary_expr: "string(vars.statementDate) + ' · ' + string(vars.statementBalance)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiClearLine($orgId: UUID!, $id: UUID!, $reconId: UUID!, $accountId: UUID!, $debit: Int!, $credit: Int!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    r: fiRecons(where: {id: {eq: $reconId}, orgId: {eq: $orgId}, accountId: {eq: $accountId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "This reconciliation is not open for this account") { id }
+    l: fiLines(where: {id: {eq: $id}, orgId: {eq: $orgId}, accountId: {eq: $accountId}, posted: {eq: true}, reconId: {isNull: true}, debit: {eq: $debit}, credit: {eq: $credit}}) @check(expr: "this.size() > 0", message: "This transaction was not found, is not posted, or is already cleared") { id }
+  }
+  fiLine_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {reconId: $reconId, updatedAt_expr: "request.time"})
+  fiRecon_update(first: {where: {id: {eq: $reconId}, orgId: {eq: $orgId}}}, data: {clearedDebits_update: {inc: $debit}, clearedCredits_update: {inc: $credit}, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.clear", entity: "recon", entityId_expr: "string(vars.reconId)", summary_expr: "'debit ' + string(vars.debit) + ' credit ' + string(vars.credit)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiUnclearLine($orgId: UUID!, $id: UUID!, $reconId: UUID!, $debit: Int!, $credit: Int!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    r: fiRecons(where: {id: {eq: $reconId}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "This reconciliation is finished. Reopen it to make changes.") { id }
+    l: fiLines(where: {id: {eq: $id}, orgId: {eq: $orgId}, reconId: {eq: $reconId}, debit: {eq: $debit}, credit: {eq: $credit}}) @check(expr: "this.size() > 0", message: "This transaction is not cleared in this reconciliation") { id }
+  }
+  fiLine_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {reconId: null, updatedAt_expr: "request.time"})
+  fiRecon_update(first: {where: {id: {eq: $reconId}, orgId: {eq: $orgId}}}, data: {clearedDebits_update: {dec: $debit}, clearedCredits_update: {dec: $credit}, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.unclear", entity: "recon", entityId_expr: "string(vars.reconId)", summary_expr: "'debit ' + string(vars.debit) + ' credit ' + string(vars.credit)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiFinishRecon($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "This reconciliation is not open") { id }
+    bal: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0 && this[0].beginBalance + this[0].clearedDebits - this[0].clearedCredits == this[0].statementBalance", message: "The cleared balance does not match the statement balance yet. Mark the missing transactions as cleared, or check the statement balance.") { statementDate statementBalance beginBalance clearedDebits clearedCredits }
+  }
+  fiRecon_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "done", finishedAt_expr: "request.time", finishedBy_expr: "auth.uid", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.finish", entity: "recon", entityId_expr: "string(vars.id)", summary_expr: "'statement ' + string(response.query.bal[0].statementBalance)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiReopenRecon($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "done"}}) @check(expr: "this.size() > 0", message: "This reconciliation is not finished") { id }
+  }
+  fiRecon_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "open", finishedAt: null, finishedBy: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.reopen", entity: "recon", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiDeleteRecon($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "Only a reconciliation in progress can be deleted") { id }
+  }
+  fiLine_updateMany(where: {reconId: {eq: $id}, orgId: {eq: $orgId}}, data: {reconId: null, updatedAt_expr: "request.time"})
+  fiRecon_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.delete", entity: "recon", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiCreateBudget($orgId: UUID!, $name: String!, $fiscalYear: Int!) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 80 && vars.fiscalYear >= 2000 && vars.fiscalYear <= 2100") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+  }
+  fiBudget_insert(data: {orgId: $orgId, name: $name, fiscalYear: $fiscalYear, status: "draft"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.create", entity: "budget", entityId_expr: "string(response.fiBudget_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiSetBudgetStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "vars.status in ['draft', 'adopted']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    b: fiBudgets(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budget was not found in your organization") { id }
+  }
+  fiBudget_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.status", entity: "budget", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiAddBudgetLine($orgId: UUID!, $budgetId: UUID!, $accountId: UUID!, $fundId: UUID!, $annual: Int!, $months: [Int!]!) @auth(expr: "vars.annual >= 0 && vars.annual <= 1000000000 && (size(vars.months) == 0 || size(vars.months) == 12) && vars.months.all(m, m >= 0 && m <= 1000000000)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
+    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}, acctType: {in: ["revenue", "expense"]}}) @check(expr: "this.size() > 0", message: "Choose an income or expense account") { id }
+    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+    dup: fiBudgetLines(where: {budgetId: {eq: $budgetId}, accountId: {eq: $accountId}, fundId: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "This account and fund already has a line in this budget. Change that line instead.") { id }
+  }
+  fiBudgetLine_insert(data: {orgId: $orgId, budgetId: $budgetId, accountId: $accountId, fundId: $fundId, annual: $annual, months: $months})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.line.add", entity: "budget", entityId_expr: "string(vars.budgetId)", summary_expr: "string(vars.annual)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiUpdateBudgetLine($orgId: UUID!, $id: UUID!, $budgetId: UUID!, $annual: Int!, $months: [Int!]!) @auth(expr: "vars.annual >= 0 && vars.annual <= 1000000000 && (size(vars.months) == 0 || size(vars.months) == 12) && vars.months.all(m, m >= 0 && m <= 1000000000)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
+    }
+    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
+    l: fiBudgetLines(where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budget line was not found") { id }
+  }
+  fiBudgetLine_update(first: {where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}}}, data: {annual: $annual, months: $months, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.line.update", entity: "budget", entityId_expr: "string(vars.budgetId)", summary_expr: "string(vars.annual)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiDeleteBudgetLine($orgId: UUID!, $id: UUID!, $budgetId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"})
+      @check(expr: "this != null", message: "You do not have access to Finance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
+    }
+    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
+    l: fiBudgetLines(where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budget line was not found") { id annual }
+  }
+  fiBudgetLine_deleteMany(where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.line.delete", entity: "budget", entityId_expr: "string(vars.budgetId)", summary_expr: "string(response.query.l[0].annual)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FiSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+    fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Finance is already set up in this organization. Sample data is added only before setup.") { id }
+  }
+  fiConfig_insert(data: {orgId: $orgId, fyStartMonth: 1, approvalThreshold: 100000, apAccountId_expr: "response.a2000.id"})
+  a1000: fiAccount_insert(data: {orgId: $orgId, code: "1000", name: "Operating checking", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
+  a1010: fiAccount_insert(data: {orgId: $orgId, code: "1010", name: "Savings", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
+  a1050: fiAccount_insert(data: {orgId: $orgId, code: "1050", name: "Cash on hand and petty cash", acctType: "asset", subtype: "cash", functional: "", irs990Line: "", last4: "", active: true})
+  a1100: fiAccount_insert(data: {orgId: $orgId, code: "1100", name: "Pledges receivable", acctType: "asset", subtype: "receivable", functional: "", irs990Line: "", last4: "", active: true})
+  a1200: fiAccount_insert(data: {orgId: $orgId, code: "1200", name: "Prepaid expenses", acctType: "asset", subtype: "prepaid", functional: "", irs990Line: "", last4: "", active: true})
+  a1500: fiAccount_insert(data: {orgId: $orgId, code: "1500", name: "Land", acctType: "asset", subtype: "fixed", functional: "", irs990Line: "", last4: "", active: true})
+  a1510: fiAccount_insert(data: {orgId: $orgId, code: "1510", name: "Building and improvements", acctType: "asset", subtype: "fixed", functional: "", irs990Line: "", last4: "", active: true})
+  a1520: fiAccount_insert(data: {orgId: $orgId, code: "1520", name: "Furniture and equipment", acctType: "asset", subtype: "fixed", functional: "", irs990Line: "", last4: "", active: true})
+  a1590: fiAccount_insert(data: {orgId: $orgId, code: "1590", name: "Accumulated depreciation", acctType: "asset", subtype: "contra", functional: "", irs990Line: "", last4: "", active: true})
+  a1700: fiAccount_insert(data: {orgId: $orgId, code: "1700", name: "Endowment (waqf) investments", acctType: "asset", subtype: "investment", functional: "", irs990Line: "", last4: "", active: true})
+  a2000: fiAccount_insert(data: {orgId: $orgId, code: "2000", name: "Accounts payable", acctType: "liability", subtype: "payable", functional: "", irs990Line: "", last4: "", active: true})
+  a2100: fiAccount_insert(data: {orgId: $orgId, code: "2100", name: "Accrued payroll and payroll taxes", acctType: "liability", subtype: "accrued", functional: "", irs990Line: "", last4: "", active: true})
+  a2200: fiAccount_insert(data: {orgId: $orgId, code: "2200", name: "Tuition and fees received in advance", acctType: "liability", subtype: "deferred", functional: "", irs990Line: "", last4: "", active: true})
+  a2500: fiAccount_insert(data: {orgId: $orgId, code: "2500", name: "Loans payable (qard hasan)", acctType: "liability", subtype: "loan", functional: "", irs990Line: "", last4: "", active: true})
+  a3000: fiAccount_insert(data: {orgId: $orgId, code: "3000", name: "Net assets without donor restrictions", acctType: "netassets", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a3500: fiAccount_insert(data: {orgId: $orgId, code: "3500", name: "Net assets with donor restrictions", acctType: "netassets", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4000: fiAccount_insert(data: {orgId: $orgId, code: "4000", name: "General donations (sadaqah)", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4010: fiAccount_insert(data: {orgId: $orgId, code: "4010", name: "Jumuah collections", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4020: fiAccount_insert(data: {orgId: $orgId, code: "4020", name: "Zakat al-mal received", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4030: fiAccount_insert(data: {orgId: $orgId, code: "4030", name: "Zakat al-fitr received", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4040: fiAccount_insert(data: {orgId: $orgId, code: "4040", name: "Ramadan and iftar donations", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4050: fiAccount_insert(data: {orgId: $orgId, code: "4050", name: "Building fund donations", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4060: fiAccount_insert(data: {orgId: $orgId, code: "4060", name: "Waqf (endowment) gifts", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4100: fiAccount_insert(data: {orgId: $orgId, code: "4100", name: "Grants", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4200: fiAccount_insert(data: {orgId: $orgId, code: "4200", name: "Weekend school tuition", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4210: fiAccount_insert(data: {orgId: $orgId, code: "4210", name: "Program and event fees", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4300: fiAccount_insert(data: {orgId: $orgId, code: "4300", name: "Facility rental income", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4400: fiAccount_insert(data: {orgId: $orgId, code: "4400", name: "Fundraising dinner income", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4500: fiAccount_insert(data: {orgId: $orgId, code: "4500", name: "Investment income (Shariah-compliant)", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a4900: fiAccount_insert(data: {orgId: $orgId, code: "4900", name: "Other income", acctType: "revenue", subtype: "", functional: "", irs990Line: "", last4: "", active: true})
+  a5000: fiAccount_insert(data: {orgId: $orgId, code: "5000", name: "Salaries - imam and religious staff", acctType: "expense", subtype: "", functional: "program", irs990Line: "7", last4: "", active: true})
+  a5010: fiAccount_insert(data: {orgId: $orgId, code: "5010", name: "Salaries - teachers", acctType: "expense", subtype: "", functional: "program", irs990Line: "7", last4: "", active: true})
+  a5020: fiAccount_insert(data: {orgId: $orgId, code: "5020", name: "Salaries - administrative staff", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "7", last4: "", active: true})
+  a5030: fiAccount_insert(data: {orgId: $orgId, code: "5030", name: "Payroll taxes", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "10", last4: "", active: true})
+  a5040: fiAccount_insert(data: {orgId: $orgId, code: "5040", name: "Employee benefits", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "9", last4: "", active: true})
+  a5100: fiAccount_insert(data: {orgId: $orgId, code: "5100", name: "Zakat distributions to individuals", acctType: "expense", subtype: "", functional: "program", irs990Line: "2", last4: "", active: true})
+  a5110: fiAccount_insert(data: {orgId: $orgId, code: "5110", name: "Assistance to individuals and families", acctType: "expense", subtype: "", functional: "program", irs990Line: "2", last4: "", active: true})
+  a5120: fiAccount_insert(data: {orgId: $orgId, code: "5120", name: "Grants to other organizations", acctType: "expense", subtype: "", functional: "program", irs990Line: "1", last4: "", active: true})
+  a5200: fiAccount_insert(data: {orgId: $orgId, code: "5200", name: "Utilities", acctType: "expense", subtype: "", functional: "program", irs990Line: "16", last4: "", active: true})
+  a5210: fiAccount_insert(data: {orgId: $orgId, code: "5210", name: "Janitorial and cleaning", acctType: "expense", subtype: "", functional: "program", irs990Line: "16", last4: "", active: true})
+  a5220: fiAccount_insert(data: {orgId: $orgId, code: "5220", name: "Repairs and maintenance", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5230: fiAccount_insert(data: {orgId: $orgId, code: "5230", name: "Insurance", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "23", last4: "", active: true})
+  a5300: fiAccount_insert(data: {orgId: $orgId, code: "5300", name: "Program supplies", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5310: fiAccount_insert(data: {orgId: $orgId, code: "5310", name: "Ramadan, iftar and Eid programs", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5320: fiAccount_insert(data: {orgId: $orgId, code: "5320", name: "Youth programs", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5330: fiAccount_insert(data: {orgId: $orgId, code: "5330", name: "Funeral services", acctType: "expense", subtype: "", functional: "program", irs990Line: "24", last4: "", active: true})
+  a5400: fiAccount_insert(data: {orgId: $orgId, code: "5400", name: "Office supplies and postage", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "13", last4: "", active: true})
+  a5410: fiAccount_insert(data: {orgId: $orgId, code: "5410", name: "Information technology and software", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "14", last4: "", active: true})
+  a5500: fiAccount_insert(data: {orgId: $orgId, code: "5500", name: "Accounting and audit fees", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "11c", last4: "", active: true})
+  a5510: fiAccount_insert(data: {orgId: $orgId, code: "5510", name: "Legal fees", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "11b", last4: "", active: true})
+  a5520: fiAccount_insert(data: {orgId: $orgId, code: "5520", name: "Other professional services", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "11g", last4: "", active: true})
+  a5600: fiAccount_insert(data: {orgId: $orgId, code: "5600", name: "Advertising and promotion", acctType: "expense", subtype: "", functional: "fund", irs990Line: "12", last4: "", active: true})
+  a5610: fiAccount_insert(data: {orgId: $orgId, code: "5610", name: "Fundraising event costs", acctType: "expense", subtype: "", functional: "fund", irs990Line: "24", last4: "", active: true})
+  a5620: fiAccount_insert(data: {orgId: $orgId, code: "5620", name: "Payment processing fees", acctType: "expense", subtype: "", functional: "fund", irs990Line: "24", last4: "", active: true})
+  a5700: fiAccount_insert(data: {orgId: $orgId, code: "5700", name: "Travel", acctType: "expense", subtype: "", functional: "program", irs990Line: "17", last4: "", active: true})
+  a5710: fiAccount_insert(data: {orgId: $orgId, code: "5710", name: "Conferences and meetings", acctType: "expense", subtype: "", functional: "program", irs990Line: "19", last4: "", active: true})
+  a5800: fiAccount_insert(data: {orgId: $orgId, code: "5800", name: "Depreciation", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "22", last4: "", active: true})
+  a5810: fiAccount_insert(data: {orgId: $orgId, code: "5810", name: "Interest and loan fees", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "20", last4: "", active: true})
+  a5900: fiAccount_insert(data: {orgId: $orgId, code: "5900", name: "Bank fees", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "24", last4: "", active: true})
+  a5990: fiAccount_insert(data: {orgId: $orgId, code: "5990", name: "Other expenses", acctType: "expense", subtype: "", functional: "mgmt", irs990Line: "24", last4: "", active: true})
+  fgen: fiFund_insert(data: {orgId: $orgId, name: "General fund", kind: "general", netAssetClass: "without", description: "Day-to-day operations of the masjid", active: true})
+  fres: fiFund_insert(data: {orgId: $orgId, name: "Operating reserve", kind: "board", netAssetClass: "without", description: "Set aside by the board; not restricted by donors", active: true})
+  fzak: fiFund_insert(data: {orgId: $orgId, name: "Zakat al-mal", kind: "zakat", netAssetClass: "with", description: "Zakat kept separate and given only to eligible recipients", active: true})
+  ffit: fiFund_insert(data: {orgId: $orgId, name: "Zakat al-fitr", kind: "fitr", netAssetClass: "with", description: "Zakat al-fitr collected before Eid al-Fitr", active: true})
+  fsad: fiFund_insert(data: {orgId: $orgId, name: "Sadaqah for the needy", kind: "sadaqah", netAssetClass: "with", description: "Donations given for helping people in need", active: true})
+  fbld: fiFund_insert(data: {orgId: $orgId, name: "Building fund", kind: "purpose", netAssetClass: "with", description: "Donations for construction and expansion", active: true})
+  fwqf: fiFund_insert(data: {orgId: $orgId, name: "Waqf endowment", kind: "perpetual", netAssetClass: "with", description: "Principal kept in perpetuity; income is used", active: true})
+  j1: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-01-01", memo: "Opening balances", source: "opening", status: "posted", method: "", checkNo: "", debitTotal: 78700000, creditTotal: 78700000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j1l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 8500000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
+  j1l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a1010.id", fundId_expr: "response.fres.id", debit: 4000000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
+  j1l2: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fzak.id", debit: 1200000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
+  j1l3: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a1510.id", fundId_expr: "response.fgen.id", debit: 65000000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
+  j1l4: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a3000.id", fundId_expr: "response.fgen.id", debit: 0, credit: 73500000, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
+  j1l5: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a3000.id", fundId_expr: "response.fres.id", debit: 0, credit: 4000000, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
+  j1l6: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a3500.id", fundId_expr: "response.fzak.id", debit: 0, credit: 1200000, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
+  j2: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-10-03", memo: "Jumuah collection", source: "deposit", status: "posted", method: "cash", checkNo: "", debitTotal: 425000, creditTotal: 425000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j2l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j2.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 425000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-03"})
+  j2l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j2.id", accountId_expr: "response.a4010.id", fundId_expr: "response.fgen.id", debit: 0, credit: 425000, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-03"})
+  j3: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-10-10", memo: "Zakat donations, week of Oct 10", source: "deposit", status: "posted", method: "check", checkNo: "", debitTotal: 650000, creditTotal: 650000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j3l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j3.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fzak.id", debit: 650000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-10"})
+  j3l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j3.id", accountId_expr: "response.a4020.id", fundId_expr: "response.fzak.id", debit: 0, credit: 650000, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-10"})
+  j4: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-10-17", memo: "Building fund pledge payments", source: "deposit", status: "posted", method: "ach", checkNo: "", debitTotal: 1500000, creditTotal: 1500000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j4l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j4.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fbld.id", debit: 1500000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-17"})
+  j4l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j4.id", accountId_expr: "response.a4050.id", fundId_expr: "response.fbld.id", debit: 0, credit: 1500000, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-17"})
+  j5: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-10-20", memo: "Electricity and gas, September", source: "expense", status: "posted", payee: "Valley Power and Gas", method: "check", checkNo: "1045", debitTotal: 118042, creditTotal: 118042, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j5l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j5.id", accountId_expr: "response.a5200.id", fundId_expr: "response.fgen.id", debit: 118042, credit: 0, functional: "program", zakatCat: "", posted: true, txnDate: "2026-10-20"})
+  j5l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j5.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 0, credit: 118042, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-20"})
+  j6: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-10-24", memo: "Rent assistance for a family in need", source: "expense", status: "posted", payee: "Zakat recipient (confidential)", method: "check", checkNo: "1046", debitTotal: 150000, creditTotal: 150000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j6l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j6.id", accountId_expr: "response.a5100.id", fundId_expr: "response.fzak.id", debit: 150000, credit: 0, functional: "program", zakatCat: "masakin", posted: true, txnDate: "2026-10-24"})
+  j6l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j6.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fzak.id", debit: 0, credit: 150000, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-24"})
+  j7: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-11-01", memo: "October payroll", source: "manual", status: "posted", method: "", checkNo: "", debitTotal: 893500, creditTotal: 893500, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j7l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j7.id", accountId_expr: "response.a5000.id", fundId_expr: "response.fgen.id", debit: 550000, credit: 0, functional: "program", zakatCat: "", posted: true, txnDate: "2026-11-01"})
+  j7l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j7.id", accountId_expr: "response.a5020.id", fundId_expr: "response.fgen.id", debit: 280000, credit: 0, functional: "mgmt", zakatCat: "", posted: true, txnDate: "2026-11-01"})
+  j7l2: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j7.id", accountId_expr: "response.a5030.id", fundId_expr: "response.fgen.id", debit: 63500, credit: 0, functional: "mgmt", zakatCat: "", posted: true, txnDate: "2026-11-01"})
+  j7l3: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j7.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 0, credit: 893500, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-01"})
+  j8: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-11-05", memo: "Groceries and utility help", source: "expense", status: "posted", payee: "Zakat recipient (confidential)", method: "card", checkNo: "", debitTotal: 80000, creditTotal: 80000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j8l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j8.id", accountId_expr: "response.a5100.id", fundId_expr: "response.fzak.id", debit: 80000, credit: 0, functional: "program", zakatCat: "fuqara", posted: true, txnDate: "2026-11-05"})
+  j8l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j8.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fzak.id", debit: 0, credit: 80000, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-05"})
+  j9: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-11-08", memo: "Weekend school tuition, November", source: "deposit", status: "posted", method: "check", checkNo: "", debitTotal: 360000, creditTotal: 360000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j9l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j9.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 360000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-08"})
+  j9l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j9.id", accountId_expr: "response.a4200.id", fundId_expr: "response.fgen.id", debit: 0, credit: 360000, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-08"})
+  j10: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-11-12", memo: "Annual fundraising dinner hall and catering", source: "expense", status: "posted", payee: "Grand Banquet Hall", method: "check", checkNo: "1047", debitTotal: 240000, creditTotal: 240000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j10l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j10.id", accountId_expr: "response.a5610.id", fundId_expr: "response.fgen.id", debit: 240000, credit: 0, functional: "fund", zakatCat: "", posted: true, txnDate: "2026-11-12"})
+  j10l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j10.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 0, credit: 240000, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-12"})
+  j11: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-11-12", memo: "Fundraising dinner tickets", source: "deposit", status: "posted", method: "card", checkNo: "", debitTotal: 910000, creditTotal: 910000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  j11l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j11.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 910000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-12"})
+  j11l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j11.id", accountId_expr: "response.a4400.id", fundId_expr: "response.fgen.id", debit: 0, credit: 910000, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-12"})
+  jb1: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-10-28", memo: "", source: "bill", status: "posted", payee: "Bright Clean Services", method: "", checkNo: "", debitTotal: 95000, creditTotal: 95000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  jb1l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.jb1.id", accountId_expr: "response.a5210.id", fundId_expr: "response.fgen.id", debit: 95000, credit: 0, functional: "program", zakatCat: "", posted: true, txnDate: "2026-10-28"})
+  jb1l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.jb1.id", accountId_expr: "response.a2000.id", fundId_expr: "response.fgen.id", debit: 0, credit: 95000, functional: "", zakatCat: "", posted: true, txnDate: "2026-10-28"})
+  jp1: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-11-04", memo: "", source: "payment", status: "posted", payee: "Bright Clean Services", method: "check", checkNo: "1048", debitTotal: 95000, creditTotal: 95000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
+  jp1l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.jp1.id", accountId_expr: "response.a2000.id", fundId_expr: "response.fgen.id", debit: 95000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-04"})
+  jp1l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.jp1.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 0, credit: 95000, functional: "", zakatCat: "", posted: true, txnDate: "2026-11-04"})
+  jd1: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-11-20", memo: "November depreciation (draft)", source: "manual", status: "draft", method: "", checkNo: "", debitTotal: 180000, creditTotal: 180000})
+  jd1l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.jd1.id", accountId_expr: "response.a5800.id", fundId_expr: "response.fgen.id", debit: 180000, credit: 0, functional: "mgmt", zakatCat: "", posted: false})
+  jd1l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.jd1.id", accountId_expr: "response.a1590.id", fundId_expr: "response.fgen.id", debit: 0, credit: 180000, functional: "", zakatCat: "", posted: false})
+  bl1: fiBill_insert(data: {orgId: $orgId, kind: "bill", status: "paid", payee: "Bright Clean Services", ref: "INV-2210", billDate: "2026-10-28", dueDate: "2026-11-27", amount: 95000, memo: "October cleaning", expenseAccountId_expr: "response.a5210.id", fundId_expr: "response.fgen.id", functional: "program", zakatCat: "", hasReceipt: true, submittedBy_expr: "auth.uid", submittedEmail: "office@example.org", approvedBy: "sample", approvedEmail: "treasurer@example.org", approvedAt_expr: "request.time", entryId_expr: "response.jb1.id", paidOn: "2026-11-04", method: "check", checkNo: "1048", bankAccountId_expr: "response.a1000.id", payEntryId_expr: "response.jp1.id"})
+  bl2: fiBill_insert(data: {orgId: $orgId, kind: "bill", status: "submitted", payee: "Bay Area Roofing", ref: "Q-7781", billDate: "2026-11-18", dueDate: "2026-12-18", amount: 780000, memo: "Roof leak repair over the prayer hall", expenseAccountId_expr: "response.a5220.id", fundId_expr: "response.fgen.id", functional: "program", zakatCat: "", hasReceipt: true, submittedBy: "sample-office", submittedEmail: "office@example.org"})
+  bl3: fiBill_insert(data: {orgId: $orgId, kind: "reimb", status: "submitted", payee: "Hamza Ali", ref: "", billDate: "2026-11-15", dueDate: null, amount: 24560, memo: "Youth halaqa snacks and supplies", expenseAccountId_expr: "response.a5320.id", fundId_expr: "response.fgen.id", functional: "program", zakatCat: "", hasReceipt: true, submittedBy: "sample-volunteer", submittedEmail: "youth@example.org"})
+  bu1: fiBudget_insert(data: {orgId: $orgId, name: "Operating budget 2026", fiscalYear: 2026, status: "adopted"})
+  bul0: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a4010.id", fundId_expr: "response.fgen.id", annual: 5200000, months: []})
+  bul1: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a4000.id", fundId_expr: "response.fgen.id", annual: 3000000, months: []})
+  bul2: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a4200.id", fundId_expr: "response.fgen.id", annual: 4200000, months: []})
+  bul3: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a4400.id", fundId_expr: "response.fgen.id", annual: 900000, months: []})
+  bul4: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a4020.id", fundId_expr: "response.fzak.id", annual: 6000000, months: []})
+  bul5: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a5000.id", fundId_expr: "response.fgen.id", annual: 6600000, months: []})
+  bul6: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a5020.id", fundId_expr: "response.fgen.id", annual: 3400000, months: []})
+  bul7: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a5030.id", fundId_expr: "response.fgen.id", annual: 780000, months: []})
+  bul8: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a5200.id", fundId_expr: "response.fgen.id", annual: 1500000, months: []})
+  bul9: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a5210.id", fundId_expr: "response.fgen.id", annual: 1140000, months: []})
+  bul10: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a5220.id", fundId_expr: "response.fgen.id", annual: 1200000, months: []})
+  bul11: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a5610.id", fundId_expr: "response.fgen.id", annual: 300000, months: []})
+  bul12: fiBudgetLine_insert(data: {orgId: $orgId, budgetId_expr: "response.bu1.id", accountId_expr: "response.a5100.id", fundId_expr: "response.fzak.id", annual: 5500000, months: []})
+  auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "finance.seed", entity: "config", summary: "Sample data", actorEmail_expr: "auth.token.email"})
+}
