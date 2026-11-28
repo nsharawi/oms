@@ -158,6 +158,9 @@ th.ed_stk{background:var(--surface-low)}
 .ed_clv{font-size:11px;color:var(--on-surface-variant);min-height:14px}.ed_clx{font-size:10px;color:var(--on-surface-variant);min-height:14px;white-space:nowrap;border-top:1px solid var(--outline-variant);width:100%;text-align:center;padding-top:2px}
 .ed_cbank{display:flex;flex-wrap:wrap;gap:8px;overflow:visible}.ed_cbank .chip{height:auto;min-height:32px;white-space:normal;text-align:start;padding-block:6px;max-width:100%}
 .ed_rccm{padding:8px 0;border-top:1px solid var(--outline-variant)}
+.ed_wzper{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--outline-variant)}.ed_wzper:first-of-type{border-top:0}
+.ed_wzpg{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--outline-variant)}
+.ed_wzc{min-height:40px}@media(pointer:coarse){.ed_wzc{min-height:48px}}
 @media print{.ed_side,.ed_navchips,.ed_backbar .icon-btn,.ed_backbar .btn-row,.ed_top{display:none!important}.ed_rc{border:0;padding:0}}
 .ed_main .stat{min-width:0}.ed_main .stat .v{overflow-wrap:anywhere}
 `;
@@ -184,13 +187,15 @@ function boot(){Object.assign(W,window.MH_EDU_I18N||{});register({key:'education
   return R.slice(0,5)},
  create(){if(!canE())return[];return[['person_add','newApp','ed_newApp'],['person_add','addStu','ed_stuDlg'],['fact_check','takeAtt','ed_take'],['add_card','recordPay','ed_payDlg'],['report','logInc','ed_incDlg'],['edit_note','logLesson','ed_hzLog'],['campaign','newAnn','ed_annDlg']].map(([icon,k,act])=>({icon,label:tt(k),act}))},
  fab(){if(!canE()||!X())return null;const p=top();let a=p?PGACT[p.k]&&PGACT[p.k](p):SOON.has(st.area)?null:st.area==='stf'&&ui('stf','dir')==='subs'?['ed_absDlg','person_off','recAbs']:st.area==='adm'&&ui('adm','pipe')==='re'?null:HOMEACT[st.area];if(!a)return null;return{icon:a[1],label:tt(a[2]),act:a[0],data:a[3]||{}}},
- actions:ACT,
+ actions:ACT,onboarding:edOnboarding,openRecord:edOpenRecord,
  onInput(e){const id=e.target.id;const map={ed_q:['q','#ed_stuList',stuListH],ed_fq:['fq','#ed_famList',famListH],ed_bq:['bq','#ed_bList',billListH],ed_dq:['dq','#ed_dList',disListH]};
   if(!map[id])return false;st.ui[map[id][0]]=e.target.value;const l=$(map[id][1]);if(l)l.innerHTML=map[id][2]();return true},
  onChange(e){const id=e.target.id,v=e.target.value;
   const H={ed_gf:()=>{st.ui.gf=v;const l=$('#ed_stuList');if(l)l.innerHTML=stuListH()},ed_tsel:()=>{st.ui.tsel=v;render()},ed_attDay:()=>{if(v){st.ui.attDay=v;render()}},ed_covDay:()=>{if(v){st.ui.covDay=v;render()}},ed_abT:()=>{const x=absVals();x.secs=null;x.sub='';absDlg(x)},ed_abD:()=>absDlg(absVals()),ed_btT:()=>batchDlg({t:v,i:val('ed_btI'),d:val('ed_btD')}),ed_btD:()=>batchDlg({t:val('ed_btT'),i:val('ed_btI'),d:v}),
    ed_fP:()=>appForm(appVals(),{},st.ui.formPub),ed_iG:()=>{const x=incVals();x.sid=null;incDlg(x)},ed_mG:()=>meritDlg({g:v}),ed_sFam:()=>{const x=stuVals();stuDlg(null,x)},
    ed_scP:()=>{const x={p:v,n:val('ed_scN'),su:val('ed_scSu'),g:val('ed_scG'),t:val('ed_scT'),r:val('ed_scR'),pe:val('ed_scPe'),c:val('ed_scC')};secDlg(null,x)},
+   ed_ywY:()=>{const w_=YW;if(!w_)return;w_.read();Object.assign(w_.v,yearDates(v));w_.v.pat=ywTermsIn(v).length?'keep':w_.v.pat==='keep'?'sem':w_.v.pat;w_.v.pk='';w_.draw()},
+   ed_ewFam:()=>{if(!EW)return;EW.read();EW.errs={};EW.draw()},
    ed_nAud:()=>annDlg(annVals()),ed_hSid:()=>hzDlg(v),ed_hS:()=>{const x=hzVals();x.f=undefined;x.t=undefined;hzDlg(x.sid,x)},ed_pF:()=>payDlg(v,{m:segV('pm')}),ed_ivF:()=>invDlg(v)};
   if(!H[id])return false;H[id]();return true}});
 if(location.hash==='#education'&&MH.view!=='education')go('education')}

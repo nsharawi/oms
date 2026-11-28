@@ -41,7 +41,8 @@ const QY={base:()=>MH.db.q('EdBase',{}),adm:()=>MH.db.q('EdAdmissions',{}),att:(
 const USED=new Set();const LD={};
 Object.keys(QY).forEach(k=>LD[k]=o=>{if(k==='sens'&&!canE())return null;USED.add(k);return MH.loader('education.'+k,QY[k],o)});
 MH.onOrgChange(()=>USED.clear());
-function refresh(keys){(keys||[...USED]).forEach(k=>{if(USED.has(k))LD[k]({force:true})})}
+/* the core MH.refresh does exactly this now (keeps data on screen, re-renders when the new data is in); keys narrow it to some reads */
+function refresh(keys){if(!keys)return MH.refresh('education.');return Promise.all(keys.filter(k=>USED.has(k)).map(k=>MH.refresh('education.'+k)))}
 /* returns a loading / error view while any of the named reads is not ready, otherwise '' */
 function need(...ks){for(const k of ks){const l=LD[k]();if(!l)continue;if(l.status==='error'&&!l.data)return MH.errorView(l.error,'ed_retry');if(!l.data)return MH.loadingView()}return ''}
 const ready=k=>{const l=LD[k]();return l&&l.data?l.data:null};
@@ -106,8 +107,12 @@ const immReq=s=>IMMS.filter(([k])=>k!=='tdap'||(s.gradeLevel!=null&&s.gradeLevel
 const immStatus=s=>{const I=(SX()||{I:{}}).I[s.id]||{};const miss=immReq(s).filter(([k,n])=>!I[k]||I[k].doses<n);const due=Object.values(I).map(x=>x.dueOn).filter(Boolean).sort()[0];return{ok:!miss.length,miss,due,recorded:Object.keys(I).length>0}};
 const staffIssues=s=>{const c=(SX()||{CK:{}}).CK[s.id];const out=[];if(!c||c.fingerprintStatus!=='cleared')out.push('fp');if(!c||!c.reporterTrainedOn||daysBetween(pd(c.reporterTrainedOn),today())>365)out.push('mr');if(c&&c.tbScreenedOn&&daysBetween(pd(c.tbScreenedOn),today())>365*4)out.push('tb');return out};
 /* writes */
-/* close the dialog only if it is still the one the action came from (a slow save must not close a dialog opened since) */
-const closeMine=el=>{if(el&&el.isConnected&&el.closest('#dlg'))closeDlg()};
-async function save(op,vars,el,msg,o={}){const inDlg=!!(el&&el.closest&&el.closest('#dlg'));const r=await MH.mutate(op,vars,{btn:el,success:msg,icon:o.icon});if(r){if(o.close!==false&&inDlg)closeMine(el);refresh()}return r}
+/* close a dialog only if it is still the one the action came from: same dialog generation (a dialog redrawing itself keeps it).
+   dg() is taken when a save starts; closeOwn(g) runs when it ends. Single saves use MH.mutate(..., {close:'own'}) for the same rule. */
+const dg=()=>MH.dlgIsOpen()?MH.dlgGen():null;
+const closeOwn=g=>{if(g!=null&&MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg()};
+async function save(op,vars,el,msg,o={}){return MH.mutate(op,vars,{btn:el,success:msg,icon:o.icon,refresh:['education.'],close:o.close===false?false:'own'})}
+/* a finalized grading period locks the gradebook and report cards for its dates (the server enforces it too) */
+const lockTerm=d=>{const x=X();if(!x||!d)return null;return x.terms.find(t_=>t_.finalizedAt&&d>=pd(t_.startsOn)&&d<=pd(t_.endsOn))||null};
 const soon=(k)=>MH.emptyView('construction',tt('soonT'),tt(k||'soonSub'));
 w({famOf:['{n} family','عائلة {n}'],noClass:['No class yet','لا فصل بعد'],soonT:['Coming soon','قريبًا'],soonSub:['This part of Education is not connected to the database yet, so it is hidden instead of showing sample data.','هذا الجزء من التعليم غير متصل بقاعدة البيانات بعد، لذا أُخفي بدلًا من عرض بيانات افتراضية.']});

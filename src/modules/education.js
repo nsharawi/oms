@@ -97,7 +97,8 @@ const QY={base:()=>MH.db.q('EdBase',{}),adm:()=>MH.db.q('EdAdmissions',{}),att:(
 const USED=new Set();const LD={};
 Object.keys(QY).forEach(k=>LD[k]=o=>{if(k==='sens'&&!canE())return null;USED.add(k);return MH.loader('education.'+k,QY[k],o)});
 MH.onOrgChange(()=>USED.clear());
-function refresh(keys){(keys||[...USED]).forEach(k=>{if(USED.has(k))LD[k]({force:true})})}
+/* the core MH.refresh does exactly this now (keeps data on screen, re-renders when the new data is in); keys narrow it to some reads */
+function refresh(keys){if(!keys)return MH.refresh('education.');return Promise.all(keys.filter(k=>USED.has(k)).map(k=>MH.refresh('education.'+k)))}
 /* returns a loading / error view while any of the named reads is not ready, otherwise '' */
 function need(...ks){for(const k of ks){const l=LD[k]();if(!l)continue;if(l.status==='error'&&!l.data)return MH.errorView(l.error,'ed_retry');if(!l.data)return MH.loadingView()}return ''}
 const ready=k=>{const l=LD[k]();return l&&l.data?l.data:null};
@@ -162,9 +163,13 @@ const immReq=s=>IMMS.filter(([k])=>k!=='tdap'||(s.gradeLevel!=null&&s.gradeLevel
 const immStatus=s=>{const I=(SX()||{I:{}}).I[s.id]||{};const miss=immReq(s).filter(([k,n])=>!I[k]||I[k].doses<n);const due=Object.values(I).map(x=>x.dueOn).filter(Boolean).sort()[0];return{ok:!miss.length,miss,due,recorded:Object.keys(I).length>0}};
 const staffIssues=s=>{const c=(SX()||{CK:{}}).CK[s.id];const out=[];if(!c||c.fingerprintStatus!=='cleared')out.push('fp');if(!c||!c.reporterTrainedOn||daysBetween(pd(c.reporterTrainedOn),today())>365)out.push('mr');if(c&&c.tbScreenedOn&&daysBetween(pd(c.tbScreenedOn),today())>365*4)out.push('tb');return out};
 /* writes */
-/* close the dialog only if it is still the one the action came from (a slow save must not close a dialog opened since) */
-const closeMine=el=>{if(el&&el.isConnected&&el.closest('#dlg'))closeDlg()};
-async function save(op,vars,el,msg,o={}){const inDlg=!!(el&&el.closest&&el.closest('#dlg'));const r=await MH.mutate(op,vars,{btn:el,success:msg,icon:o.icon});if(r){if(o.close!==false&&inDlg)closeMine(el);refresh()}return r}
+/* close a dialog only if it is still the one the action came from: same dialog generation (a dialog redrawing itself keeps it).
+   dg() is taken when a save starts; closeOwn(g) runs when it ends. Single saves use MH.mutate(..., {close:'own'}) for the same rule. */
+const dg=()=>MH.dlgIsOpen()?MH.dlgGen():null;
+const closeOwn=g=>{if(g!=null&&MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg()};
+async function save(op,vars,el,msg,o={}){return MH.mutate(op,vars,{btn:el,success:msg,icon:o.icon,refresh:['education.'],close:o.close===false?false:'own'})}
+/* a finalized grading period locks the gradebook and report cards for its dates (the server enforces it too) */
+const lockTerm=d=>{const x=X();if(!x||!d)return null;return x.terms.find(t_=>t_.finalizedAt&&d>=pd(t_.startsOn)&&d<=pd(t_.endsOn))||null};
 const soon=(k)=>MH.emptyView('construction',tt('soonT'),tt(k||'soonSub'));
 
 
@@ -216,12 +221,11 @@ function attnItems(){const A_=[];const x=X();if(!x)return A_;const schoolDay=!is
  if(BX()){const col=BX().fams.filter(f=>['d60','d90'].includes(collStage(f)));if(col.length)A_.push({icon:'receipt_long',tone:'hi',title:tt('collN',{n:col.length}),sub:usd(sum(col.map(f=>BX().acct(f).bal))),tag:{tone:'bad',label:tt('pastDue')},act:'ed_go',data:{v:'bill',t:'coll'}})}
  return A_}
 const bellName=k=>/^p\d/.test(k)?tt('periodN',{n:k.slice(1)}):tt('bell_'+k);
-const setupSteps=()=>{const x=X();return[['prog',x.programs.length,'account_tree','acad','prog',canM()],['sec',x.sections.length,'class','acad','sec',canE()],['term',x.terms.length,'date_range','acad','yr',canM()],['stu',x.students.length,'groups','stu','dir',canE()],['stf',x.staff.length,'badge','stf','dir',canE()]]};
-AV.dash=()=>{['att','adm','bill','com','rec','sens'].forEach(k=>LD[k]());const x=X();const ac=acad();const steps=setupSteps();const fresh=steps.some(s=>!s[1]);
+AV.dash=()=>{['att','adm','bill','com','rec','sens'].forEach(k=>LD[k]());const x=X();const ac=acad();const ob=MH.onboardingCard('education');
  const AXd=AX();const td=iso(today());const tk=AXd?ac.filter(s=>(AXd.day[s.id]||{})[td]):[];const pres=tk.filter(s=>'PT'.includes(AXd.day[s.id][td])).length;
  const ar=BX()?sum(BX().fams.map(f=>Math.max(0,BX().acct(f).bal))):null;const ad=ready('adm');const ev=ready('com')?ready('com').edEvents.filter(e=>pd(e.endsOn||e.startsOn)>=today()).slice(0,5):[];
  return areaHead('dash','',esc(fFull(today())))+
- (fresh?card(`<div class="t-title-m">${et('setupT')}</div><div class="t-body-m muted" style="margin:4px 0 12px">${et('setupSub')}</div>${list(steps.map(([k,n,ic,a,tab,can_])=>row(lead(n?'check_circle':ic,n?'pri':'lo'),et('step_'+k),n?et('stepDone',{n}):et('stepTodo'),n?tg('ok',tt('done')):(can_?btn('tonal','ed_go',null,tt('start'),{v:a,t:tab}):tg('neutral',tt('askAdmin'))))))}`)+'<div style="height:16px"></div>':'')+
+ (ob?ob+'<div style="height:16px"></div>':'')+
  statTiles([['groups',active().length,tt('activeStu')],['fact_check',tk.length?pct(pres,tk.length)+'%':'\u2014',tt('presentToday')],['account_balance_wallet',ar==null?'\u2014':usd(ar),tt('arTotal')],['how_to_reg',ad?ad.edApplications.filter(a=>!['enrolled'].includes(a.stage)&&a.decision!=='declined').length:'\u2014',tt('inPipeline')]])+`
  <div class="cols"><section class="section">${secH(et('needsAttn'))}${list(attnItems().map(li))||MH.emptyView('task_alt',tt('allClear'),tt('allClearSub'))}</section>
  ${hasAcademy()?`<section class="section">${secH(et('bellToday'),btn('text','ed_area','calendar_view_week',tt('a_sch'),{v:'sch'}))}<div class="list ed_bell">${BELL.map(b=>`<div class="li ed_bl ${b[0]==='dh'?'dh':''}"><span class="num t-label-l ed_bt1">${b[1]}${b[2]?'\u2013'+b[2]:''}</span><span class="grow t-body-m">${b[0]==='dh'?ms('mosque','sm')+' ':''}${esc(bellName(b[0]))}</span></div>`).join('')}</div></section>`:''}</div>
@@ -238,7 +242,7 @@ const decTag=a=>a.decision==='waitlist'?tg('warn',tt('waitlisted')):a.decision==
 const seats=a=>{if(a.programKind!=='academy'||a.gradeLevel==null)return null;const cap=Math.max(16,...X().sections.filter(s=>s.gradeLevel===a.gradeLevel).map(s=>s.capacity));return cap-inGrade(a.gradeLevel).length};
 const wlPos=a=>apps().filter(x=>x.decision==='waitlist'&&x.programKind===a.programKind&&x.gradeLevel===a.gradeLevel).sort((x,y)=>String(x.createdAt).localeCompare(String(y.createdAt))).indexOf(a)+1;
 AV.adm=()=>{const w_=need('adm');const tab=ui('adm','pipe');const head_=areaHead('adm',btn('outlined','ed_newApp','visibility',tt('openForm'),{pub:1})+E(canE(),btn('filled','ed_newApp','person_add',tt('newApp'))),tt('admSub'));if(w_)return head_+w_;
- const A=apps();return head_+tabsK('adm',[['pipe',tt('pipeline'),A.filter(a=>a.stage==='new').length],['wl',tt('waitlist'),A.filter(a=>a.decision==='waitlist').length],['re',tt('reenroll')]],tab)+({pipe:admPipe,wl:admWl,re:admRe}[tab])()};
+ pendingApp();const A=apps();return head_+tabsK('adm',[['pipe',tt('pipeline'),A.filter(a=>a.stage==='new').length],['wl',tt('waitlist'),A.filter(a=>a.decision==='waitlist').length],['re',tt('reenroll')]],tab)+({pipe:admPipe,wl:admWl,re:admRe}[tab])()};
 function admPipe(){const A=apps();if(!A.length)return MH.emptyView('how_to_reg',tt('noApps'),tt('noAppsSub'),btn('tonal','ed_newApp','visibility',tt('openForm'),{pub:1}));const by=k=>A.filter(a=>a.stage===k);
  return `<div class="ed_funnel">${STAGES.map((k,i)=>`<div class="ed_fs"><b class="num">${by(k).length}</b><span class="t-label-m">${et('stg_'+k)}</span></div>${i<5?ms('chevron_right','flip muted'):''}`).join('')}</div>
  <div class="ed_board">${STAGES.map(k=>`<section class="ed_col"><div class="ed_colh"><span class="t-title-s">${et('stg_'+k)}</span><span class="tag neutral num">${by(k).length}</span></div>${by(k).map(a=>`<button class="ed_kc st" data-act="ed_app" data-id="${a.id}"><div class="t-body-l">${esc(a.childName)}</div><div class="t-body-s muted">${esc(appFor(a))} \u00b7 ${esc(a.schoolYear)}</div><div class="ed_meta">${decTag(a)}${a.source==='web'?tg('info',tt('src_web')):''}${a.stage==='contract'?tg(a.depositPaid?'ok':'warn',a.depositPaid?tt('depPaid'):tt('depDue')):''}</div></button>`).join('')||`<div class="t-body-s muted ed_ce">${et('noRows')}</div>`}</section>`).join('')}</div>`}
@@ -251,12 +255,13 @@ function appDlg(id){const a=apps().find(x=>x.id===id);if(!a)return;const si=STAG
   if(a.stage==='new'){body=`<div class="form ed_form" style="margin-top:12px">${tf('ed_asmD',tt('asmDate'),iso(addDays(today(),7)),{type:'date'})}</div>`;act=btn('filled','ed_asmSched','event',tt('schedAsm'),{id})}
   if(a.stage==='assessment'){body=`<div class="form ed_form" style="margin-top:12px">${tf('ed_asmScore',tt('asmScore'),a.assessScore??'',{type:'number',a:'inputmode="numeric" min="0" max="100"',help:tt('asmScoreHelp')})}${ta('ed_asmNotes',tt('asmNotes'),a.assessNotes||'')}</div>`;act=btn('filled','ed_asmSave',null,tt('saveResult'),{id})}
   if(a.stage==='decision'){act=btn('text','ed_decide',null,tt('decline'),{id,v:'declined'})+(a.decision!=='waitlist'?btn('outlined','ed_decide',null,tt('toWaitlist'),{id,v:'waitlist'}):'')+btn('filled','ed_decide',null,tt('accept'),{id,v:'accepted'},S!=null&&S<=0);if(S!=null&&S<=0)body=note('event_seat',et('noSeats'))}
-  if(a.stage==='contract'){body=`<div style="margin-top:12px">${ck('con_signed',tt('conSigned'),a.contractSigned)}${ck('con_dep',tt('conDep'),a.depositPaid)}</div>`;act=btn('outlined','ed_conSave',null,tt('save'),{id})+btn('filled','ed_enrollDlg','how_to_reg',tt('enroll'),{id})}}
+  if(a.stage==='contract'){body=`<div style="margin-top:12px">${ck('con_signed',tt('conSigned'),a.contractSigned)}${ck('con_dep',tt('conDep'),a.depositPaid)}</div>`;act=btn('outlined','ed_conSave',null,tt('save'),{id})+btn('filled','ed_enrollWz','how_to_reg',tt('enroll'),{id})}}
  if(a.stage==='enrolled'&&a.student)act=btn('filled','ed_open',null,tt('openProfile'),{k:'stu',id:a.student.id,a:'stu'});
  openDlg(head(esc(a.childName))+`<div class="dlg-body ed_dlg"><div class="ed_steps2">${step}</div><div class="ed_meta" style="margin:12px 0">${tg(stageTone[a.stage],tt('stg_'+a.stage))}${decTag(a)}${tg('neutral',a.schoolYear)}</div>
  ${kvs([['school',tt('applyingFor'),esc(appFor(a))+(S!=null?' \u00b7 '+et('seatsN',{n:Math.max(0,S)}):'')],a.birthDate?['cake',tt('dob'),esc(fMDY(pd(a.birthDate)))]:null,['person',tt('guardian'),esc(a.guardianName)],['call',tt('phone'),`<span dir="ltr">${esc(a.phone)}</span>`],a.email?['mail',tt('email'),`<span dir="ltr">${esc(a.email)}</span>`]:null,
   ['event',tt('received'),esc(fMDY(new Date(a.createdAt)))],['campaign',tt('source'),et('src_'+a.source)],a.prevSchool?['history_edu',tt('prevSchool'),esc(a.prevSchool)]:null,a.notes?['notes',tt('notesOpt'),esc(a.notes)]:null,
-  a.assessScore!=null?['quiz',tt('asmResult'),esc(a.assessScore+'/100')+(a.assessNotes?' \u00b7 '+esc(a.assessNotes):'')]:null,a.assessOn&&a.stage==='assessment'?['event',tt('asmDate'),esc(fFull(pd(a.assessOn)))]:null])}${body}</div>${act?foot(act):''}`)}
+  a.assessScore!=null?['quiz',tt('asmResult'),esc(a.assessScore+'/100')+(a.assessNotes?' \u00b7 '+esc(a.assessNotes):'')]:null,a.assessOn&&a.stage==='assessment'?['event',tt('asmDate'),esc(fFull(pd(a.assessOn)))]:null])}${body}
+ <div style="margin-top:16px">${wfCard('application',a.id,a.childName)}${MH.files.attach({module:'education',entity:'application',entityId:a.id,title:tt('appDocs'),sensitive:true})}</div></div>${act?foot(act):''}`)}
 const appVars=(a,o)=>({id:a.id,stage:a.stage,decision:a.decision||null,assessOn:a.assessOn||null,assessScore:a.assessScore??null,assessNotes:a.assessNotes||null,contractSigned:!!a.contractSigned,depositPaid:!!a.depositPaid,...o});
 const appById=id=>apps().find(x=>x.id===id);
 ACT.ed_app=d=>appDlg(d.id);
@@ -266,19 +271,8 @@ ACT.ed_asmSave=async(d,el)=>{const v=val('ed_asmScore'),n=+v;if(v===''||!(n>=0&&
  const a=appById(d.id);await save('EdUpdateApplication',appVars(a,{stage:'decision',assessScore:n,assessNotes:val('ed_asmNotes')||null}),el,tt('resultSaved'));};
 ACT.ed_decide=async(d,el)=>{const a=appById(d.id);await save('EdUpdateApplication',appVars(a,{stage:d.v==='accepted'?'contract':'decision',decision:d.v}),el,tt('decided',{c:a.childName,s:tt(d.v==='accepted'?'accepted':d.v==='waitlist'?'waitlisted':'declined')}));};
 ACT.ed_conSave=async(d,el)=>{const a=appById(d.id);await save('EdUpdateApplication',appVars(a,{contractSigned:ckV('con_signed'),depositPaid:ckV('con_dep')}),el,tt('saved'));};
-/* enrolling an accepted applicant creates the student, in an existing or a new family */
-function enrollDlg(id,v={},e={}){const a=appById(id);const parts=a.childName.trim().split(/\s+/);v.first=v.first??parts[0];v.last=v.last??(parts.slice(1).join(' ')||parts[0]);v.fam=v.fam||'new';
- const fams=X().families;openDlg(head(et('enroll'))+`<div class="dlg-body ed_dlg"><div class="t-body-m muted">${esc(a.childName)} \u00b7 ${esc(appFor(a))}</div><div class="form ed_form" style="padding-top:12px">
- <div class="row2">${tf('ed_enF',tt('firstName'),v.first,{err:e.first})}${tf('ed_enL',tt('lastName'),v.last,{err:e.last})}</div>
- ${sel('ed_enFam',tt('family'),[['new',tt('newFamily',{n:a.guardianName})],...fams.map(f=>[f.id,famName(f)])],v.fam,{help:tt('famHelp')})}
- ${a.programKind!=='academy'?sel('ed_enSec',tt('class'),[['',tt('noneYet')],...X().sections.filter(s=>prog(s.prog)&&prog(s.prog).kind===a.programKind).map(s=>[s.id,s.name])],v.sec||''):''}</div></div>${foot(cancelB()+btn('filled','ed_enrollSave','how_to_reg',tt('enroll'),{id}))}`)}
-ACT.ed_enrollDlg=async(d,el)=>{const a=appById(d.id);const cs=ckV('con_signed'),dp=ckV('con_dep');if(!cs||!dp){snack(tt('needContract'),'error');return}
- if(!a.contractSigned||!a.depositPaid){const r=await MH.mutate('EdUpdateApplication',appVars(a,{contractSigned:true,depositPaid:true}),{btn:el});if(!r)return;a.contractSigned=true;a.depositPaid=true}enrollDlg(d.id)};
-ACT.ed_enrollSave=async(d,el)=>{const a=appById(d.id);const v={first:val('ed_enF'),last:val('ed_enL'),fam:val('ed_enFam'),sec:val('ed_enSec')},e={};if(!v.first)e.first=tt('e_name');if(!v.last)e.last=tt('e_name');if(Object.keys(e).length)return enrollDlg(d.id,v,e);
- let fid=v.fam;el.disabled=true;
- if(fid==='new'){const r=await MH.mutate('EdCreateFamily',{name:v.last,address:null,carTag:null,plan:a.programKind==='academy'?'p10':'none',guardianName:a.guardianName,relation:'guardian',phone:a.phone,email:a.email||null},{btn:el});if(!r)return;fid=r.edFamily_insert.id}
- const r2=await MH.mutate('EdEnrollApplication',{id:a.id,familyId:fid,firstName:v.first,lastName:v.last,gradeLevel:a.programKind==='academy'?a.gradeLevel:null,birthDate:a.birthDate||null,status:a.schoolYear===schoolYearOf(today())?'active':'incoming',enrolledOn:iso(today())},{btn:el,success:tt('enrolledMsg',{c:a.childName}),icon:'how_to_reg'});
- if(r2&&v.sec)await MH.mutate('EdAddToSection',{sectionId:v.sec,studentId:r2.edStudent_insert.id},{});if(r2){closeMine(el);refresh()}};
+/* enrolling an accepted applicant is a guided wizard (96-guided.js): student, family, classes, contract and deposit, review */
+ACT.ed_enrollDlg=(d,el)=>ACT.ed_enrollWz(d,el);
 /* application form: public (EdSubmitApplication, insert only) or office entry */
 function appForm(v={},e={},pub){st.ui.formPub=pub;v.p=v.p||'academy';v.g=v.g??'0';v.y=v.y||nextYear();
  openDlg(head(pub?et('pubTitle'):et('newApp'))+`<div class="dlg-body ed_dlg">${pub?`<div class="ed_pubhead">${lead('mosque','pri')}<div><div class="t-title-m">${esc(MH.org?MH.org.name:'')}</div><div class="t-body-m">${et('pubIntro')}</div></div></div>${note('link',et('pubLinkSoon'))}`:''}
@@ -322,13 +316,14 @@ function stuFams(){const F=X().families;if(!F.length)return MH.emptyView('family
 const famListH=()=>{const q=ui('fq','').toLowerCase();const r=X().families.filter(f=>!q||(f.name+' '+f.g.map(g=>g.name).join(' ')).toLowerCase().includes(q));return list(r.map(f=>row(av(f.name),esc(famName(f)),esc(f.kids.map(k=>k.firstName+(k.gradeLevel!=null?' ('+gShort(k.gradeLevel)+')':'')).join(', ')||tt('noKids')),f.carTag?`<span class="t-label-m muted num">#${esc(f.carTag)}</span>`:'','ed_open',{k:'fam',id:f.id})))||MH.emptyView('search_off',tt('noFamMatch'),'')};
 /* student profile */
 PG.stu=pg=>{const s=stu(pg.id);if(!s)return backBar(et('a_stu'))+MH.emptyView('person_off',tt('notFound'),'');LD.sens();LD.att();LD.gr();LD.com();let tab=pg.x||'ov';if(tab==='health'&&!canE())tab='ov';const F=fam(s.fam);
- const tabs=[['ov',tt('st_ov')],['fam',tt('st_fam')]];if(canE())tabs.push(['health',tt('st_health')]);tabs.push(['cls',tt('st_cls')],['att',tt('st_att')]);if(s.gradeLevel!=null)tabs.push(['grades',tt('st_grades')]);tabs.push(['beh',tt('st_beh')]);
+ const tabs=[['ov',tt('st_ov')],['fam',tt('st_fam')]];if(canE())tabs.push(['health',tt('st_health')]);tabs.push(['cls',tt('st_cls')],['att',tt('st_att')]);if(s.gradeLevel!=null)tabs.push(['grades',tt('st_grades')]);tabs.push(['beh',tt('st_beh')],['docs',tt('st_docs')]);
  return backBar(esc(s.name),esc(stuLine(s)),E(canE(),btn('tonal','ed_stuDlg','edit',tt('edit'),{id:s.id})))+
  `<div class="card outlined ed_prof">${av(s.name,'ed_avl')}<div style="flex:1;min-width:0"><div class="t-title-l">${esc(s.name)}</div><div class="t-body-m muted">${s.birthDate?et('dobL',{d:fMDY(pd(s.birthDate))})+' \u00b7 ':''}${s.enrolledOn?et('since',{d:fMDY(pd(s.enrolledOn))}):''}</div><div class="ed_meta">${stuProgs(s).map(p=>tg('info',p.name)).join('')}${s.status!=='active'?tg('warn',tt('st_'+s.status)):''}${alertTags(s)}</div></div></div>
- ${SX()&&SX().CU[s.id]?note('gavel',esc(SX().CU[s.id]),'ed_warnn'):''}${tabsH('ed_stab',tabs,tab)}<div id="ed_stp">${({ov:stOv,fam:stFam,health:stHealth,cls:stCls,att:stAtt,grades:stGrades,beh:stBeh}[tab]||stOv)(s,F)}</div>`};
+ ${SX()&&SX().CU[s.id]?note('gavel',esc(SX().CU[s.id]),'ed_warnn'):''}${tabsH('ed_stab',tabs,tab)}<div id="ed_stp">${({ov:stOv,fam:stFam,health:stHealth,cls:stCls,att:stAtt,grades:stGrades,beh:stBeh,docs:stDocs}[tab]||stOv)(s,F)}</div>`};
+const stDocs=s=>docs('student',s.id,tt('stuDocs'),true,tt('stuDocsHelp'));
 ACT.ed_stab=d=>{top().x=d.v;render()};
 const stOv=(s,F)=>`<div class="cols"><div>${kvs([s.birthDate?['cake',tt('dob'),esc(fMDY(pd(s.birthDate)))]:null,s.gender?['wc',tt('gender'),et(s.gender==='m'?'male':'female')]:null,s.gradeLevel!=null?['class',tt('grade'),esc(gName(s.gradeLevel))]:null,F&&F.address?['home',tt('address'),esc(F.address)]:null,F&&F.carTag?['directions_car',tt('carTag'),'#'+esc(F.carTag)]:null])}</div>
- <div><div class="t-title-s" style="margin:10px 0 8px">${et('notes')}</div>${s.notes?card(`<div class="t-body-m ed_pre">${esc(s.notes)}</div>`):MH.emptyView('sticky_note_2',tt('noNotes'),tt('noNotesSub'))}</div></div>`;
+ <div><div class="t-title-s" style="margin:10px 0 8px">${et('notes')}</div>${s.notes?card(`<div class="t-body-m ed_pre">${esc(s.notes)}</div>`):MH.emptyView('sticky_note_2',tt('noNotes'),tt('noNotesSub'))}</div></div>${wfCard('student',s.id,s.name)}`;
 const relL=r=>tt('rel_'+r);
 function stFam(s,F){const S_=SX();const pk=S_?(S_.PK[s.id]||[]):null;
  return `<section class="section" style="margin-top:0">${secH(et('guardians'),E(canE()&&F,btn('text','ed_gDlg','person_add',tt('addGuardian'),{id:F&&F.id})))}${list((F?F.g:[]).map(g=>row(av(g.name),esc(g.name),esc(relL(g.relation))+(g.phone?` \u00b7 <span dir="ltr">${esc(g.phone)}</span>`:''),'','','',g.email?`<div class="t-body-s muted ed_ell" dir="ltr">${esc(g.email)}</div>`:'')))||MH.emptyView('person_off',tt('noGuardians'),'')}</section>
@@ -356,7 +351,8 @@ function stBeh(s){const mer=ready('com')?ready('com').edMerits.filter(m=>m.stude
 PG.fam=pg=>{const F=fam(pg.id);if(!F)return backBar(et('families'))+MH.emptyView('person_off',tt('notFound'),'');LD.bill();
  return backBar(esc(famName(F)),esc(F.address||''),E(canE(),btn('outlined','ed_famDlg','edit',tt('edit'),{id:F.id}))+btn('tonal','ed_open','receipt_long',tt('statement'),{k:'stmt',id:F.id}))+
  `<section class="section" style="margin-top:0">${secH(et('children'),E(canE(),btn('text','ed_stuDlg','person_add',tt('addStu'),{fam:F.id})))}${list(F.kids.map(s=>stuRow(s)))||MH.emptyView('child_care',tt('noKids'),'')}</section><section class="section">${secH(et('guardians'),E(canE(),btn('text','ed_gDlg','person_add',tt('addGuardian'),{id:F.id})))}${list(F.g.map(g=>row(av(g.name),esc(g.name),esc(relL(g.relation))+(g.phone?` \u00b7 <span dir="ltr">${esc(g.phone)}</span>`:''))))}</section>
- <section class="section">${secH(et('a_bill'))}${BX()?card(`<div class="section-h"><span>${et('balance')}</span><b class="num t-title-l">${usd(BX().acct(F.id).bal)}</b></div><div class="t-body-m muted">${et('plan_'+F.plan)}</div>`):MH.loadingView()}</section>`};
+ <section class="section">${secH(et('a_bill'))}${BX()?card(`<div class="section-h"><span>${et('balance')}</span><b class="num t-title-l">${usd(BX().acct(F.id).bal)}</b></div><div class="t-body-m muted">${et('plan_'+F.plan)}</div>`):MH.loadingView()}</section>
+ ${wfCard('family',F.id,famName(F))}${docs('family',F.id,tt('famDocs'),true,tt('famDocsHelp'))}`};
 /* dialogs */
 function stuDlg(id,v,e={},famPre){const s=id?stu(id):null;v=v||(s?{first:s.firstName,last:s.lastName,g:s.gradeLevel??'',gender:s.gender||'',dob:s.birthDate||'',status:s.status,notes:s.notes||'',fam:s.fam}:{fam:famPre||'new',g:'',status:'active'});
  const fams=X().families;openDlg(head(s?et('editStu'):et('addStu'))+`<div class="dlg-body ed_dlg"><div class="form ed_form" style="padding-top:8px"><div class="row2">${tf('ed_sF',tt('firstName'),v.first,{err:e.first,a:'data-autofocus maxlength="80"'})}${tf('ed_sL',tt('lastName'),v.last,{err:e.last,a:'maxlength="80"'})}</div>
@@ -409,16 +405,16 @@ ACT.ed_secRemove=(d,el)=>save('EdRemoveFromSection',{sectionId:d.sec,studentId:d
 
 /* ---------- academics: programs, classes, grading periods, subjects ---------- */
 AV.acad=()=>{const tab=ui('acad','prog');return areaHead('acad','',tt('acadSub'))+tabsK('acad',[['prog',tt('programs')],['sec',tt('sectionsT')],['yr',tt('gradingPeriods')],['crs',tt('courses')]],tab)+({prog:acProgs,sec:acSecs,yr:acYear,crs:acCourses}[tab]||acProgs)()};
-function acProgs(){const P_=X().programs;const add=E(canM(),btn('filled','ed_progDlg','add',tt('addProg')));if(!P_.length)return MH.emptyView('account_tree',tt('noProg'),tt('noProgSub'),add);
+function acProgs(){const P_=X().programs;const add=E(canM(),btn('filled','ed_progDlg','add',tt('addProg')));if(!P_.length)return MH.onboardingCard('education')+MH.emptyView('account_tree',tt('noProg'),tt('noProgSub'),E(canM(),`<div class="btn-row">${btn('filled','ed_yearWz','auto_fix_high',tt('yearWz'))}${btn('outlined','ed_progDlg','add',tt('addProg'))}</div>`));
  return `<div class="btn-row" style="margin-bottom:12px">${add}</div><div class="fund-grid">${P_.map(p=>{const ss=X().sections.filter(s=>s.prog===p.id);const n=p.kind==='academy'?acad().length:new Set(ss.flatMap(s=>roster(s.id).map(x=>x.id))).size;
  return `<article class="fund-card"><div class="top">${lead(PKICON[p.kind]||'category','pri')}<div style="min-width:0;flex:1"><div class="t-title-m">${esc(p.name)}</div><div class="t-body-s muted">${et('pk_'+p.kind)}</div></div>${E(canM(),ibtn('ed_progDlg','edit',tt('edit'),{id:p.id}))}</div>${p.schedule?`<div class="meta">${ms('schedule')}${esc(p.schedule)}</div>`:''}<div class="fund-foot"><span class="t-label-l num">${et('nStu',{n})}</span><span class="t-body-s muted" style="margin-inline-start:auto">${et('nSecs',{n:ss.length})}${p.monthlyFeeCents?' \u00b7 '+usd(p.monthlyFeeCents)+et('perMonth'):''}</span></div></article>`}).join('')}</div>`}
 function acSecs(){const S_=X().sections;const add=E(canE()&&X().programs.length,btn('filled','ed_secDlg','add',tt('addSec')));
  if(!X().programs.length)return MH.emptyView('class',tt('noSec'),tt('needProg'),E(canM(),btn('filled','ed_progDlg','add',tt('addProg'))));if(!S_.length)return MH.emptyView('class',tt('noSec'),tt('noSecSub'),add);
  const pf=ui('secp','all');return `<div class="ed_tools" style="margin-bottom:12px">${chipsK('secp',[['all',tt('all')],...X().programs.map(p=>[p.id,p.name])],pf)}${add}</div>`+list(S_.filter(s=>pf==='all'||s.prog===pf).sort((a,b)=>(a.gradeLevel??99)-(b.gradeLevel??99)||a.name.localeCompare(b.name)).map(secRow))}
 const secRow=s=>row(lead(course(s.subject).icon,isAcad(s)?'pri':'ter'),esc(s.name),[s.tch&&staffBy(s.tch)?esc(staffBy(s.tch).name):et('noTeacher'),s.room?esc(tt('room',{n:s.room})):'',s.period?et('periodN',{n:s.period}):''].filter(Boolean).join(' \u00b7 '),`<span class="t-label-m muted num">${roster(s.id).length}/${s.capacity}</span>`,'ed_open',{k:'sec',id:s.id,a:'acad'});
-function acYear(){const T_=X().terms;const add=E(canM(),btn('filled','ed_termDlg','add',tt('addTerm')));if(!T_.length)return MH.emptyView('date_range',tt('noTerms'),tt('noTermsSub'),add);
+function acYear(){const T_=X().terms;const add=E(canM(),btn('filled','ed_yearWz','auto_fix_high',tt('yearWz'))+btn('outlined','ed_termDlg','add',tt('addTerm')));if(!T_.length)return MH.emptyView('date_range',tt('noTerms'),tt('noTermsSub'),`<div class="btn-row">${add}</div>`);
  const st_=x=>today()>pd(x.endsOn)?'closed':today()>=pd(x.startsOn)?'cur':'up';
- return `<div class="btn-row" style="margin-bottom:12px">${add}</div>`+list(T_.map(x=>row(lead('date_range',st_(x)==='cur'?'pri':'lo'),esc(x.name)+' \u00b7 '+esc(x.schoolYear),esc(fMD(pd(x.startsOn)))+' \u2013 '+esc(fMDY(pd(x.endsOn))),tg({closed:'neutral',cur:'ok',up:'info'}[st_(x)],tt('ts_'+st_(x)))+E(canM(),ibtn('ed_termDel','delete',tt('remove'),{id:x.id})))))+
+ return `<div class="btn-row" style="margin-bottom:12px">${add}</div>`+list(T_.map(x=>row(lead('date_range',st_(x)==='cur'?'pri':'lo'),esc(x.name)+' \u00b7 '+esc(x.schoolYear),esc(fMD(pd(x.startsOn)))+' \u2013 '+esc(fMDY(pd(x.endsOn))),(x.finalizedAt?tg('ok',tt('finalized'),'lock')+E(canM(),btn('text','ed_reopen',null,tt('reopen'),{id:x.id})):tg({closed:'neutral',cur:'ok',up:'info'}[st_(x)],tt('ts_'+st_(x)))+E(canM()&&st_(x)!=='up',btn('text','ed_closeWz',null,tt('closeShort'),{id:x.id})))+E(canM(),ibtn('ed_termDel','delete',tt('remove'),{id:x.id})))))+
  `<section class="section">${secH(et('gradeScales'))}<div class="grid ed_g2">${card(`<div class="t-title-s">${et('letterScale')}</div><div class="t-body-s muted">${et('letterFor')}</div><div class="ed_scale">${LETTERS.map(([m,l])=>`<span><b>${l}</b> ${m}%+</span>`).join('')}</div>`)}${card(`<div class="t-title-s">${et('sbgScale')}</div><div class="t-body-s muted">${et('sbgFor')}</div>${[4,3,2,1].map(n=>`<div class="t-body-m"><b class="num">${n}</b> \u00b7 ${eL(SBGN[n])}</div>`).join('')}`)}</div></section>`}
 const acCourses=()=>note('info',et('crsHelp'))+list(COURSES.filter(c=>c.id!=='OTH').map(c=>row(lead(c.icon,c.isl?'ter':'pri'),eL(c.name),Object.entries(DEFW[c.id]||DEFW.def).map(([k,wt])=>L(CATN[k])+' '+wt+'%').join(' \u00b7 '),c.isl?tg('info',tt('islamicCore')):tg('neutral',tt('coreSubj')))));
 /* section page */
@@ -426,7 +422,8 @@ PG.sec=pg=>{const s=sec(pg.id);if(!s)return backBar(et('sectionsT'))+MH.emptyVie
  return backBar(esc(s.name),esc(p?p.name:'')+(s.tch&&staffBy(s.tch)?' \u00b7 '+esc(staffBy(s.tch).name):''),E(canE(),btn('outlined','ed_secDlg','edit',tt('edit'),{id:s.id})))+
  kvs([['schedule',tt('schedule'),s.period?et('periodN',{n:s.period})+' \u00b7 '+esc(periodTime(s.period)):esc(p&&p.schedule||tt('notScheduled'))],['meeting_room',tt('roomL'),esc(s.room||'\u2014')],['groups',tt('enrolledL'),et('stuOf',{a:r.length,b:s.capacity})]])+(cv?note('person_alert',cv.sub&&staffBy(cv.sub)?et('coveredToday',{n:staffBy(cv.sub).name}):et('needsSubToday'),cv.sub?'':'ed_warnn'):'')+
  `<div class="btn-row" style="margin:8px 0 4px">${E(canE()&&r.length,btn('filled','ed_take','fact_check',tt('takeAtt'),{id:s.id}))}${isAcad(s)?btn('tonal','ed_open','grading',tt('a_gb'),{k:'gb',id:s.id}):''}${E(canE(),btn('outlined','ed_annDlg','campaign',tt('msgParents'),{aud:'section:'+s.id}))}</div>
- <section class="section">${secH(et('roster'),E(canE()&&!isAcad(s),btn('text','ed_rosterDlg','person_add',tt('addStuToClass'),{id:s.id})))}${list(r.map(x=>stuRow(x,E(canE()&&!isAcad(s),btn('text','ed_secRemove',null,tt('remove'),{sec:s.id,id:x.id})))))||MH.emptyView('groups',tt('emptyRoster'),isAcad(s)?tt('emptyRosterAc',{g:gName(s.gradeLevel)}):tt('emptyRosterProg'))}</section>`};
+ <section class="section">${secH(et('roster'),E(canE()&&!isAcad(s),btn('text','ed_rosterDlg','person_add',tt('addStuToClass'),{id:s.id})))}${list(r.map(x=>stuRow(x,E(canE()&&!isAcad(s),btn('text','ed_secRemove',null,tt('remove'),{sec:s.id,id:x.id})))))||MH.emptyView('groups',tt('emptyRoster'),isAcad(s)?tt('emptyRosterAc',{g:gName(s.gradeLevel)}):tt('emptyRosterProg'))}</section>
+ ${wfCard('class',s.id,s.name)}${docs('class',s.id,tt('secDocs'),false,tt('secDocsHelp'))}`};
 const periodTime=n=>{const b=BELL.find(x=>x[0]==='p'+n);return b?'\u2066'+b[1]+'\u2013'+b[2]+'\u2069':''};
 function rosterDlg(id){const s=sec(id);const inS=new Set(roster(id).map(x=>x.id));const opts=active().filter(x=>!inS.has(x.id));
  openDlg(head(et('addStuToClass'))+`<div class="dlg-body ed_dlg"><div class="t-body-m muted">${esc(s.name)}</div>${opts.length?list(opts.map(x=>`<button class="li st" data-act="ed_secAdd" data-id="${x.id}" data-sec="${id}">${av(x.name)}<span class="grow"><div class="t-body-l">${esc(x.name)}</div><div class="t-body-m muted">${esc(stuLine(x))}</div></span></button>`)):MH.emptyView('groups',tt('noStuYet'),tt('noStuSub'))}</div>`)}
@@ -434,10 +431,10 @@ ACT.ed_rosterDlg=d=>rosterDlg(d.id);
 function progDlg(id,v,e={}){const p=id?prog(id):null;v=v||(p?{n:p.name,k:p.kind,s:p.schedule||'',f:p.monthlyFeeCents/100}:{k:'academy',f:0});
  openDlg(head(p?et('editProg'):et('addProg'))+`<div class="dlg-body ed_dlg"><div class="form ed_form" style="padding-top:8px">${tf('ed_pgN',tt('progName'),v.n,{err:e.n,a:'data-autofocus maxlength="80"',help:tt('progNameHelp')})}${sel('ed_pgK',tt('kind'),PKINDS.map(k=>[k,tt('pk_'+k)]),v.k)}
  ${tf('ed_pgS',tt('schedule'),v.s,{help:tt('schedHelp')})}${tf('ed_pgF',tt('monthlyFee'),v.f,{type:'number',err:e.f,a:'inputmode="decimal" min="0" step="1"',help:tt('feeHelp')})}</div></div>${foot(cancelB()+btn('filled','ed_progSave',null,tt('save'),{id:id||''}))}`)}
-ACT.ed_progDlg=d=>progDlg(d.id||null);
+ACT.ed_progDlg=d=>{if(!needM())return;progDlg(d.id||null)};
 ACT.ed_progSave=(d,el)=>{const v={n:val('ed_pgN'),k:val('ed_pgK'),s:val('ed_pgS'),f:val('ed_pgF')},e={};if(!v.n)e.n=tt('e_name');const f=+v.f;if(v.f===''||!(f>=0))e.f=tt('e_amount0');if(Object.keys(e).length)return progDlg(d.id||null,v,e);
  const vars={name:v.n,kind:v.k,schedule:v.s||null,monthlyFeeCents:cents(f)};return d.id?save('EdUpdateProgram',{id:d.id,...vars},el,tt('saved')):save('EdCreateProgram',vars,el,tt('progAdded'))};
-function secDlg(id,v,e={}){const s=id?sec(id):null;v=v||(s?{p:s.prog,n:s.name,su:s.subject,g:s.gradeLevel??'',t:s.tch||'',r:s.room||'',pe:s.period||'',c:s.capacity}:{p:X().programs[0].id,su:'MTH',g:'',c:16});
+function secDlg(id,v,e={}){const s=id?sec(id):null;const lp=st.ui.lastSec||{};v=v||(s?{p:s.prog,n:s.name,su:s.subject,g:s.gradeLevel??'',t:s.tch||'',r:s.room||'',pe:s.period||'',c:s.capacity}:{p:prog(lp.p)?lp.p:X().programs[0].id,su:lp.su||'MTH',g:lp.g??'',c:lp.c||16});
  const isA=prog(v.p)&&prog(v.p).kind==='academy';
  openDlg(head(s?et('editSec'):et('addSec'))+`<div class="dlg-body ed_dlg"><div class="form ed_form" style="padding-top:8px">${s?'':sel('ed_scP',tt('program'),X().programs.map(p=>[p.id,p.name]),v.p)}
  ${tf('ed_scN',tt('className'),v.n,{err:e.n,a:'data-autofocus maxlength="80"',help:tt('classNameHelp')})}
@@ -449,9 +446,9 @@ ACT.ed_secDlg=d=>{if(!X().programs.length){snack(tt('needProg'),'error');return}
 ACT.ed_secSave=(d,el)=>{const v={p:val('ed_scP'),n:val('ed_scN'),su:val('ed_scSu'),g:val('ed_scG'),t:val('ed_scT'),r:val('ed_scR'),pe:val('ed_scPe'),c:val('ed_scC')},e={};if(!v.n)e.n=tt('e_name');const c=+v.c;if(!(c>=1&&c<=200))e.c=tt('e_cap');
  if(Object.keys(e).length)return secDlg(d.id||null,{...v,p:v.p||(sec(d.id)||{}).prog},e);const pe=v.pe===''?null:+v.pe;
  if(d.id)return save('EdUpdateSection',{id:d.id,name:v.n,teacherId:v.t||null,room:v.r||null,period:pe,capacity:c},el,tt('saved'));
- const isA=prog(v.p)&&prog(v.p).kind==='academy';return save('EdCreateSection',{programId:v.p,name:v.n,subject:v.su,gradeLevel:isA&&v.g!==''?+v.g:null,teacherId:v.t||null,room:v.r||null,period:pe,capacity:c},el,tt('secAdded'))};
+ const isA=prog(v.p)&&prog(v.p).kind==='academy';st.ui.lastSec={p:v.p,su:v.su,g:v.g,c};return save('EdCreateSection',{programId:v.p,name:v.n,subject:v.su,gradeLevel:isA&&v.g!==''?+v.g:null,teacherId:v.t||null,room:v.r||null,period:pe,capacity:c},el,tt('secAdded'))};
 function termDlg(v={},e={}){openDlg(head(et('addTerm'))+`<div class="dlg-body ed_dlg"><div class="form ed_form" style="padding-top:8px">${tf('ed_tmN',tt('termName'),v.n,{err:e.n,a:'data-autofocus',help:tt('termNameHelp')})}${tf('ed_tmY',tt('schoolYear'),v.y||schoolYearOf(today()),{err:e.y})}<div class="row2">${tf('ed_tmS',tt('startDate'),v.s,{type:'date',err:e.s})}${tf('ed_tmE',tt('endDate'),v.e,{type:'date',err:e.e})}</div></div></div>${foot(cancelB()+btn('filled','ed_termSave',null,tt('save')))}`)}
-ACT.ed_termDlg=()=>termDlg();
+ACT.ed_termDlg=()=>{if(!needM())return;termDlg()};
 ACT.ed_termSave=(d,el)=>{const v={n:val('ed_tmN'),y:val('ed_tmY'),s:val('ed_tmS'),e:val('ed_tmE')},e={};if(!v.n)e.n=tt('e_name');if(!/^\d{4}-\d{2}$/.test(v.y))e.y=tt('e_year');if(!v.s)e.s=tt('e_date');if(!v.e)e.e=tt('e_date');else if(v.s&&v.e<v.s)e.e=tt('e_end');if(Object.keys(e).length)return termDlg(v,e);
  return save('EdCreateTerm',{name:v.n,schoolYear:v.y,startsOn:v.s,endsOn:v.e},el,tt('termAdded'))};
 ACT.ed_termDel=(d,el)=>save('EdDeleteTerm',{id:d.id},el,tt('removed'));
@@ -508,9 +505,9 @@ function pickDlgAtt(){const G=grades().filter(g=>inGrade(g).length);const ss=X()
  ${ss.length?`<div class="t-title-s" style="margin:16px 0 8px">${et('sessions')}</div>${list(ss.map(s=>row(lead(course(s.subject).icon,'ter'),esc(s.name),esc(prog(s.prog)?prog(s.prog).name:''),'','ed_take',{id:s.id})))}`:''}`}</div>`)}
 ACT.ed_take=d=>{if(!ready('att')){LD.att();snack(tt('loadingAtt'),'hourglass_empty');return}if(d.g!=null&&d.g!=='')return attDlg({g:d.g});if(d.id)return attDlg({id:d.id});pickDlgAtt()};
 ACT.ed_allP=()=>{document.querySelectorAll('#ed_attList .ed_seg').forEach(g=>g.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.v==='P');b.setAttribute('aria-checked',b.dataset.v==='P')}));attSum()};
-ACT.ed_saveAtt=async(d,el)=>{const isG=d.g!=null&&d.g!=='';const r=isG?inGrade(+d.g):roster(d.id);const day=attDay();el.disabled=true;let n=0,err=null;
- for(const s of r){const code=segV('a_'+s.id)||'P';try{await MH.db.m('EdMarkAttendance',{studentId:s.id,day,scope:isG?'day':d.id,code});n++}catch(e){err=e;break}}
- refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('attSaved',{n}),'fact_check');render()};
+ACT.ed_saveAtt=async(d,el)=>{const isG=d.g!=null&&d.g!=='';const r=isG?inGrade(+d.g):roster(d.id);const day=attDay();const g=dg();const codes=r.map(s=>[s,segV('a_'+s.id)||'P']);el.disabled=true;let n=0,err=null;
+ for(const [s,code] of codes){try{await MH.db.m('EdMarkAttendance',{studentId:s.id,day,scope:isG?'day':d.id,code});n++}catch(e){err=e;break}}
+ refresh();if(err){el.disabled=false;snack(tt('partSaved',{n,m:codes.length,e:err.message||tt('err')}),'error');render();return}closeOwn(g);snack(tt('attSaved',{n}),'fact_check');render()};
 
 
 
@@ -540,11 +537,12 @@ SEGH.gbt=v=>{st.ui.gbt=v;render()};
 const emptyR=s=>MH.emptyView('groups',tt('emptyRoster'),isAcad(s)?tt('emptyRosterAc',{g:gName(s.gradeLevel)}):tt('emptyRosterProg'));
 function gbSheet(s,term){const A=asgIn(s.id,term);const r=roster(s.id);if(!r.length)return emptyR(s);
  if(!A.length)return MH.emptyView('assignment',tt('noAsg'),tt('noAsgSub'),E(canE(),btn('filled','ed_asgDlg','add',tt('newAsg'),{id:s.id})));const sbg=isSbg(s);
- return `<div class="t-body-s muted" style="margin-bottom:8px">${et(canE()?'sheetHelp':'sheetView')}</div><div class="ed_tbl ed_sheet"><table><thead><tr><th class="ed_stk">${et('student')}</th><th class="num">${et('termGrade')}</th>${A.map(a=>`<th title="${esc(a.title)}"><div class="ed_ah1">${eL(CATN[a.category]||P(a.category,a.category))}</div><div>${esc(a.title)}</div><div class="t-body-s muted num">${esc(fMD(a.due))} \u00b7 ${a.points}</div></th>`).join('')}</tr></thead>
- <tbody>${r.map(x=>{const p=grade(s.id,x.id,term);return `<tr><td class="ed_stk"><button class="ed_link2 st" data-act="ed_open" data-k="stu" data-id="${x.id}" data-x="grades">${esc(x.name)}</button></td><td class="num"><b>${esc(sbg?String(sbgOf(p)):letter(p))}</b> <span class="muted">${pctTxt(p)}</span></td>${A.map(a=>{const c=(GX().sc[a.id]||{})[x.id];const f=c?c.flag:'';
-  return `<td><button class="ed_sc st ${f&&f!=='none'?'f_'+f[0]:''}" data-act="${canE()?'ed_score':'ed_noop'}" data-id="${s.id}" data-a="${a.id}" data-s="${x.id}" aria-label="${esc(x.name)}, ${esc(a.title)}" ${canE()?'':'disabled'}>${c?(f==='exempt'?'EX':f==='missing'?'M':esc(c.score??'\u2014'))+(f==='late'?'<sup>L</sup>':''):'\u2014'}</button></td>`}).join('')}</tr>`}).join('')}</tbody></table></div>
+ const lk=A.map(a=>lockTerm(a.due)).find(Boolean);
+ return `${lk?note('lock',et('lockedNote',{t:lk.name})):''}<div class="t-body-s muted" style="margin-bottom:8px">${et(canE()?'sheetHelp':'sheetView')}</div><div class="ed_tbl ed_sheet"><table><thead><tr><th class="ed_stk">${et('student')}</th><th class="num">${et('termGrade')}</th>${A.map(a=>`<th title="${esc(a.title)}"><div class="ed_ah1">${eL(CATN[a.category]||P(a.category,a.category))}</div><div>${esc(a.title)}</div><div class="t-body-s muted num">${esc(fMD(a.due))} \u00b7 ${a.points}</div></th>`).join('')}</tr></thead>
+ <tbody>${r.map(x=>{const p=grade(s.id,x.id,term);return `<tr><td class="ed_stk"><button class="ed_link2 st" data-act="ed_open" data-k="stu" data-id="${x.id}" data-x="grades">${esc(x.name)}</button></td><td class="num"><b>${esc(sbg?String(sbgOf(p)):letter(p))}</b> <span class="muted">${pctTxt(p)}</span></td>${A.map(a=>{const c=(GX().sc[a.id]||{})[x.id];const f=c?c.flag:'';const ed=canE()&&!lockTerm(a.due);
+  return `<td><button class="ed_sc st ${f&&f!=='none'?'f_'+f[0]:''}" data-act="${ed?'ed_score':'ed_noop'}" data-id="${s.id}" data-a="${a.id}" data-s="${x.id}" aria-label="${esc(x.name)}, ${esc(a.title)}" ${ed?'':'disabled'}>${c?(f==='exempt'?'EX':f==='missing'?'M':esc(c.score??'\u2014'))+(f==='late'?'<sup>L</sup>':''):'\u2014'}</button></td>`}).join('')}</tr>`}).join('')}</tbody></table></div>
  <div class="ed_legend" style="margin-top:8px"><span><i class="ed_sw f_m"></i>${et('flag_missing')}</span><span><i class="ed_sw f_l"></i>${et('flag_late')}</span><span><i class="ed_sw f_e"></i>${et('flag_exempt')}</span></div>`}
-const gbAsg=(s,term)=>list(asgIn(s.id,term).map(a=>{const r=roster(s.id);const sub=r.filter(x=>{const c=(GX().sc[a.id]||{})[x.id];return c&&c.flag!=='missing'}).length;return row(lead(a.due>today()?'assignment':'assignment_turned_in',a.due>today()?'lo':'pri'),esc(a.title),eL(CATN[a.category]||P(a.category,a.category))+' \u00b7 '+et('dueOn',{d:fMD(a.due)})+' \u00b7 '+et('ptsN',{n:a.points}),(a.due>today()?tg('info',tt('upcomingT')):`<span class="t-label-m num muted">${et('scoredN',{a:sub,b:r.length})}</span>`)+E(canM(),ibtn('ed_asgDel','delete',tt('remove'),{id:a.id})))}))||MH.emptyView('assignment',tt('noAsg'),tt('noAsgSub'),E(canE(),btn('filled','ed_asgDlg','add',tt('newAsg'),{id:s.id})));
+const gbAsg=(s,term)=>list(asgIn(s.id,term).map(a=>{const r=roster(s.id);const sub=r.filter(x=>{const c=(GX().sc[a.id]||{})[x.id];return c&&c.flag!=='missing'}).length;return row(lead(a.due>today()?'assignment':'assignment_turned_in',a.due>today()?'lo':'pri'),esc(a.title),eL(CATN[a.category]||P(a.category,a.category))+' \u00b7 '+et('dueOn',{d:fMD(a.due)})+' \u00b7 '+et('ptsN',{n:a.points}),(a.due>today()?tg('info',tt('upcomingT')):`<span class="t-label-m num muted">${et('scoredN',{a:sub,b:r.length})}</span>`)+E(canM()&&!lockTerm(a.due),ibtn('ed_asgDel','delete',tt('remove'),{id:a.id})))}))||MH.emptyView('assignment',tt('noAsg'),tt('noAsgSub'),E(canE(),btn('filled','ed_asgDlg','add',tt('newAsg'),{id:s.id})));
 const gbCat=s=>{const W_=weightsOf(s);return card(`${Object.entries(W_).map(([c,wt])=>`<div class="ed_wrow"><span class="t-body-l">${eL(CATN[c]||P(c,c))}</span><span class="ed_wbar">${bar(wt,100)}</span><b class="num">${wt}%</b></div>`).join('')}<div class="section-h" style="margin-top:12px"><span class="t-body-m muted">${et('wTotal',{n:sum(Object.values(W_))})}</span>${E(canE(),btn('tonal','ed_wDlg','tune',tt('editWeights'),{id:s.id}))}</div>`)};
 function gbFin(s,term){const r=roster(s.id);if(!r.length)return emptyR(s);const sbg=isSbg(s);const ps=r.map(x=>grade(s.id,x.id,term));const dist={};ps.forEach(p=>{if(p==null)return;const k=sbg?String(sbgOf(p)):letter(p)[0];dist[k]=(dist[k]||0)+1});const keys=sbg?['4','3','2','1']:['A','B','C','D','F'];
  return card(hbars(keys.map(k=>[sbg?k+' \u00b7 '+L(SBGN[k]):k,dist[k]||0,r.length,'']),v=>v))+`<section class="section">${list(r.map((x,i)=>row(av(x.name),esc(x.name),pctTxt(ps[i]),`<b class="num t-title-m">${esc(sbg?String(sbgOf(ps[i])):letter(ps[i]))}</b>`)))}</section>`}
@@ -555,13 +553,13 @@ ACT.ed_score=d=>scoreDlg(d.id,d.a,d.s);
 ACT.ed_noop=()=>{};
 ACT.ed_scSave=(d,el)=>{const a=GX().asg.find(x=>x.id===d.a);const f=segV('scf'),raw=val('ed_scS');let s=raw===''?null:+raw;
  if(f==='missing')s=0;else if(f==='exempt')s=null;else if(raw===''||!(s>=0&&s<=a.points*1.2))return scoreDlg(d.id,d.a,d.s,tt('e_score2',{n:a.points}));
- return save('EdSetScore',{assignmentId:d.a,studentId:d.s,score:s,flag:f,comment:val('ed_scC')||null},el,tt('scoreSaved'))};
+ return save('EdSetScore',{assignmentId:d.a,dueOn:a.dueOn,studentId:d.s,score:s,flag:f,comment:val('ed_scC')||null},el,tt('scoreSaved'))};
 function asgDlg(id,v={},e={}){const s=sec(id);const W_=weightsOf(s);openDlg(head(et('newAsg'))+`<div class="dlg-body ed_dlg"><div class="t-body-m muted">${esc(s.name)}</div><div class="form ed_form" style="padding-top:12px">${tf('ed_aN',tt('title'),v.n,{err:e.n,a:'data-autofocus maxlength="120"'})}
  <div class="row2">${sel('ed_aC',tt('category'),Object.keys(W_).map(c=>[c,L(CATN[c]||P(c,c))+' \u00b7 '+W_[c]+'%']),v.c||Object.keys(W_)[0])}${tf('ed_aP',tt('points'),v.p??10,{type:'number',err:e.p,a:'inputmode="numeric" min="1"'})}</div>${tf('ed_aD',tt('dueDate'),v.d||iso(addDays(today(),7)),{type:'date',err:e.d})}</div></div>${foot(cancelB()+btn('filled','ed_asgSave',null,tt('assign'),{id}))}`)}
 ACT.ed_asgDlg=d=>{const id=d.id||(acadSecs()[0]||{}).id;if(!id){snack(tt('noAcSec'),'error');return}if(!ready('gr')){LD.gr();snack(tt('loadingAtt'),'hourglass_empty');return}asgDlg(id)};
-ACT.ed_asgSave=(d,el)=>{const v={n:val('ed_aN'),c:val('ed_aC'),p:val('ed_aP'),d:val('ed_aD')},e={};if(!v.n)e.n=tt('e_title');if(!(+v.p>0))e.p=tt('e_pts');if(!v.d)e.d=tt('e_date');if(Object.keys(e).length)return asgDlg(d.id,v,e);
+ACT.ed_asgSave=(d,el)=>{const v={n:val('ed_aN'),c:val('ed_aC'),p:val('ed_aP'),d:val('ed_aD')},e={};if(!v.n)e.n=tt('e_title');if(!(+v.p>0))e.p=tt('e_pts');if(!v.d)e.d=tt('e_date');else if(lockTerm(pd(v.d)))e.d=tt('e_dueLocked',{t:lockTerm(pd(v.d)).name});if(Object.keys(e).length)return asgDlg(d.id,v,e);
  return save('EdCreateAssignment',{sectionId:d.id,title:v.n,category:v.c,points:Math.round(+v.p),dueOn:v.d},el,tt('asgSaved'),{icon:'assignment'})};
-ACT.ed_asgDel=(d,el)=>save('EdDeleteAssignment',{id:d.id},el,tt('removed'));
+ACT.ed_asgDel=(d,el)=>{const a=GX().asg.find(x=>x.id===d.id);if(!a)return;return save('EdDeleteAssignment',{id:d.id,dueOn:a.dueOn},el,tt('removed'))};
 function wDlg(id,e){const W_=weightsOf(sec(id));const cats=Object.keys(CATN);openDlg(head(et('editWeights'))+`<div class="dlg-body ed_dlg"><p class="t-body-m muted" style="margin-top:0">${et('wHelp')}</p><div class="form ed_form">${cats.map(c=>tf('ed_w_'+c,L(CATN[c])+' (%)',W_[c]??0,{type:'number',a:'inputmode="numeric" min="0" max="100"'})).join('')}${e?`<div class="ed_err">${esc(e)}</div>`:''}</div></div>${foot(cancelB()+btn('filled','ed_wSave',null,tt('save'),{id}))}`)}
 ACT.ed_wDlg=d=>wDlg(d.id);
 ACT.ed_wSave=(d,el)=>{const cats=Object.keys(CATN);const v=cats.map(c=>+val('ed_w_'+c));const t_=sum(v);if(v.some(x=>!(x>=0))||t_!==100)return wDlg(d.id,tt('e_weights',{n:t_}));const W_={};cats.forEach((c,i)=>{if(v[i]>0)W_[c]=v[i]});return save('EdSetWeights',{id:d.id,weights:W_},el,tt('weightsSaved'))};
@@ -580,7 +578,7 @@ const rcDone=(sid,term)=>{const ss=rcSecs(stu(sid));return ss.length&&ss.every(x
 function rcList(){const T_=X().terms;const term=rcTerm();const G=grades().filter(g=>inGrade(g).length);const PS=gbSecs().filter(s=>!isAcad(s)&&roster(s.id).length);
  if(!G.length&&!PS.length)return MH.emptyView('groups',tt('noRcStu'),tt('noRcStuSub'));
  const grp=(lbl,stus,data)=>{const done=stus.filter(s=>rcDone(s.id,term)).length;return `<div class="li">${lead('workspace_premium','pri')}<span class="grow"><div class="t-body-l">${esc(lbl)}</div><div class="t-body-m muted">${et('nStu',{n:stus.length})}</div><div class="ed_meta">${done===stus.length?tg('ok',tt('commentsDone')):tg('warn',tt('commentsN',{a:done,b:stus.length}))}</div></span>${btn('text','ed_rcPick',null,tt('preview'),{...data,t:term.id})}</div>`};
- return `<div style="margin-bottom:12px">${seg('rct',T_.map(x=>[x.id,x.name]),term.id)}</div>${note('info',et('rcPubSoon'))}`+
+ return `<div class="ed_tools" style="margin-bottom:12px">${seg('rct',T_.map(x=>[x.id,x.name]),term.id)}${term.finalizedAt?tg('ok',tt('finalizedOn',{d:fMD(new Date(term.finalizedAt))}),'lock'):E(canM(),btn('tonal','ed_closeWz','task_alt',tt('closePeriod'),{id:term.id}))}</div>${note('info',et('rcPubSoon'))}`+
  (G.length?`<div class="t-title-s" style="margin:4px 0 8px">${et('a_rcAc')}</div>`+list(G.map(g=>grp(gName(g),inGrade(g),{g}))):'')+
  (PS.length?`<div class="t-title-s" style="margin:16px 0 8px">${et('progClassesRc')}</div>`+list(PS.map(s=>grp(s.name,roster(s.id),{p:s.id}))):'')}
 SEGH.rct=v=>{st.ui.rct=v;render()};
@@ -603,9 +601,9 @@ function rcHtml(sid,termId){const s=stu(sid);const term=X().terms.find(x=>x.id==
 PG.rcv=pg=>{const w_=need('gr','att','rec');LD.hz();const s=stu(pg.id);if(!s)return backBar(et('reportCard'))+MH.emptyView('person_off',tt('notFound'),'');const bb=backBar(esc(s.name),et('reportCard'),btn('tonal','ed_print','print',tt('print')));if(w_)return bb+w_;if(!X().terms.length)return bb+MH.emptyView('date_range',tt('noTerms'),tt('noTermsSub'));return bb+rcHtml(pg.id,pg.x)};
 ACT.ed_rcPick=d=>{const S=d.p?roster(d.p):inGrade(+d.g);openDlg(head(et('preview'))+`<div class="dlg-body ed_dlg">${list(S.map(s=>row(av(s.name),esc(s.name),'',rcDone(s.id,X().terms.find(x=>x.id===d.t)||curTerm())?tg('ok',tt('commentsDone')):tg('warn',tt('noComment')),'ed_open',{k:'rcv',id:s.id,x:d.t})))}</div>`)};
 /* gradebook tab: the teacher writes report card comments and conduct and effort ratings for this class */
-function gbCom(s,term){if(!term)return note('info',et('pickTermCom'));const r=roster(s.id);if(!r.length)return emptyR(s);const w_=need('rec');if(w_)return w_;
- return `<div class="t-body-s muted" style="margin-bottom:8px">${et(canE()?'comHelp':'sheetView')} \u00b7 ${esc(term.name)}</div>`+list(r.map(x=>{const e=RX().entry(x.id,s.id,term.id);
-  return row(av(x.name),esc(x.name)+' \u00b7 '+esc(mark(s.id,x.id,term)),e&&e.comment?esc(e.comment.length>90?e.comment.slice(0,90)+'\u2026':e.comment):et('noComment'),e&&(e.conduct||e.effort)?`<span class="t-label-m num muted">${et('conduct')} ${e.conduct||'\u2014'} \u00b7 ${et('effort')} ${e.effort||'\u2014'}</span>`:'',canE()?'ed_rcEntry':'',{id:s.id,s:x.id,t:term.id})}))}
+function gbCom(s,term){if(!term)return note('info',et('pickTermCom'));const r=roster(s.id);if(!r.length)return emptyR(s);const w_=need('rec');if(w_)return w_;const ed=canE()&&!term.finalizedAt;
+ return `${term.finalizedAt?note('lock',et('lockedNote',{t:term.name})):''}<div class="t-body-s muted" style="margin-bottom:8px">${et(ed?'comHelp':'sheetView')} \u00b7 ${esc(term.name)}</div>`+list(r.map(x=>{const e=RX().entry(x.id,s.id,term.id);
+  return row(av(x.name),esc(x.name)+' \u00b7 '+esc(mark(s.id,x.id,term)),e&&e.comment?esc(e.comment.length>90?e.comment.slice(0,90)+'\u2026':e.comment):et('noComment'),e&&(e.conduct||e.effort)?`<span class="t-label-m num muted">${et('conduct')} ${e.conduct||'\u2014'} \u00b7 ${et('effort')} ${e.effort||'\u2014'}</span>`:'',ed?'ed_rcEntry':'',{id:s.id,s:x.id,t:term.id})}))}
 function rcEntryDlg(secId,sid,termId){const e=RX().entry(sid,secId,termId)||{};const x=stu(sid);const p=grade(secId,sid,X().terms.find(t_=>t_.id===termId));
  openDlg(head(et('rcComment'))+`<div class="dlg-body ed_dlg"><div class="t-title-m">${esc(x.name)}</div><div class="t-body-m muted">${esc(sec(secId).name)} \u00b7 ${esc(mark(secId,sid,X().terms.find(t_=>t_.id===termId)))}${p!=null?' \u00b7 '+Math.round(p)+'%':''}</div>
  <div class="form ed_form" style="padding-top:12px">${ta('ed_rcC',tt('comment'),e.comment||'',{help:tt('rcComHelp')})}
@@ -721,7 +719,8 @@ PG.staff=pg=>{const s=staffBy(pg.id);if(!s)return backBar(et('a_stf'))+MH.emptyV
  `<div class="cols"><div>${kvs([s.email?['mail',tt('email'),`<span dir="ltr">${esc(s.email)}</span>`]:null,s.phone?['call',tt('phone'),`<span dir="ltr">${esc(s.phone)}</span>`]:null,s.hiredOn?['event',tt('hired'),esc(fMDY(pd(s.hiredOn)))]:null,['toggle_on',tt('status'),s.active?et('activeS'):et('inactive')]])}</div>
  <div><section class="section" style="margin-top:8px">${secH(et('complianceT'),E(canM()&&SX(),btn('text','ed_ckDlg','edit',tt('update'),{id:s.id})))}${SX()?list([['fp','fingerprint',c?(c.fingerprintStatus==='cleared'?tt('clearedOn',{d:c.fingerprintOn?fMDY(pd(c.fingerprintOn)):''}):c.fingerprintStatus==='pending'?tt('pendingDOJ'):tt('noRecord')):tt('noRecord')],['mr','child_care',c&&c.reporterTrainedOn?tt('trainedOn',{d:fMDY(pd(c.reporterTrainedOn))}):tt('noRecord')],['tb','medical_services',c&&c.tbScreenedOn?tt('screenedOn',{d:fMDY(pd(c.tbScreenedOn))}):tt('noRecord')]].map(([k,ic,sub])=>row(lead(ic,staffIssues(s).includes(k)?'hi':'pri'),et('ci_'+k),esc(sub),staffIssues(s).includes(k)?tg('warn',tt('due')):tg('ok',tt('compliant'))))):note('lock',et('needEditComp'))}
  ${c&&c.fingerprintStatus!=='cleared'?note('block',et('fpBlock'),'ed_warnn'):''}</section></div></div>
- <section class="section">${secH(et('teaches'))}${list(mine.map(secRow))||MH.emptyView('class',tt('noTeaches'),'')}</section>`};
+ <section class="section">${secH(et('teaches'))}${list(mine.map(secRow))||MH.emptyView('class',tt('noTeaches'),'')}</section>
+ ${wfCard('staff',s.id,s.name)}${docs('staff',s.id,tt('stfDocs'),true,tt('stfDocsHelp'))}`};
 function stfDlg(id,v,e={}){const s=id?staffBy(id):null;v=v||(s?{n:s.name,r:s.role,em:s.email||'',ph:s.phone||'',h:s.hiredOn||'',a:s.active}:{r:'teacher',a:true});
  openDlg(head(s?et('editStaff'):et('addStaff'))+`<div class="dlg-body ed_dlg"><div class="form ed_form" style="padding-top:8px">${tf('ed_stN',tt('fullName'),v.n,{err:e.n,a:'data-autofocus maxlength="80"'})}${sel('ed_stR',tt('role'),['teacher','quran','admin','office','volunteer','sub'].map(k=>[k,roleL(k)]),v.r)}
  <div class="row2">${tf('ed_stE',tt('email'),v.em,{type:'email',err:e.em,help:tt('optional')})}${tf('ed_stP',tt('phone'),v.ph,{type:'tel',help:tt('optional')})}</div>${tf('ed_stH',tt('hired'),v.h,{type:'date',help:tt('optional')})}${s?ck('st_act',tt('activeS'),v.a):''}</div></div>${foot(cancelB()+btn('filled','ed_stfSave',null,tt('save'),{id:id||''}))}`)}
@@ -770,9 +769,9 @@ function rollDlg(){const P_=rollPlan();const c=k=>P_.ch.filter(x=>x.why===k).len
  ${P_.skip.length?note('help',esc(tt('rollSkip',{n:P_.skip.length,s:P_.skip.slice(0,6).map(s=>s.name).join(', ')+(P_.skip.length>6?'\u2026':'')}))):''}</div>
  ${foot(cancelB()+btn('filled','ed_rollRun','event_repeat',tt('rollRun',{n:P_.ch.length}),{},!P_.ch.length))}`)}
 ACT.ed_rollDlg=()=>rollDlg();
-ACT.ed_rollRun=async(d,el)=>{const P_=rollPlan();el.disabled=true;let n=0,err=null;
+ACT.ed_rollRun=async(d,el)=>{const P_=rollPlan();const g=dg();el.disabled=true;let n=0,err=null;
  for(const x of P_.ch){try{await MH.db.m('EdPromoteStudent',{id:x.s.id,gradeLevel:x.g??null,status:x.st});n++}catch(e){err=e;break}}
- refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('rollDone',{n}),'event_repeat');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeOwn(g);snack(tt('rollDone',{n}),'event_repeat');render()};
 
 /* ---------- substitute coverage: record a teacher absence, cover each class, track the fill rate (modeled on Frontline Absence Management) ---------- */
 const REASONS=['sick','personal','training','other'];
@@ -801,9 +800,9 @@ function absDlg(v={},e={}){const T_=X().staff.filter(s=>s.active&&teaches(s.id).
  ${sel('ed_abS',tt('substitute'),subOpts(v.t,chosen,v.d),v.sub||'',{help:tt('subHelp')})}${tf('ed_abN',tt('noteSub'),v.n,{help:tt('noteSubHelp')})}</div></div>${foot(cancelB()+btn('filled','ed_absSave',null,tt('save')))}`)}
 const absVals=()=>{const t_=val('ed_abT');return{t:t_,d:val('ed_abD'),r:segV('abR'),secs:teaches(t_).filter(x=>ckV('cs_'+x.id)).map(x=>x.id),sub:val('ed_abS'),n:val('ed_abN')}};
 ACT.ed_absDlg=()=>{if(!ready('rec')){LD.rec();snack(tt('loadingAtt'),'hourglass_empty');return}absDlg()};
-ACT.ed_absSave=async(d,el)=>{const v=absVals(),e={};if(!v.d)e.d=tt('e_date');if(!v.secs.length)e.s=tt('e_secs');if(Object.keys(e).length)return absDlg(v,e);el.disabled=true;let n=0,err=null;
+ACT.ed_absSave=async(d,el)=>{const v=absVals(),e={};if(!v.d)e.d=tt('e_date');if(!v.secs.length)e.s=tt('e_secs');if(Object.keys(e).length)return absDlg(v,e);const g=dg();el.disabled=true;let n=0,err=null;
  for(const id of v.secs){try{await MH.db.m('EdCreateCoverage',{day:v.d,absentId:v.t,sectionId:id,subId:v.sub||null,reason:v.r||'other',status:v.sub?'covered':'open',note:v.n||null});n++}catch(x){err=x;break}}
- refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}st.ui.covDay=v.d;closeMine(el);snack(tt('absSaved',{n}),'person_off');render()};
+ refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}st.ui.covDay=v.d;closeOwn(g);snack(tt('absSaved',{n}),'person_off');render()};
 function covDlg(id){const c=RX().cov.find(x=>x.id===id);if(!c)return;const x=sec(c.sec);const a=staffBy(c.abs);const iss=c.sub?subIssues(c.sub,[c.sec],c.day,c.id):[];
  openDlg(head(et('coverClass'))+`<div class="dlg-body ed_dlg"><div class="t-title-m">${esc(x?x.name:'')}</div><div class="t-body-m muted">${esc(fDay(pd(c.day)))}${x&&secWhen(x)?' \u00b7 '+esc(secWhen(x)):''}</div>
  ${kvs([['person_off',tt('absentT'),esc(a?a.name:'\u2014')],['info',tt('reason'),et('rs_'+c.reason)],c.note?['notes',tt('noteSub'),esc(c.note)]:null])}${iss.length?note('warning',esc(iss.join(' \u00b7 ')),'ed_warnn'):''}
@@ -845,9 +844,9 @@ function batchDlg(v={},e={}){const mo=new Intl.DateTimeFormat('en-US',{month:'lo
  ${foot(cancelB()+btn('filled','ed_batchSave',null,tt('createN',{n:go_.length}),{},!go_.length))}`)}
 ACT.ed_batchDlg=()=>{if(!ready('bill')){LD.bill();snack(tt('loadingAtt'),'hourglass_empty');return}if(!X().families.length){snack(tt('noFam'),'error');return}batchDlg()};
 ACT.ed_batchSave=async(d,el)=>{const v={t:val('ed_btT'),i:val('ed_btI'),d:val('ed_btD')},e={};if(!v.t)e.t=tt('e_title');if(!v.d)e.d=tt('e_date');if(Object.keys(e).length)return batchDlg(v,e);
- const go_=batchRows(v.t,v.d).filter(r=>!r.dup);el.disabled=true;let n=0,err=null;
+ const go_=batchRows(v.t,v.d).filter(r=>!r.dup);const g=dg();el.disabled=true;let n=0,err=null;
  for(const r of go_){try{await MH.db.m('EdCreateInvoice',{familyId:r.f.id,title:v.t,issuedOn:v.i||iso(today()),dueOn:v.d,amountCents:r.sg.amount,discountCents:r.sg.disc,aidCents:r.sg.aid});n++}catch(x){err=x;break}}
- refresh();if(err){el.disabled=false;snack(err.message||tt('err'),'error');render();return}closeMine(el);snack(tt('batchDone',{n}),'receipt_long');render()};
+ refresh();if(err){el.disabled=false;snack(tt('partSaved',{n,m:go_.length,e:err.message||tt('err')}),'error');render();return}closeOwn(g);snack(tt('batchDone',{n}),'receipt_long');render()};
 
 
 
@@ -956,6 +955,205 @@ ACT.ed_evDlg=()=>evDlg();
 ACT.ed_evSave=(d,el)=>{const v={n:val('ed_evN'),d:val('ed_evD'),e:val('ed_evE'),k:val('ed_evK')},e={};if(!v.n)e.n=tt('e_title');if(!v.d)e.d=tt('e_date');if(v.e&&v.d&&v.e<v.d)e.e=tt('e_end');if(Object.keys(e).length)return evDlg(v,e);
  st.ui.calm=v.d.slice(0,8)+'01';return save('EdCreateEvent',{title:v.n,startsOn:v.d,endsOn:v.e||null,kind:v.k},el,tt('evSaved'),{icon:'event'})};
 ACT.ed_evDel=(d,el)=>save('EdDeleteEvent',{id:d.id},el,tt('removed'));
+
+
+/* ---------- guided work (wave 3): wizards, the Get started checklist, workflows and files on records ----------
+   Wizards follow the setup assistants of proven school systems:
+   - Set up a school year: PowerSchool "Start of year" setup (school year \u2192 terms \u2192 courses/sections), FACTS SIS "School year
+     setup" and Gradelink's setup checklist (terms, classes, tuition), one decision per step with a review before anything is saved.
+   - Enroll an applicant: FACTS / Gradelink Admissions "Enroll" (student details \u2192 household \u2192 classes \u2192 contract and deposit).
+   - Close a grading period: Gradelink "End of term" and FACTS "Lock grades" / PowerSchool "Store grades": check missing scores,
+     comments and attendance, then finalize so grades and report cards stop changing. A manager can reopen it. */
+const WZK=['academy','weekend','hifz','adult'];
+const PATS={sem:2,tri:3,qtr:4};
+const sameTxt=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
+/* split [s, e] into n periods of about equal length */
+function splitYear(s,e,n){const a=pd(s),b=pd(e);const days=daysBetween(a,b)+1;const out=[];
+ for(let i=0;i<n;i++){const s_=addDays(a,Math.round(days*i/n));const e_=i===n-1?b:addDays(a,Math.round(days*(i+1)/n)-1);out.push({s:iso(s_),e:iso(e_)})}return out}
+const yearDates=y=>{const a=+String(y).slice(0,4);return{s:a+'-08-24',e:(a+1)+'-06-05'}};
+const wzChip=(f,lbl,on)=>`<button type="button" class="chip st ed_wzc ${on?'on':''}" data-act="ed_wzChip" data-f="${f}" data-l="${esc(lbl)}" aria-pressed="${!!on}">${on?ms('check'):''}${esc(lbl)}</button>`;
+const chipV=f=>{const e=document.querySelector(`#dlg .ed_wzc[data-f="${f}"]`);return e?e.getAttribute('aria-pressed')==='true':null};
+ACT.ed_wzChip=(d,el)=>{const on=el.getAttribute('aria-pressed')!=='true';el.setAttribute('aria-pressed',on);el.classList.toggle('on',on);el.innerHTML=(on?ms('check'):'')+esc(el.dataset.l||'');if(YW&&el.closest('#ed_ywCls'))ywCount()};
+const needM=()=>{if(!canM()){snack(tt('askAdmin'),'lock');return false}return true};
+
+/* ===== 1. set up a school year ===== */
+let YW=null;
+function ywInit(){const x=X();const cur=schoolYearOf(today());const y=x.terms.some(t_=>t_.schoolYear===cur)?nextYear():cur;const dt=yearDates(y);const has=k=>x.programs.some(p=>p.kind===k);
+ return{y,s:dt.s,e:dt.e,pat:x.terms.some(t_=>t_.schoolYear===y)?'keep':'sem',per:[],pk:'',
+  pg:Object.fromEntries(WZK.map(k=>[k,{on:!has(k)&&k==='academy'&&!x.programs.length,name:tt('pk_'+k),fee:k==='academy'?0:k==='weekend'?40:k==='hifz'?80:30}])),
+  grades:GR.slice(),subj:['QUR','ARB','ISL','ELA','MTH','SCI'],cap:16,grp:{weekend:1,hifz:1,adult:1},
+  k5:x.set.tuitionK5Cents/100,m68:x.set.tuition68Cents/100,s2:x.set.sibling2Pct,s3:x.set.sibling3Pct,made:{terms:[],prog:{},secs:[]}}}
+const ywTermsIn=y=>X().terms.filter(t_=>t_.schoolYear===y);
+function ywPer(v){if(v.pat==='keep')return[];const k=v.pat+'|'+v.s+'|'+v.e;if(v.pk!==k||!v.per.length){const n=PATS[v.pat]||2;v.per=v.s&&v.e&&v.e>v.s?splitYear(v.s,v.e,n).map((p,i)=>({n:tt('pn_'+v.pat,{n:i+1}),...p})):[];v.pk=k}return v.per}
+const ywHasAcad=v=>X().programs.some(p=>p.kind==='academy')||v.pg.academy.on;
+const ywKindOn=(v,k)=>X().programs.some(p=>p.kind===k)||v.pg[k].on;
+/* the classes the wizard will create: academy grade \u00d7 subject, plus numbered groups for each other program; existing names are skipped */
+function ywPlan(v){const out=[];const has=n=>X().sections.some(s=>sameTxt(s.name,n))||v.made.secs.some(m=>sameTxt(m,n));
+ if(ywHasAcad(v))v.grades.forEach(g=>v.subj.forEach(su=>{const n=L(course(su).name)+' \u00b7 '+gName(g);if(!has(n))out.push({kind:'academy',name:n,subject:su,g})}));
+ ['weekend','hifz','adult'].forEach(k=>{if(!ywKindOn(v,k))return;const p=X().programs.find(x=>x.kind===k);const base=p?p.name:v.pg[k].name;const n0=Math.max(0,Math.min(20,+v.grp[k]||0));
+  for(let i=1;i<=n0;i++){const n=base+' \u00b7 '+tt('grpN',{n:i});if(!has(n))out.push({kind:k,name:n,subject:k==='hifz'?'QUR':k==='weekend'?'ISL':'OTH',g:null})}});return out}
+function ywCount(){const w=YW;if(!w)return;w.read();const e=$('#ed_ywN');if(e)e.textContent=tt('ywClsN',{n:ywPlan(w.v).length})}
+/* a new wizard object per open keeps labels in the current language; the draft lives in the core under the same id */
+function yearWz(){YW=MH.wizard({id:'education.year',title:tt('yearWz'),finishLabel:tt('ywFinish'),get initial(){return X()?ywInit():{}},
+ steps:[
+  {id:'yr',title:tt('ywYear'),sub:tt('ywYearSub'),
+   render:(v,e)=>{const ex=ywTermsIn(v.y);return `${sel('ed_ywY',tt('schoolYear'),[[schoolYearOf(today()),schoolYearOf(today())],[nextYear(),nextYear()]],v.y,{help:tt('ywYearHelp')})}
+    <div class="row2">${MH.field({id:'ed_ywS',label:tt('firstDay'),kind:'date',value:v.s,err:e.s,autofocus:true})}${MH.field({id:'ed_ywE',label:tt('lastDay'),kind:'date',value:v.e,err:e.e})}</div>
+    ${ex.length?note('info',et('ywHasTerms',{n:ex.length,y:v.y})):''}`},
+   read:()=>({y:MH.val('ed_ywY'),s:MH.val('ed_ywS'),e:MH.val('ed_ywE')}),
+   validate:v=>{const e={};if(!v.s)e.s=tt('e_date');if(!v.e)e.e=tt('e_date');else if(v.s&&v.e<=v.s)e.e=tt('e_end');else if(v.s&&daysBetween(pd(v.s),pd(v.e))>400)e.e=tt('e_yearLong');return e},
+   summary:v=>[[tt('schoolYear'),esc(v.y)],[tt('ywDates'),esc(fMDY(pd(v.s)))+' \u2013 '+esc(fMDY(pd(v.e)))]]},
+  {id:'gp',title:tt('gradingPeriods'),sub:tt('ywGpSub'),
+   render:(v,e)=>{const ex=ywTermsIn(v.y);const opts=[...(ex.length?[['keep',tt('ywKeep',{n:ex.length})]]:[]),['sem',tt('pat_sem')],['tri',tt('pat_tri')],['qtr',tt('pat_qtr')]];
+    const per=ywPer(v);return `<div><div class="t-label-l" style="margin-bottom:6px">${et('ywPattern')}</div>${seg('ywPat',opts,v.pat)}</div>
+    ${v.pat==='keep'?list(ex.map(t_=>row(lead('date_range','lo'),esc(t_.name),esc(fMD(pd(t_.startsOn)))+' \u2013 '+esc(fMDY(pd(t_.endsOn))),''))):
+    per.map((p,i)=>`<div class="ed_wzper"><div class="t-label-l num">${i+1}</div>${MH.field({id:'ed_ywPn'+i,label:tt('termName'),value:p.n,err:e['n'+i]})}<div class="row2">${MH.field({id:'ed_ywPs'+i,label:tt('startDate'),kind:'date',value:p.s,err:e['s'+i]})}${MH.field({id:'ed_ywPe'+i,label:tt('endDate'),kind:'date',value:p.e,err:e['e'+i]})}</div></div>`).join('')}
+    ${v.pat==='keep'?'':`<div class="t-body-s muted">${et('ywGpHelp')}</div>`}`},
+   read:v=>{if(v.pat==='keep')return{};return{per:v.per.map((p,i)=>({n:MH.val('ed_ywPn'+i)??p.n,s:MH.val('ed_ywPs'+i)??p.s,e:MH.val('ed_ywPe'+i)??p.e}))}},
+   validate:v=>{const e={};if(v.pat==='keep')return e;v.per.forEach((p,i)=>{if(!p.n)e['n'+i]=tt('e_name');if(!p.s)e['s'+i]=tt('e_date');if(!p.e)e['e'+i]=tt('e_date');else if(p.s&&p.e<p.s)e['e'+i]=tt('e_end');
+     if(i&&p.s&&v.per[i-1].e&&p.s<=v.per[i-1].e)e['s'+i]=tt('e_overlap');if(ywTermsIn(v.y).some(t_=>sameTxt(t_.name,p.n))&&!v.made.terms.includes(p.n))e['n'+i]=tt('e_termDup',{y:v.y})});return e},
+   summary:v=>v.pat==='keep'?[[tt('gradingPeriods'),et('ywKeep',{n:ywTermsIn(v.y).length})]]:v.per.map(p=>[p.n,esc(fMD(pd(p.s)))+' \u2013 '+esc(fMDY(pd(p.e)))])},
+  {id:'pg',title:tt('programs'),sub:tt('ywPgSub'),
+   render:(v,e)=>`${X().programs.length?`<div class="t-label-l">${et('ywHave')}</div>${list(X().programs.map(p=>row(lead(PKICON[p.kind]||'category','pri'),esc(p.name),et('pk_'+p.kind),tg('ok',tt('done')))))}`:''}
+    ${WZK.filter(k=>!X().programs.some(p=>p.kind===k)).map(k=>{const g=v.pg[k];return `<div class="ed_wzpg">${ck('ywOn_'+k,tt('pk_'+k)+' \u00b7 '+tt('pkd_'+k),g.on)}<div class="row2">${MH.field({id:'ed_ywPgN_'+k,label:tt('progName'),value:g.name,err:e['n_'+k]})}${MH.field({id:'ed_ywPgF_'+k,label:tt('monthlyFee'),kind:'number',value:g.fee,err:e['f_'+k],attrs:'inputmode="decimal" min="0"',help:tt('feeHelp')})}</div></div>`}).join('')}`,
+   read:v=>{const pg=JSON.parse(JSON.stringify(v.pg));WZK.forEach(k=>{if(!$('#ed_ywPgN_'+k))return;pg[k]={on:ckV('ywOn_'+k),name:MH.val('ed_ywPgN_'+k),fee:MH.val('ed_ywPgF_'+k)}});return{pg}},
+   validate:v=>{const e={};WZK.forEach(k=>{const g=v.pg[k];if(!g.on||X().programs.some(p=>p.kind===k))return;if(!g.name)e['n_'+k]=tt('e_name');if(g.fee===''||!(+g.fee>=0))e['f_'+k]=tt('e_amount0')});
+    if(!X().programs.length&&!WZK.some(k=>v.pg[k].on))e.none=tt('e_oneProg');if(e.none)snack(e.none,'error');return e},
+   summary:v=>{const n=WZK.filter(k=>v.pg[k].on&&!X().programs.some(p=>p.kind===k));return[[tt('ywNewProgs'),n.length?n.map(k=>esc(v.pg[k].name)+(+v.pg[k].fee?' \u00b7 '+esc(usd(cents(+v.pg[k].fee)))+et('perMonth'):'')).join('<br>'):et('none')]]}},
+  {id:'cl',title:tt('sectionsT'),sub:tt('ywClSub'),
+   render:(v,e)=>`<div id="ed_ywCls">${ywHasAcad(v)?`<div class="t-label-l">${et('ywGrades')}</div><div class="chips">${GR.map(g=>wzChip('yg_'+g,gName(g),v.grades.includes(g))).join('')}</div>
+    <div class="t-label-l" style="margin-top:8px">${et('ywSubjects')}</div><div class="chips">${COURSES.filter(c=>c.id!=='OTH').map(c=>wzChip('ys_'+c.id,L(c.name),v.subj.includes(c.id))).join('')}</div>
+    ${MH.field({id:'ed_ywCap',label:tt('capacity'),kind:'number',value:v.cap,err:e.cap,attrs:'inputmode="numeric" min="1" max="200"',help:tt('ywCapHelp')})}`:''}
+    ${['weekend','hifz','adult'].filter(k=>ywKindOn(v,k)).map(k=>MH.field({id:'ed_ywG_'+k,label:tt('ywGroups',{p:(X().programs.find(p=>p.kind===k)||{name:v.pg[k].name}).name}),kind:'number',value:v.grp[k],err:e['g_'+k],attrs:'inputmode="numeric" min="0" max="20"'})).join('')}
+    ${note('class','<span id="ed_ywN">'+et('ywClsN',{n:ywPlan(v).length})+'</span>')}<div class="t-body-s muted">${et('ywClHelp')}</div></div>`,
+   read:v=>{const r={grp:{...v.grp}};if(chipV('yg_0')!=null){r.grades=GR.filter(g=>chipV('yg_'+g));r.subj=COURSES.map(c=>c.id).filter(id=>chipV('ys_'+id));r.cap=MH.val('ed_ywCap')}
+    ['weekend','hifz','adult'].forEach(k=>{const x=MH.val('ed_ywG_'+k);if(x!=null)r.grp[k]=x});return r},
+   validate:v=>{const e={};if(ywHasAcad(v)&&!(+v.cap>=1&&+v.cap<=200))e.cap=tt('e_cap');['weekend','hifz','adult'].forEach(k=>{const n=v.grp[k];if(ywKindOn(v,k)&&(n===''||!(+n>=0&&+n<=20)))e['g_'+k]=tt('e_groups')});return e},
+   summary:v=>{const P_=ywPlan(v);return[[tt('ywClsNew'),P_.length?esc(P_.slice(0,8).map(c=>c.name).join(', ')+(P_.length>8?' '+tt('andMore',{n:P_.length-8}):'')):et('none')]]}},
+  {id:'tu',title:tt('ywTuition'),sub:tt('ywTuSub'),
+   render:(v,e)=>`${ywHasAcad(v)?`<div class="row2">${MH.field({id:'ed_ywK5',label:tt('tuK5'),kind:'number',value:v.k5,err:e.k5,attrs:'inputmode="decimal" min="0"',help:tt('perStuYear')})}${MH.field({id:'ed_ywM68',label:tt('tu68'),kind:'number',value:v.m68,err:e.m68,attrs:'inputmode="decimal" min="0"',help:tt('perStuYear')})}</div>`:''}
+    <div class="row2">${MH.field({id:'ed_ywS2',label:tt('sib2'),kind:'number',value:v.s2,err:e.s2,attrs:'inputmode="numeric" min="0" max="100"',help:'%'})}${MH.field({id:'ed_ywS3',label:tt('sib3'),kind:'number',value:v.s3,err:e.s3,attrs:'inputmode="numeric" min="0" max="100"',help:'%'})}</div>
+    <div class="t-body-s muted">${et('ywTuHelp')}</div>`,
+   read:v=>{const r={s2:MH.val('ed_ywS2'),s3:MH.val('ed_ywS3')};if($('#ed_ywK5')){r.k5=MH.val('ed_ywK5');r.m68=MH.val('ed_ywM68')}return r},
+   validate:v=>{const e={};['k5','m68'].forEach(k=>{if(v[k]===''||!(+v[k]>=0))e[k]=tt('e_amount0')});['s2','s3'].forEach(k=>{if(v[k]===''||!(+v[k]>=0&&+v[k]<=100))e[k]=tt('e_pct')});return e},
+   summary:v=>[ywHasAcad(v)?[tt('tuK5'),esc(usd(cents(+v.k5)))]:null,ywHasAcad(v)?[tt('tu68'),esc(usd(cents(+v.m68)))]:null,[tt('sib2'),esc(v.s2+'%')],[tt('sib3'),esc(v.s3+'%')]]}],
+ review:{render:v=>note('info',et('ywReview'))},
+ onFinish:async v=>{const x=X();const M=v.made;let n=0;
+  try{
+   if(v.pat!=='keep')for(const p of v.per){if(M.terms.includes(p.n)||ywTermsIn(v.y).some(t_=>sameTxt(t_.name,p.n)))continue;await MH.db.m('EdCreateTerm',{name:p.n,schoolYear:v.y,startsOn:p.s,endsOn:p.e});M.terms.push(p.n);n++}
+   const pid={...M.prog};x.programs.forEach(p=>{if(!pid[p.kind])pid[p.kind]=p.id});
+   for(const k of WZK){const g=v.pg[k];if(!g.on||pid[k])continue;const r=await MH.db.m('EdCreateProgram',{name:g.name,kind:k,schedule:null,monthlyFeeCents:cents(+g.fee||0)});pid[k]=M.prog[k]=r.edProgram_insert.id;n++}
+   for(const c of ywPlan(v)){if(!pid[c.kind])continue;await MH.db.m('EdCreateSection',{programId:pid[c.kind],name:c.name,subject:c.subject,gradeLevel:c.g,teacherId:null,room:null,period:null,capacity:Math.round(+v.cap||16)});M.secs.push(c.name);n++}
+   const s0=x.set,nw={tuitionK5Cents:cents(+v.k5),tuition68Cents:cents(+v.m68),sibling2Pct:Math.round(+v.s2),sibling3Pct:Math.round(+v.s3)};
+   if(Object.keys(nw).some(k=>nw[k]!==s0[k]))await MH.db.m('EdSaveSettings',{...nw,chronicPct:s0.chronicPct});
+  }catch(e){MH.refresh('education.');snack(tt('wzPart',{n,e:e.message||tt('err')}),'error');return null}
+  await MH.refresh('education.');st.area='acad';st.ui.acad='sec';st.stack=[];snack(tt('ywDone',{y:v.y}),'event_available');if(MH.view==='education')render();return true}});return YW}
+SEGH.ywPat=p=>{const w=YW;if(!w)return;w.read();w.v.pat=p;w.v.pk='';w.errs={};w.draw()};
+ACT.ed_yearWz=()=>{if(!needM())return;yearWz().open()};
+
+/* ===== 2. enroll an accepted applicant ===== */
+const digits=p=>String(p||'').replace(/\D/g,'').slice(-10);
+function enrollWz(a){const id=a.id;const parts=a.childName.trim().split(/\s+/);const acad_=a.programKind==='academy';
+ const match=X().families.find(f=>digits(a.phone)&&f.g.some(g=>digits(g.phone)===digits(a.phone)));
+ return MH.wizard({id:'education.enroll.'+id,title:tt('enrollT',{c:a.childName}),finishLabel:tt('enroll'),
+  initial:{first:parts[0],last:parts.slice(1).join(' ')||parts[0],dob:a.birthDate||'',g:acad_&&a.gradeLevel!=null?a.gradeLevel:'',status:a.schoolYear===schoolYearOf(today())?'active':'incoming',
+   fam:match?match.id:'new',fname:parts.length>1?parts[parts.length-1]:a.guardianName.trim().split(/\s+/).pop(),gn:a.guardianName,rel:'guardian',ph:a.phone,em:a.email||'',plan:acad_?'p10':'none',
+   secs:X().sections.filter(s=>!isAcad(s)&&prog(s.prog)&&prog(s.prog).kind===a.programKind).slice(0,1).map(s=>s.id),con:!!a.contractSigned,dep:!!a.depositPaid,fid:null,sid:null},
+  steps:[
+   {id:'stu',title:tt('student'),sub:tt('ewStuSub'),
+    render:(v,e)=>`<div class="row2">${MH.field({id:'ed_ewF',label:tt('firstName'),value:v.first,err:e.first,autofocus:true})}${MH.field({id:'ed_ewL',label:tt('lastName'),value:v.last,err:e.last})}</div>
+     <div class="row2">${MH.field({id:'ed_ewD',label:tt('dob'),kind:'date',value:v.dob,optional:true})}${acad_?MH.field({id:'ed_ewG',label:tt('grade'),kind:'select',value:v.g,options:GR.map(g=>[g,gName(g)])}):''}</div>
+     ${MH.field({id:'ed_ewS',label:tt('status'),kind:'select',value:v.status,options:[['active',tt('st_active')],['incoming',tt('st_incoming')]],help:tt('ewStatusHelp',{y:a.schoolYear})})}`,
+    read:()=>({first:MH.val('ed_ewF'),last:MH.val('ed_ewL'),dob:MH.val('ed_ewD'),g:acad_?MH.val('ed_ewG'):'',status:MH.val('ed_ewS')}),
+    validate:v=>{const e={};if(!v.first)e.first=tt('e_name');if(!v.last)e.last=tt('e_name');return e},
+    summary:v=>[[tt('student'),esc(v.first+' '+v.last)],v.dob?[tt('dob'),esc(fMDY(pd(v.dob)))]:null,acad_?[tt('grade'),esc(gName(+v.g))]:[tt('program'),et('pk_'+a.programKind)],[tt('status'),et('st_'+v.status)]]},
+   {id:'fam',title:tt('family'),sub:tt('ewFamSub'),
+    render:(v,e)=>`${v.fid?note('check_circle',et('ewFamMade')):''}${MH.field({id:'ed_ewFam',label:tt('family'),kind:'select',value:v.fam,options:[['new',tt('newFamilyT')],...X().families.map(f=>[f.id,famName(f)])],help:match&&v.fam===match.id?tt('ewMatch',{f:famName(match)}):tt('famHelp')})}
+     ${v.fam==='new'&&!v.fid?`${MH.field({id:'ed_ewFn',label:tt('famName'),value:v.fname,err:e.fname,help:tt('ewFnHelp')})}
+     <div class="row2">${MH.field({id:'ed_ewGn',label:tt('gName'),value:v.gn,err:e.gn})}${MH.field({id:'ed_ewRel',label:tt('relation'),kind:'select',value:v.rel,options:['mother','father','guardian','other'].map(r=>[r,relL(r)])})}</div>
+     <div class="row2">${MH.field({id:'ed_ewPh',label:tt('phone'),kind:'tel',value:v.ph,err:e.ph,dir:'ltr'})}${MH.field({id:'ed_ewEm',label:tt('email'),kind:'email',value:v.em,err:e.em,optional:true,dir:'ltr'})}</div>
+     ${MH.field({id:'ed_ewPl',label:tt('tuitionPlan'),kind:'select',value:v.plan,options:PLANS.map(p=>[p,tt('plan_'+p)])})}`:''}`,
+    read:v=>{const r={fam:MH.val('ed_ewFam')??v.fam};if($('#ed_ewFn'))Object.assign(r,{fname:MH.val('ed_ewFn'),gn:MH.val('ed_ewGn'),rel:MH.val('ed_ewRel'),ph:MH.val('ed_ewPh'),em:MH.val('ed_ewEm'),plan:MH.val('ed_ewPl')});return r},
+    validate:v=>{const e={};if(v.fam!=='new'||v.fid)return e;if(!v.fname)e.fname=tt('e_name');if(v.gn.length<2)e.gn=tt('e_g');if(!phoneOk(v.ph))e.ph=tt('e_ph');if(!emailOk(v.em))e.em=tt('e_em');return e},
+    summary:v=>v.fam==='new'&&!v.fid?[[tt('family'),et('newFam',{n:v.fname})],[tt('guardian'),esc(v.gn)+' \u00b7 '+esc(relL(v.rel))],[tt('phone'),`<span dir="ltr">${esc(v.ph)}</span>`],[tt('tuitionPlan'),et('plan_'+v.plan)]]:[[tt('family'),esc(famName(fam(v.fid||v.fam)))]]},
+   {id:'cls',title:tt('st_cls'),sub:acad_?tt('ewClsAcad',{g:gName(+(a.gradeLevel||0))}):tt('ewClsSub'),
+    render:v=>{const ss=X().sections.filter(s=>!isAcad(s));return ss.length?ss.map(s=>ck('ewc_'+s.id,s.name+' \u00b7 '+((prog(s.prog)||{}).name||'')+' \u00b7 '+tt('stuOf',{a:roster(s.id).length,b:s.capacity}),v.secs.includes(s.id))).join(''):MH.emptyView('class',tt('ewNoCls'),tt('ewNoClsSub'))},
+    read:()=>({secs:X().sections.filter(s=>!isAcad(s)&&ckV('ewc_'+s.id)).map(s=>s.id)}),
+    summary:v=>[[tt('st_cls'),[acad_?esc(gName(+v.g)):'',...v.secs.map(id=>sec(id)?esc(sec(id).name):'')].filter(Boolean).join('<br>')||et('noneYet')]]},
+   {id:'con',title:tt('ewCon'),sub:tt('ewConSub'),
+    render:(v,e)=>`${ck('ew_con',tt('conSigned'),v.con,e.con)}${ck('ew_dep',tt('conDep'),v.dep,e.dep)}${e.con||e.dep?`<div class="ed_err">${et('needContract')}</div>`:''}
+     <div class="t-body-s muted" style="margin:4px 0 12px">${et('ewDepHelp')}</div>${MH.files.attach({module:'education',entity:'application',entityId:id,title:tt('appDocs'),sensitive:true})}`,
+    read:()=>({con:ckV('ew_con'),dep:ckV('ew_dep')}),
+    validate:v=>{const e={};if(!v.con)e.con=tt('needContract');if(!v.dep)e.dep=tt('needContract');return e},
+    summary:v=>[[tt('conSigned'),v.con?et('yes'):et('no')],[tt('conDep'),v.dep?et('yes'):et('no')]]}],
+  onFinish:async v=>{const a2=appById(id)||a;
+   try{if(!a2.contractSigned||!a2.depositPaid)await MH.db.m('EdUpdateApplication',appVars(a2,{contractSigned:true,depositPaid:true}));
+    if(!v.fid){if(v.fam==='new'){const r=await MH.db.m('EdCreateFamily',{name:v.fname,address:null,carTag:null,plan:v.plan,guardianName:v.gn,relation:v.rel,phone:v.ph,email:v.em||null});v.fid=r.edFamily_insert.id}else v.fid=v.fam}
+    if(!v.sid){const r=await MH.db.m('EdEnrollApplication',{id,familyId:v.fid,firstName:v.first,lastName:v.last,gradeLevel:acad_&&v.g!==''?+v.g:null,birthDate:v.dob||null,status:v.status,enrolledOn:iso(today())});v.sid=r.edStudent_insert.id}
+    for(const s of v.secs){if(isAcad(sec(s)))continue;await MH.db.m('EdAddToSection',{sectionId:s,studentId:v.sid})}
+   }catch(e){MH.refresh('education.');snack((e.message||tt('err'))+' '+tt('ewRetry'),'error');return null}
+   await MH.refresh('education.');snack(tt('enrolledMsg',{c:v.first+' '+v.last}),'how_to_reg');return true}})}
+let EW=null;
+ACT.ed_enrollWz=d=>{const a=appById(d.id);if(!a)return;const w=EW=enrollWz(a);if(w.hasDraft())return w.open();const o={};const c=document.querySelector('.ed_ck[data-f="con_signed"]');if(c){o.con=ckV('con_signed');o.dep=ckV('con_dep')}w.open(o)};
+
+/* ===== 3. close (finalize) a grading period ===== */
+function cwCheck(term){const out={gr:[],com:[],att:[],attFrom:null};if(!term)return out;const t0=pd(term.startsOn),t1=pd(term.endsOn);
+ gbSecs().forEach(s=>{const r=roster(s.id);if(!r.length)return;const A=asgIn(s.id,term);let miss=0;A.forEach(a=>r.forEach(x=>{if(!(GX().sc[a.id]||{})[x.id])miss++}));
+  const noA=!A.length;if(miss||noA)out.gr.push({s,miss,noA});const R_=RX();const nc=r.filter(x=>{const e=R_&&R_.entry(x.id,s.id,term.id);return !(e&&e.comment)}).length;if(nc)out.com.push({s,nc,n:r.length})});
+ if(acad().length&&AX()){const days=new Set(AX().days);const from=pd(attFrom());const end=t1<today()?t1:today();out.attFrom=t0<from?from:null;
+  for(let d=t0<from?from:t0;d<=end;d=addDays(d,1)){if(isOffDay(d))continue;if(!days.has(iso(d)))out.att.push(d)}}
+ return out}
+const cwTerm=v=>X().terms.find(t_=>t_.id===v.term);
+const cwAck=(k,n)=>n?`<div style="margin-top:8px">${ck('cw_'+k,tt('cwAck_'+k),false)}</div>`:'';
+function closeWz(){return MH.wizard({id:'education.close',title:tt('closePeriod'),finishLabel:tt('cwFinish'),initial:{},
+ steps:[
+  {id:'per',title:tt('cwPeriod'),sub:tt('cwPeriodSub'),
+   render:(v,e)=>{const T_=X().terms.filter(t_=>!t_.finalizedAt);return T_.length?MH.field({id:'ed_cwT',label:tt('gradingPeriod'),kind:'select',value:v.term,err:e.term,options:T_.map(t_=>[t_.id,t_.name+' \u00b7 '+t_.schoolYear+' \u00b7 '+fMD(pd(t_.startsOn))+' \u2013 '+fMDY(pd(t_.endsOn))]),autofocus:true})+
+    (cwTerm(v)&&pd(cwTerm(v).endsOn)>today()?note('info',et('cwEarly',{d:fMDY(pd(cwTerm(v).endsOn))})):''):MH.emptyView('task_alt',tt('cwNone'),tt('cwNoneSub'))},
+   read:v=>({term:MH.val('ed_cwT')??v.term}),
+   validate:v=>cwTerm(v)&&!cwTerm(v).finalizedAt?{}:{term:tt('e_pickTerm')},
+   summary:v=>{const t_=cwTerm(v);return t_?[[tt('gradingPeriod'),esc(t_.name+' \u00b7 '+t_.schoolYear)],[tt('ywDates'),esc(fMD(pd(t_.startsOn)))+' \u2013 '+esc(fMDY(pd(t_.endsOn)))]]:[]}},
+  {id:'gr',title:tt('cwGrades'),sub:tt('cwGradesSub'),
+   render:(v,e)=>{const C=cwCheck(cwTerm(v)).gr;return (C.length?list(C.map(c=>row(lead('grading','hi'),esc(c.s.name),c.noA?et('cwNoAsg'):et('cwMiss',{n:c.miss}),'','ed_open',{k:'gb',id:c.s.id,a:'gb'}))):note('check_circle',et('cwGrOk')))+cwAck('gr',C.length)+(e.ack?`<div class="ed_err">${esc(e.ack)}</div>`:'')},
+   read:()=>({ackGr:ckV('cw_gr')}),
+   validate:v=>cwCheck(cwTerm(v)).gr.length&&!v.ackGr?{ack:tt('e_ack')}:{},
+   summary:v=>{const C=cwCheck(cwTerm(v)).gr;return[[tt('cwGrades'),C.length?et('cwIssues',{n:C.length}):et('cwAllGood')]]}},
+  {id:'com',title:tt('rcComments'),sub:tt('cwComSub'),
+   render:(v,e)=>{const C=cwCheck(cwTerm(v)).com;return (C.length?list(C.map(c=>row(lead('edit_note','md'),esc(c.s.name),et('commentsN',{a:c.n-c.nc,b:c.n}),'','ed_open',{k:'gb',id:c.s.id,a:'gb'}))):note('check_circle',et('cwComOk')))+cwAck('com',C.length)+(e.ack?`<div class="ed_err">${esc(e.ack)}</div>`:'')},
+   read:()=>({ackCom:ckV('cw_com')}),
+   validate:v=>cwCheck(cwTerm(v)).com.length&&!v.ackCom?{ack:tt('e_ack')}:{},
+   summary:v=>{const C=cwCheck(cwTerm(v)).com;return[[tt('rcComments'),C.length?et('cwIssues',{n:C.length}):et('cwAllGood')]]}},
+  {id:'att',title:tt('a_att'),sub:tt('cwAttSub'),
+   render:(v,e)=>{const C=cwCheck(cwTerm(v));const A=C.att;return (A.length?note('event_busy',et('cwAttMiss',{n:A.length}),'ed_warnn')+`<div class="t-body-m">${esc(A.slice(0,12).map(fMD).join(' \u00b7 '))}${A.length>12?' '+esc(tt('andMore',{n:A.length-12})):''}</div>`:note('check_circle',et('cwAttOk')))+
+    (C.attFrom?`<div class="t-body-s muted" style="margin-top:8px">${et('cwAttWindow',{d:fMDY(C.attFrom)})}</div>`:'')+cwAck('att',A.length)+(e.ack?`<div class="ed_err">${esc(e.ack)}</div>`:'')},
+   read:()=>({ackAtt:ckV('cw_att')}),
+   validate:v=>cwCheck(cwTerm(v)).att.length&&!v.ackAtt?{ack:tt('e_ack')}:{},
+   summary:v=>{const A=cwCheck(cwTerm(v)).att;return[[tt('a_att'),A.length?et('cwAttMiss',{n:A.length}):et('cwAllGood')]]}}],
+ review:{render:()=>note('lock',et('cwReview'))},
+ onFinish:async v=>{const t_=cwTerm(v);const r=await MH.mutate('EdFinalizeTerm',{id:t_.id},{refresh:['education.'],success:tt('cwDone',{t:t_.name}),icon:'lock'});return r}})}
+ACT.ed_closeWz=d=>{if(!needM())return;const miss=['gr','rec','att','com'].filter(k=>!ready(k));if(miss.length){miss.forEach(k=>LD[k]());snack(tt('loadingData'),'hourglass_empty');return}
+ const w=closeWz();if(w.hasDraft()&&!d.id)return w.open();const T_=X().terms.filter(t_=>!t_.finalizedAt);const def=T_.find(t_=>t_.id===d.id)||T_.filter(t_=>pd(t_.startsOn)<=today()).pop()||T_[0];w.discard();w.open({term:def?def.id:''})};
+ACT.ed_reopen=async(d,el)=>{const t_=X().terms.find(x=>x.id===d.id);if(!t_)return;
+ openDlg(head(et('reopenT',{t:t_.name}))+`<div class="dlg-body ed_dlg"><p class="t-body-m">${et('reopenSub')}</p></div>${foot(cancelB()+btn('filled','ed_reopenGo',null,tt('reopen'),{id:t_.id}))}`)};
+ACT.ed_reopenGo=(d,el)=>save('EdReopenTerm',{id:d.id},el,tt('reopened'),{icon:'lock_open'});
+
+/* ===== Get started checklist (MH.register onboarding) ===== */
+function edOnboarding(){const ok=f=>()=>{const x=X();if(!x){if(MH.can('education','view'))LD.base();return null}return f(x)};
+ return[{id:'year',title:tt('ob1'),sub:tt('ob1s'),done:ok(x=>x.terms.length>0),act:'ed_yearWz'},
+  {id:'prog',title:tt('ob2'),sub:tt('ob2s'),done:ok(x=>x.programs.length>0),act:'ed_progDlg'},
+  {id:'sec',title:tt('ob3'),sub:tt('ob3s'),done:ok(x=>x.sections.length>0),act:'ed_secDlg'},
+  {id:'stf',title:tt('ob4'),sub:tt('ob4s'),done:ok(x=>x.staff.length>0),act:'ed_stfDlg'},
+  {id:'stu',title:tt('ob5'),sub:tt('ob5s'),done:ok(x=>x.students.length>0),act:'ed_stuDlg'}]}
+
+/* ===== workflows and files on records ===== */
+const wfCard=(entity,id,label)=>MH.workflowCard({module:'education',entity,entityId:id,entityLabel:label});
+const docs=(entity,id,title,sens,help)=>`<section class="section">${help?`<div class="t-body-s muted" style="margin-bottom:8px">${esc(help)}</div>`:''}${MH.files.attach({module:'education',entity,entityId:id,title,sensitive:!!sens})}</section>`;
+const OPENREC={student:['stu','stu'],family:['fam','stu'],class:['sec','acad'],staff:['staff','stf']};
+function edOpenRecord(entity,id){if(entity==='application'){st.area='adm';st.stack=[];st.ui.adm='pipe';st.ui.openApp=id;go('education');return}
+ const o=OPENREC[entity];if(!o)return;st.area=o[1];st.stack=[{k:o[0],id}];go('education')}
+/* an application opened from a workflow item opens once its data is in */
+function pendingApp(){const id=st.ui.openApp;if(!id||!ready('adm'))return;st.ui.openApp=null;if(apps().some(a=>a.id===id))setTimeout(()=>appDlg(id),0)}
+
 
 
 /* ---------- reports: computed from stored records ---------- */
@@ -1157,6 +1355,9 @@ th.ed_stk{background:var(--surface-low)}
 .ed_clv{font-size:11px;color:var(--on-surface-variant);min-height:14px}.ed_clx{font-size:10px;color:var(--on-surface-variant);min-height:14px;white-space:nowrap;border-top:1px solid var(--outline-variant);width:100%;text-align:center;padding-top:2px}
 .ed_cbank{display:flex;flex-wrap:wrap;gap:8px;overflow:visible}.ed_cbank .chip{height:auto;min-height:32px;white-space:normal;text-align:start;padding-block:6px;max-width:100%}
 .ed_rccm{padding:8px 0;border-top:1px solid var(--outline-variant)}
+.ed_wzper{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--outline-variant)}.ed_wzper:first-of-type{border-top:0}
+.ed_wzpg{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--outline-variant)}
+.ed_wzc{min-height:40px}@media(pointer:coarse){.ed_wzc{min-height:48px}}
 @media print{.ed_side,.ed_navchips,.ed_backbar .icon-btn,.ed_backbar .btn-row,.ed_top{display:none!important}.ed_rc{border:0;padding:0}}
 .ed_main .stat{min-width:0}.ed_main .stat .v{overflow-wrap:anywhere}
 `;
@@ -1182,13 +1383,15 @@ function boot(){Object.assign(W,window.MH_EDU_I18N||{});register({key:'education
   return R.slice(0,5)},
  create(){if(!canE())return[];return[['person_add','newApp','ed_newApp'],['person_add','addStu','ed_stuDlg'],['fact_check','takeAtt','ed_take'],['add_card','recordPay','ed_payDlg'],['report','logInc','ed_incDlg'],['edit_note','logLesson','ed_hzLog'],['campaign','newAnn','ed_annDlg']].map(([icon,k,act])=>({icon,label:tt(k),act}))},
  fab(){if(!canE()||!X())return null;const p=top();let a=p?PGACT[p.k]&&PGACT[p.k](p):SOON.has(st.area)?null:st.area==='stf'&&ui('stf','dir')==='subs'?['ed_absDlg','person_off','recAbs']:st.area==='adm'&&ui('adm','pipe')==='re'?null:HOMEACT[st.area];if(!a)return null;return{icon:a[1],label:tt(a[2]),act:a[0],data:a[3]||{}}},
- actions:ACT,
+ actions:ACT,onboarding:edOnboarding,openRecord:edOpenRecord,
  onInput(e){const id=e.target.id;const map={ed_q:['q','#ed_stuList',stuListH],ed_fq:['fq','#ed_famList',famListH],ed_bq:['bq','#ed_bList',billListH],ed_dq:['dq','#ed_dList',disListH]};
   if(!map[id])return false;st.ui[map[id][0]]=e.target.value;const l=$(map[id][1]);if(l)l.innerHTML=map[id][2]();return true},
  onChange(e){const id=e.target.id,v=e.target.value;
   const H={ed_gf:()=>{st.ui.gf=v;const l=$('#ed_stuList');if(l)l.innerHTML=stuListH()},ed_tsel:()=>{st.ui.tsel=v;render()},ed_attDay:()=>{if(v){st.ui.attDay=v;render()}},ed_covDay:()=>{if(v){st.ui.covDay=v;render()}},ed_abT:()=>{const x=absVals();x.secs=null;x.sub='';absDlg(x)},ed_abD:()=>absDlg(absVals()),ed_btT:()=>batchDlg({t:v,i:val('ed_btI'),d:val('ed_btD')}),ed_btD:()=>batchDlg({t:val('ed_btT'),i:val('ed_btI'),d:v}),
    ed_fP:()=>appForm(appVals(),{},st.ui.formPub),ed_iG:()=>{const x=incVals();x.sid=null;incDlg(x)},ed_mG:()=>meritDlg({g:v}),ed_sFam:()=>{const x=stuVals();stuDlg(null,x)},
    ed_scP:()=>{const x={p:v,n:val('ed_scN'),su:val('ed_scSu'),g:val('ed_scG'),t:val('ed_scT'),r:val('ed_scR'),pe:val('ed_scPe'),c:val('ed_scC')};secDlg(null,x)},
+   ed_ywY:()=>{const w_=YW;if(!w_)return;w_.read();Object.assign(w_.v,yearDates(v));w_.v.pat=ywTermsIn(v).length?'keep':w_.v.pat==='keep'?'sem':w_.v.pat;w_.v.pk='';w_.draw()},
+   ed_ewFam:()=>{if(!EW)return;EW.read();EW.errs={};EW.draw()},
    ed_nAud:()=>annDlg(annVals()),ed_hSid:()=>hzDlg(v),ed_hS:()=>{const x=hzVals();x.f=undefined;x.t=undefined;hzDlg(x.sid,x)},ed_pF:()=>payDlg(v,{m:segV('pm')}),ed_ivF:()=>invDlg(v)};
   if(!H[id])return false;H[id]();return true}});
 if(location.hash==='#education'&&MH.view!=='education')go('education')}
