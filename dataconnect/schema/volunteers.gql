@@ -1,7 +1,9 @@
 # ───────────────────────── Volunteers (prefix Vl) ─────────────────────────
 # Status sets:
-#   VlSignup.status        signed | in | out | noshow
+#   VlSignup.status        signed | wait (waitlist, in join order) | in | out | noshow
 #   VlHourLog.status        pending | approved | rejected
+#   VlHourLog.source       checkout | manual | self (null on rows made before wave 2 = checkout or manual)
+#   VlOpp.gender           null or "" (everyone) | b (brothers only) | s (sisters only)
 #   VlSignupRequest.status new | accepted | declined
 #   VlClearance.status     none | pending | cleared
 #   VlVolunteer.gender     "" (not given) | b | s
@@ -31,6 +33,13 @@ type VlContact @table {
   ecPhone: String
   ecRelation: String
   waiverAt: Timestamp
+  # Youth volunteers (wave 2). Date of birth is used only to check minimum ages and the under-18 guardian rule.
+  birthDate: Date
+  guardianName: String
+  guardianPhone: String
+  guardianEmail: String
+  guardianConsentAt: Timestamp
+  guardianConsentBy: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -80,6 +89,11 @@ type VlOpp @table {
   icon: String!
   waiver: Boolean!
   team: VlTeam
+  # Wave 2 (all optional, so older rows stay valid)
+  gender: String
+  minAge: Int
+  training: VlTraining
+  archived: Boolean
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -104,6 +118,7 @@ type VlShift @table {
   startsAt: Timestamp!
   endsAt: Timestamp!
   need: Int!
+  cancelled: Boolean
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -132,6 +147,9 @@ type VlSignupRequest @table {
   phone: String
   waiver: Boolean!
   status: String!
+  minor: Boolean
+  guardianName: String
+  guardianEmail: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -146,6 +164,9 @@ type VlHourLog @table {
   hours: Float!
   status: String!
   note: String
+  source: String
+  reviewedBy: String
+  reviewedAt: Timestamp
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -160,6 +181,76 @@ type VlReminder @table {
   message: String!
   recipients: Int!
   status: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# ───────────── Wave 2 ─────────────
+
+# Module settings, one row per organization (Manage access to change).
+#   youthRules: show the California youth-service checks (Bus. & Prof. Code §18975, AB 506).
+#   milestones: hour milestones used for recognition, ascending.
+type VlConfig @table(key: ["org"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  youthRules: Boolean!
+  milestones: [Int!]
+  signerName: String
+  signerTitle: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Training and orientation courses. validMonths null = never expires.
+#   kids: counts as child-abuse mandated reporter training for the youth checks.
+type VlTraining @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  validMonths: Int
+  kids: Boolean!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Latest completion of a course by a volunteer.
+type VlTrainingRecord @table(key: ["volunteer", "training"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  volunteer: VlVolunteer!
+  training: VlTraining!
+  completedOn: Date!
+  expiresOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A milestone that a coordinator has recognized (thanked) for a volunteer.
+type VlRecognition @table(key: ["volunteer", "milestone"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  volunteer: VlVolunteer!
+  milestone: Int!
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Service-hours letters issued (for schools, employers). The hours are copied at the time of issue.
+type VlLetter @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  volunteer: VlVolunteer!
+  fromDate: Date!
+  toDate: Date!
+  hours: Float!
+  purpose: String!
+  issuedBy: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")

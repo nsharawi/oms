@@ -5,14 +5,17 @@
 query VlData($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"}) @redact
     @check(expr: "this != null", message: "You do not have access to Volunteers") { level }
-  vlOpps(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id name location recurrence icon waiver team { id } }
+  vlOpps(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id name location recurrence icon waiver gender minAge archived team { id } training { id } }
   vlRoles(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id name kids opportunity { id } }
-  vlShifts(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}]) { id startsAt endsAt need opportunity { id } role { id } }
-  vlSignups(where: {orgId: {eq: $orgId}}) { id status checkedInAt checkedOutAt shift { id } volunteer { id } }
+  vlShifts(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}]) { id startsAt endsAt need cancelled opportunity { id } role { id } }
+  vlSignups(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id status createdAt checkedInAt checkedOutAt shift { id } volunteer { id } }
   vlVolunteers(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name gender skills interests availDays }
   vlTeams(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name icon gender lead { id } }
   vlTeamMembers(where: {orgId: {eq: $orgId}}) { id team { id } volunteer { id } }
-  vlHourLogs(where: {orgId: {eq: $orgId}}, orderBy: [{workedAt: DESC}]) { id hours workedAt status note volunteer { id } opportunity { id } }
+  vlHourLogs(where: {orgId: {eq: $orgId}}, orderBy: [{workedAt: DESC}]) { id hours workedAt status note source reviewedBy reviewedAt volunteer { id } opportunity { id } }
+  vlConfig(key: {orgId: $orgId}) { youthRules milestones signerName signerTitle }
+  vlTrainings(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name validMonths kids }
+  vlRecognitions(where: {orgId: {eq: $orgId}}) { milestone createdAt volunteer { id } }
 }
 
 query VlPrivate($orgId: UUID!) @auth(level: USER) {
@@ -20,10 +23,12 @@ query VlPrivate($orgId: UUID!) @auth(level: USER) {
     @check(expr: "this != null", message: "You do not have access to Volunteers") {
     level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers to see contact details and background checks")
   }
-  vlContacts(where: {orgId: {eq: $orgId}}) { volunteer { id } email phone ecName ecPhone ecRelation waiverAt }
+  vlContacts(where: {orgId: {eq: $orgId}}) { volunteer { id } email phone ecName ecPhone ecRelation waiverAt birthDate guardianName guardianPhone guardianEmail guardianConsentAt guardianConsentBy }
   vlClearances(where: {orgId: {eq: $orgId}}) { volunteer { id } status expiresOn submittedOn }
-  vlSignupRequests(where: {orgId: {eq: $orgId}, status: {eq: "new"}}, orderBy: [{createdAt: ASC}]) { id name email phone waiver createdAt shift { id } }
+  vlSignupRequests(where: {orgId: {eq: $orgId}, status: {eq: "new"}}, orderBy: [{createdAt: ASC}]) { id name email phone waiver minor guardianName guardianEmail createdAt shift { id } }
   vlReminders(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 100) { id createdAt channels recipients shift { id } }
+  vlTrainingRecords(where: {orgId: {eq: $orgId}}) { completedOn expiresOn volunteer { id } training { id } }
+  vlLetters(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 200) { id fromDate toDate hours purpose issuedBy createdAt volunteer { id } }
 }
 
 # The signed-in member's own volunteer profile, matched by their sign-in email.
@@ -33,7 +38,7 @@ query VlMe($orgId: UUID!) @auth(level: USER) {
   vlContacts(where: {orgId: {eq: $orgId}, email: {eq_expr: "auth.token.email"}}) { volunteer { id name } }
 }
 
-mutation VlCreateVolunteer($orgId: UUID!, $name: String!, $gender: String!, $skills: [String!], $interests: [String!], $availDays: [Int!], $email: String!, $phone: String, $ecName: String, $ecPhone: String, $ecRelation: String, $waiverAt: Timestamp) @auth(expr: "vars.gender in ['', 'b', 's'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.email) <= 200") @transaction {
+mutation VlCreateVolunteer($orgId: UUID!, $name: String!, $gender: String!, $skills: [String!], $interests: [String!], $availDays: [Int!], $email: String!, $phone: String, $ecName: String, $ecPhone: String, $ecRelation: String, $waiverAt: Timestamp, $birthDate: Date, $guardianName: String, $guardianPhone: String, $guardianEmail: String) @auth(expr: "vars.gender in ['', 'b', 's'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.email) <= 200") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
       @check(expr: "this != null", message: "You do not have access to Volunteers") {
@@ -41,12 +46,12 @@ mutation VlCreateVolunteer($orgId: UUID!, $name: String!, $gender: String!, $ski
       }
   }
   vlVolunteer_insert(data: {orgId: $orgId, name: $name, gender: $gender, skills: $skills, interests: $interests, availDays: $availDays})
-  vlContact_insert(data: {orgId: $orgId, volunteerId_expr: "response.vlVolunteer_insert.id", email: $email, phone: $phone, ecName: $ecName, ecPhone: $ecPhone, ecRelation: $ecRelation, waiverAt: $waiverAt})
+  vlContact_insert(data: {orgId: $orgId, volunteerId_expr: "response.vlVolunteer_insert.id", email: $email, phone: $phone, ecName: $ecName, ecPhone: $ecPhone, ecRelation: $ecRelation, waiverAt: $waiverAt, birthDate: $birthDate, guardianName: $guardianName, guardianPhone: $guardianPhone, guardianEmail: $guardianEmail})
   vlClearance_insert(data: {orgId: $orgId, volunteerId_expr: "response.vlVolunteer_insert.id", status: "none"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "volunteer.create", entity: "volunteer", entityId_expr: "string(response.vlVolunteer_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation VlUpdateVolunteer($orgId: UUID!, $id: UUID!, $name: String!, $gender: String!, $skills: [String!], $interests: [String!], $availDays: [Int!], $email: String!, $phone: String, $ecName: String, $ecPhone: String, $ecRelation: String) @auth(expr: "vars.gender in ['', 'b', 's'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.email) <= 200") @transaction {
+mutation VlUpdateVolunteer($orgId: UUID!, $id: UUID!, $name: String!, $gender: String!, $skills: [String!], $interests: [String!], $availDays: [Int!], $email: String!, $phone: String, $ecName: String, $ecPhone: String, $ecRelation: String, $birthDate: Date, $guardianName: String, $guardianPhone: String, $guardianEmail: String) @auth(expr: "vars.gender in ['', 'b', 's'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.email) <= 200") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
       @check(expr: "this != null", message: "You do not have access to Volunteers") {
@@ -55,7 +60,7 @@ mutation VlUpdateVolunteer($orgId: UUID!, $id: UUID!, $name: String!, $gender: S
     vlVolunteers(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
   }
   vlVolunteer_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, gender: $gender, skills: $skills, interests: $interests, availDays: $availDays, updatedAt_expr: "request.time"})
-  vlContact_updateMany(where: {volunteerId: {eq: $id}, orgId: {eq: $orgId}}, data: {email: $email, phone: $phone, ecName: $ecName, ecPhone: $ecPhone, ecRelation: $ecRelation, updatedAt_expr: "request.time"})
+  vlContact_updateMany(where: {volunteerId: {eq: $id}, orgId: {eq: $orgId}}, data: {email: $email, phone: $phone, ecName: $ecName, ecPhone: $ecPhone, ecRelation: $ecRelation, birthDate: $birthDate, guardianName: $guardianName, guardianPhone: $guardianPhone, guardianEmail: $guardianEmail, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "volunteer.update", entity: "volunteer", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
@@ -132,14 +137,14 @@ mutation VlRemoveTeamMember($orgId: UUID!, $teamId: UUID!, $volunteerId: UUID!) 
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "team.member.remove", entity: "team", entityId_expr: "string(vars.teamId)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation VlCreateOpp($orgId: UUID!, $name: String!, $location: String, $recurrence: String, $icon: String!, $waiver: Boolean!) @auth(expr: "size(vars.name) >= 3 && size(vars.name) <= 120 && size(vars.icon) <= 40") @transaction {
+mutation VlCreateOpp($orgId: UUID!, $name: String!, $location: String, $recurrence: String, $icon: String!, $waiver: Boolean!, $gender: String, $minAge: Int) @auth(expr: "size(vars.name) >= 3 && size(vars.name) <= 120 && size(vars.icon) <= 40 && (!has(vars.gender) || vars.gender == null || vars.gender in ['', 'b', 's']) && (!has(vars.minAge) || vars.minAge == null || (vars.minAge >= 5 && vars.minAge <= 21))") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
       @check(expr: "this != null", message: "You do not have access to Volunteers") {
         level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
       }
   }
-  vlOpp_insert(data: {orgId: $orgId, name: $name, location: $location, recurrence: $recurrence, icon: $icon, waiver: $waiver})
+  vlOpp_insert(data: {orgId: $orgId, name: $name, location: $location, recurrence: $recurrence, icon: $icon, waiver: $waiver, gender: $gender, minAge: $minAge, archived: false})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "opportunity.create", entity: "opportunity", entityId_expr: "string(response.vlOpp_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
@@ -180,14 +185,16 @@ mutation VlAddShift($orgId: UUID!, $oppId: UUID!, $roleId: UUID!, $startsAt: Tim
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "shift.create", entity: "shift", entityId_expr: "string(response.vlShift_insert.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation VlAssign($orgId: UUID!, $shiftId: UUID!, $volunteerId: UUID!) @auth(level: USER) @transaction {
+# $gender is the volunteer's stored gender ("" if not given); it is verified against the volunteer row,
+# then used to refuse brothers-only or sisters-only shifts for the other group. Cancelled shifts are refused.
+mutation VlAssign($orgId: UUID!, $shiftId: UUID!, $volunteerId: UUID!, $gender: String!) @auth(level: USER) @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
       @check(expr: "this != null", message: "You do not have access to Volunteers") {
         level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
       }
-    vlShifts(where: {id: {eq: $shiftId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This shift was not found in your organization") { id }
-    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
+    vlShifts(where: {id: {eq: $shiftId}, orgId: {eq: $orgId}, _or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}], opportunity: {_or: [{gender: {isNull: true}}, {gender: {eq: ""}}, {gender: {eq: $gender}}]}}) @check(expr: "this.size() > 0", message: "This shift was cancelled or is for brothers only or sisters only") { id }
+    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}, gender: {eq: $gender}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
   }
   vlSignup_insert(data: {orgId: $orgId, shiftId: $shiftId, volunteerId: $volunteerId, status: "signed"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "signup.assign", entity: "signup", entityId_expr: "string(response.vlSignup_insert.id)", actorEmail_expr: "auth.token.email"})
@@ -215,7 +222,7 @@ mutation VlCheckOut($orgId: UUID!, $id: UUID!, $volunteerId: UUID!, $oppId: UUID
     vlOpps(where: {id: {eq: $oppId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This opportunity was not found in your organization") { id }
   }
   vlSignup_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "out", checkedOutAt_expr: "request.time", updatedAt_expr: "request.time"})
-  vlHourLog_insert(data: {orgId: $orgId, volunteerId: $volunteerId, opportunityId: $oppId, workedAt_expr: "request.time", hours: $hours, status: "pending"})
+  vlHourLog_insert(data: {orgId: $orgId, volunteerId: $volunteerId, opportunityId: $oppId, workedAt_expr: "request.time", hours: $hours, status: "pending", source: "checkout"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "signup.checkout", entity: "signup", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
@@ -279,12 +286,13 @@ mutation VlRecordReminder($orgId: UUID!, $shiftId: UUID!, $channels: String!, $m
 }
 
 # PUBLIC: anyone with the sign-up link may ask for a slot. Insert only; status is set here; nothing is returned but the new id.
-mutation VlPublicSignUp($orgId: UUID!, $shiftId: UUID!, $name: String!, $email: String!, $phone: String!, $waiver: Boolean!)
-  @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.email) >= 6 && size(vars.email) <= 200 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && size(vars.phone) <= 40") @transaction {
+# Youth (wave 2): $minor = the person said they are under 18; then a parent or guardian name and email are required.
+mutation VlPublicSignUp($orgId: UUID!, $shiftId: UUID!, $name: String!, $email: String!, $phone: String!, $waiver: Boolean!, $minor: Boolean, $guardianName: String, $guardianEmail: String)
+  @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.email) >= 6 && size(vars.email) <= 200 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && size(vars.phone) <= 40 && (!has(vars.minor) || vars.minor != true || (has(vars.guardianName) && vars.guardianName != null && size(vars.guardianName) >= 2 && size(vars.guardianName) <= 100 && has(vars.guardianEmail) && vars.guardianEmail != null && size(vars.guardianEmail) <= 200 && vars.guardianEmail.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')))") @transaction {
   query @redact {
-    vlShifts(where: {id: {eq: $shiftId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This shift was not found in your organization") { id }
+    vlShifts(where: {id: {eq: $shiftId}, orgId: {eq: $orgId}, _or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}]}) @check(expr: "this.size() > 0", message: "This shift was not found or was cancelled") { id }
   }
-  vlSignupRequest_insert(data: {orgId: $orgId, shiftId: $shiftId, name: $name, email: $email, phone: $phone, waiver: $waiver, status: "new"})
+  vlSignupRequest_insert(data: {orgId: $orgId, shiftId: $shiftId, name: $name, email: $email, phone: $phone, waiver: $waiver, status: "new", minor: $minor, guardianName: $guardianName, guardianEmail: $guardianEmail})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "signup.request", entity: "shift", entityId_expr: "string(vars.shiftId)", summary: $name})
 }
 
@@ -322,7 +330,7 @@ mutation VlLogHours($orgId: UUID!, $volunteerId: UUID!, $workedAt: Timestamp!, $
       }
     vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
   }
-  vlHourLog_insert(data: {orgId: $orgId, volunteerId: $volunteerId, workedAt: $workedAt, hours: $hours, note: $note, status: "approved"})
+  vlHourLog_insert(data: {orgId: $orgId, volunteerId: $volunteerId, workedAt: $workedAt, hours: $hours, note: $note, status: "approved", source: "manual", reviewedBy_expr: "auth.token.email", reviewedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "hours.log", entity: "hours", entityId_expr: "string(vars.volunteerId)", actorEmail_expr: "auth.token.email"})
 }
 
@@ -335,7 +343,7 @@ mutation VlLogOppHours($orgId: UUID!, $volunteerId: UUID!, $oppId: UUID!, $worke
     vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
     vlOpps(where: {id: {eq: $oppId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This opportunity was not found in your organization") { id }
   }
-  vlHourLog_insert(data: {orgId: $orgId, volunteerId: $volunteerId, opportunityId: $oppId, workedAt: $workedAt, hours: $hours, note: $note, status: "approved"})
+  vlHourLog_insert(data: {orgId: $orgId, volunteerId: $volunteerId, opportunityId: $oppId, workedAt: $workedAt, hours: $hours, note: $note, status: "approved", source: "manual", reviewedBy_expr: "auth.token.email", reviewedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "hours.log", entity: "hours", entityId_expr: "string(vars.volunteerId)", actorEmail_expr: "auth.token.email"})
 }
 
@@ -347,7 +355,7 @@ mutation VlReviewHours($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: 
       }
     vlHourLogs(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}}) @check(expr: "this.size() > 0", message: "These hours were not found or were already reviewed") { id }
   }
-  vlHourLog_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
+  vlHourLog_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, reviewedBy_expr: "auth.token.email", reviewedAt_expr: "request.time", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "hours.review", entity: "hours", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
 }
 
@@ -358,8 +366,291 @@ mutation VlApproveAllHours($orgId: UUID!) @auth(level: USER) @transaction {
         level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
       }
   }
-  vlHourLog_updateMany(where: {orgId: {eq: $orgId}, status: {eq: "pending"}}, data: {status: "approved", updatedAt_expr: "request.time"})
+  vlHourLog_updateMany(where: {orgId: {eq: $orgId}, status: {eq: "pending"}}, data: {status: "approved", reviewedBy_expr: "auth.token.email", reviewedAt_expr: "request.time", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "hours.approve.all", entity: "hours", actorEmail_expr: "auth.token.email"})
+}
+
+# ───────────── Wave 2 operations ─────────────
+
+mutation VlRecordGuardianConsent($orgId: UUID!, $volunteerId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
+  }
+  vlContact_updateMany(where: {volunteerId: {eq: $volunteerId}, orgId: {eq: $orgId}}, data: {guardianConsentAt_expr: "request.time", guardianConsentBy_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "guardian.consent", entity: "volunteer", entityId_expr: "string(vars.volunteerId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlUpdateOpp($orgId: UUID!, $id: UUID!, $name: String!, $location: String, $waiver: Boolean!, $gender: String!, $minAge: Int) @auth(expr: "size(vars.name) >= 3 && size(vars.name) <= 120 && vars.gender in ['', 'b', 's'] && (!has(vars.minAge) || vars.minAge == null || (vars.minAge >= 5 && vars.minAge <= 21))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlOpps(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This opportunity was not found in your organization") { id }
+  }
+  vlOpp_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, location: $location, waiver: $waiver, gender: $gender, minAge: $minAge, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "opportunity.update", entity: "opportunity", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlArchiveOpp($orgId: UUID!, $id: UUID!, $archived: Boolean!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlOpps(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This opportunity was not found in your organization") { id }
+  }
+  vlOpp_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {archived: $archived, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "opportunity.archive", entity: "opportunity", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlClearOppTeam($orgId: UUID!, $oppId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlOpps(where: {id: {eq: $oppId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This opportunity was not found in your organization") { id }
+  }
+  vlOpp_update(first: {where: {id: {eq: $oppId}, orgId: {eq: $orgId}}}, data: {teamId: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "opportunity.team", entity: "opportunity", entityId_expr: "string(vars.oppId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlSetOppTraining($orgId: UUID!, $oppId: UUID!, $trainingId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlOpps(where: {id: {eq: $oppId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This opportunity was not found in your organization") { id }
+    vlTrainings(where: {id: {eq: $trainingId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This training was not found in your organization") { id }
+  }
+  vlOpp_update(first: {where: {id: {eq: $oppId}, orgId: {eq: $orgId}}}, data: {trainingId: $trainingId, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "opportunity.training", entity: "opportunity", entityId_expr: "string(vars.oppId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlClearOppTraining($orgId: UUID!, $oppId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlOpps(where: {id: {eq: $oppId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This opportunity was not found in your organization") { id }
+  }
+  vlOpp_update(first: {where: {id: {eq: $oppId}, orgId: {eq: $orgId}}}, data: {trainingId: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "opportunity.training", entity: "opportunity", entityId_expr: "string(vars.oppId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlSetOppKids($orgId: UUID!, $oppId: UUID!, $kids: Boolean!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlOpps(where: {id: {eq: $oppId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This opportunity was not found in your organization") { id }
+  }
+  vlRole_updateMany(where: {opportunityId: {eq: $oppId}, orgId: {eq: $orgId}}, data: {kids: $kids, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "opportunity.kids", entity: "opportunity", entityId_expr: "string(vars.oppId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlUpdateShift($orgId: UUID!, $id: UUID!, $startsAt: Timestamp!, $endsAt: Timestamp!, $need: Int!) @auth(expr: "vars.need >= 1 && vars.need <= 99") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlShifts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This shift was not found in your organization") { id }
+  }
+  vlShift_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {startsAt: $startsAt, endsAt: $endsAt, need: $need, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "shift.update", entity: "shift", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlSetSeriesNeed($orgId: UUID!, $oppId: UUID!, $roleId: UUID!, $from: Timestamp!, $need: Int!) @auth(expr: "vars.need >= 1 && vars.need <= 99") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlRoles(where: {id: {eq: $roleId}, orgId: {eq: $orgId}, opportunityId: {eq: $oppId}}) @check(expr: "this.size() > 0", message: "This role was not found in your organization") { id }
+  }
+  vlShift_updateMany(where: {orgId: {eq: $orgId}, opportunityId: {eq: $oppId}, roleId: {eq: $roleId}, startsAt: {ge: $from}}, data: {need: $need, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "shift.series.update", entity: "opportunity", entityId_expr: "string(vars.oppId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlCancelShift($orgId: UUID!, $id: UUID!, $cancelled: Boolean!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlShifts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This shift was not found in your organization") { id }
+  }
+  vlShift_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {cancelled: $cancelled, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "shift.cancel", entity: "shift", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlCancelSeries($orgId: UUID!, $oppId: UUID!, $roleId: UUID!, $from: Timestamp!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlRoles(where: {id: {eq: $roleId}, orgId: {eq: $orgId}, opportunityId: {eq: $oppId}}) @check(expr: "this.size() > 0", message: "This role was not found in your organization") { id }
+  }
+  vlShift_updateMany(where: {orgId: {eq: $orgId}, opportunityId: {eq: $oppId}, roleId: {eq: $roleId}, startsAt: {ge: $from}}, data: {cancelled: true, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "shift.series.cancel", entity: "opportunity", entityId_expr: "string(vars.oppId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlJoinWaitlist($orgId: UUID!, $shiftId: UUID!, $volunteerId: UUID!, $gender: String!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlShifts(where: {id: {eq: $shiftId}, orgId: {eq: $orgId}, _or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}], opportunity: {_or: [{gender: {isNull: true}}, {gender: {eq: ""}}, {gender: {eq: $gender}}]}}) @check(expr: "this.size() > 0", message: "This shift was cancelled or is for brothers only or sisters only") { id }
+    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}, gender: {eq: $gender}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
+  }
+  vlSignup_insert(data: {orgId: $orgId, shiftId: $shiftId, volunteerId: $volunteerId, status: "wait"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "signup.waitlist", entity: "signup", entityId_expr: "string(response.vlSignup_insert.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlPromote($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlSignups(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "wait"}}) @check(expr: "this.size() > 0", message: "This waitlist entry was not found or was already moved up") { id }
+  }
+  vlSignup_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "wait"}}}, data: {status: "signed", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "signup.promote", entity: "signup", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlAcceptRequestWait($orgId: UUID!, $id: UUID!, $volunteerId: UUID!, $shiftId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlSignupRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, shiftId: {eq: $shiftId}, status: {eq: "new"}}) @check(expr: "this.size() > 0", message: "This request was not found or was already handled") { id }
+    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
+  }
+  vlSignup_insert(data: {orgId: $orgId, shiftId: $shiftId, volunteerId: $volunteerId, status: "wait"})
+  vlSignupRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "accepted", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "signup.request.waitlist", entity: "signup", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+# A volunteer cancels their own place and the first person on that shift's waitlist (chosen by the app from the
+# join order) takes it, as SignUpGenius waitlists do. Only a waiting entry on the same shift can be moved up.
+mutation VlCancelMyShiftPromote($orgId: UUID!, $id: UUID!, $volunteerId: UUID!, $shiftId: UUID!, $promoteId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") { level }
+    vlContacts(where: {volunteerId: {eq: $volunteerId}, orgId: {eq: $orgId}, email: {eq_expr: "auth.token.email"}}) @check(expr: "this.size() > 0", message: "You can only cancel your own shifts") { id }
+    mine: vlSignups(where: {id: {eq: $id}, orgId: {eq: $orgId}, volunteerId: {eq: $volunteerId}, shiftId: {eq: $shiftId}, status: {eq: "signed"}}) @check(expr: "this.size() > 0", message: "This shift was not found among your sign-ups") { id }
+    next: vlSignups(where: {id: {eq: $promoteId}, orgId: {eq: $orgId}, shiftId: {eq: $shiftId}, status: {eq: "wait"}}) @check(expr: "this.size() > 0", message: "The waitlist changed. Refresh and try again.") { id }
+  }
+  vlSignup_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}, volunteerId: {eq: $volunteerId}})
+  vlSignup_update(first: {where: {id: {eq: $promoteId}, orgId: {eq: $orgId}, shiftId: {eq: $shiftId}, status: {eq: "wait"}}}, data: {status: "signed", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "signup.cancel.promote", entity: "signup", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+# A volunteer reports their own hours (no opportunity). They wait for a coordinator's approval.
+mutation VlReportMyHours($orgId: UUID!, $volunteerId: UUID!, $workedAt: Timestamp!, $hours: Float!, $note: String!) @auth(expr: "vars.hours >= 0.5 && vars.hours <= 16.0 && size(vars.note) >= 3 && size(vars.note) <= 500") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") { level }
+    vlContacts(where: {volunteerId: {eq: $volunteerId}, orgId: {eq: $orgId}, email: {eq_expr: "auth.token.email"}}) @check(expr: "this.size() > 0", message: "You can only report your own hours") { id }
+  }
+  vlHourLog_insert(data: {orgId: $orgId, volunteerId: $volunteerId, workedAt: $workedAt, hours: $hours, note: $note, status: "pending", source: "self"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "hours.self", entity: "hours", entityId_expr: "string(vars.volunteerId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlSaveConfig($orgId: UUID!, $youthRules: Boolean!, $milestones: [Int!]!, $signerName: String, $signerTitle: String) @auth(expr: "size(vars.milestones) >= 1 && size(vars.milestones) <= 8 && vars.milestones.all(m, m >= 1 && m <= 10000) && (!has(vars.signerName) || vars.signerName == null || size(vars.signerName) <= 100) && (!has(vars.signerTitle) || vars.signerTitle == null || size(vars.signerTitle) <= 100)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this == 'manage'", message: "You need Manage access to Volunteers to change this")
+      }
+  }
+  vlConfig_upsert(data: {orgId: $orgId, youthRules: $youthRules, milestones: $milestones, signerName: $signerName, signerTitle: $signerTitle, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "config.save", entity: "config", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlCreateTraining($orgId: UUID!, $name: String!, $validMonths: Int, $kids: Boolean!) @auth(expr: "size(vars.name) >= 3 && size(vars.name) <= 100 && (!has(vars.validMonths) || vars.validMonths == null || (vars.validMonths >= 1 && vars.validMonths <= 120))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this == 'manage'", message: "You need Manage access to Volunteers to change this")
+      }
+  }
+  vlTraining_insert(data: {orgId: $orgId, name: $name, validMonths: $validMonths, kids: $kids})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "training.create", entity: "training", entityId_expr: "string(response.vlTraining_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlUpdateTraining($orgId: UUID!, $id: UUID!, $name: String!, $validMonths: Int, $kids: Boolean!) @auth(expr: "size(vars.name) >= 3 && size(vars.name) <= 100 && (!has(vars.validMonths) || vars.validMonths == null || (vars.validMonths >= 1 && vars.validMonths <= 120))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this == 'manage'", message: "You need Manage access to Volunteers to change this")
+      }
+    vlTrainings(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This training was not found in your organization") { id }
+  }
+  vlTraining_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, validMonths: $validMonths, kids: $kids, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "training.update", entity: "training", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlRecordTraining($orgId: UUID!, $volunteerId: UUID!, $trainingId: UUID!, $completedOn: Date!, $expiresOn: Date) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
+    vlTrainings(where: {id: {eq: $trainingId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This training was not found in your organization") { id }
+  }
+  vlTrainingRecord_upsert(data: {orgId: $orgId, volunteerId: $volunteerId, trainingId: $trainingId, completedOn: $completedOn, expiresOn: $expiresOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "training.record", entity: "volunteer", entityId_expr: "string(vars.volunteerId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlRemoveTrainingRecord($orgId: UUID!, $volunteerId: UUID!, $trainingId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this == 'manage'", message: "You need Manage access to Volunteers to change this")
+      }
+    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
+  }
+  vlTrainingRecord_deleteMany(where: {volunteerId: {eq: $volunteerId}, trainingId: {eq: $trainingId}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "training.remove", entity: "volunteer", entityId_expr: "string(vars.volunteerId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlRecognize($orgId: UUID!, $volunteerId: UUID!, $milestone: Int!, $note: String) @auth(expr: "vars.milestone >= 1 && vars.milestone <= 10000 && (!has(vars.note) || vars.note == null || size(vars.note) <= 300)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
+  }
+  vlRecognition_upsert(data: {orgId: $orgId, volunteerId: $volunteerId, milestone: $milestone, note: $note, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "recognition.record", entity: "volunteer", entityId_expr: "string(vars.volunteerId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation VlIssueLetter($orgId: UUID!, $volunteerId: UUID!, $fromDate: Date!, $toDate: Date!, $hours: Float!, $purpose: String!) @auth(expr: "vars.hours >= 0.0 && vars.hours <= 100000.0 && size(vars.purpose) >= 3 && size(vars.purpose) <= 200") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "volunteers"})
+      @check(expr: "this != null", message: "You do not have access to Volunteers") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
+      }
+    vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
+  }
+  vlLetter_insert(data: {orgId: $orgId, volunteerId: $volunteerId, fromDate: $fromDate, toDate: $toDate, hours: $hours, purpose: $purpose, issuedBy_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "letter.issue", entity: "letter", entityId_expr: "string(response.vlLetter_insert.id)", summary: $purpose, actorEmail_expr: "auth.token.email"})
 }
 
 # Demo organizations only: a small fictional sample set. Requires admin manage and an isDemo organization.
@@ -399,12 +690,15 @@ mutation VlSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   t3: vlTeam_insert(data: {orgId: $orgId, name: "Iftar crew", icon: "restaurant", gender: "", leadId_expr: "response.v6.id"})
   t3m5: vlTeamMember_insert(data: {orgId: $orgId, teamId_expr: "response.t3.id", volunteerId_expr: "response.v5.id"})
   t3m6: vlTeamMember_insert(data: {orgId: $orgId, teamId_expr: "response.t3.id", volunteerId_expr: "response.v6.id"})
-  o1: vlOpp_insert(data: {orgId: $orgId, name: "Jumuah parking and traffic", location: "North and south lots", recurrence: "weekly", icon: "local_parking", waiver: false, teamId_expr: "response.t1.id"})
+  cfg: vlConfig_insert(data: {orgId: $orgId, youthRules: true, milestones: [10, 25, 50, 100, 250], signerName: "Volunteer Coordinator", signerTitle: "Volunteer Services"})
+  tr1: vlTraining_insert(data: {orgId: $orgId, name: "Child safety and mandated reporter training", validMonths: 24, kids: true})
+  tr2: vlTraining_insert(data: {orgId: $orgId, name: "New volunteer orientation", kids: false})
+  o1: vlOpp_insert(data: {orgId: $orgId, name: "Jumuah parking and traffic", location: "North and south lots", recurrence: "weekly", icon: "local_parking", waiver: false, teamId_expr: "response.t1.id", gender: "b", minAge: 16, archived: false})
   o1r1: vlRole_insert(data: {orgId: $orgId, opportunityId_expr: "response.o1.id", name: "Lot attendant", kids: false})
   o1r2: vlRole_insert(data: {orgId: $orgId, opportunityId_expr: "response.o1.id", name: "Traffic lead", kids: false})
-  o2: vlOpp_insert(data: {orgId: $orgId, name: "Sunday school hall monitors", location: "Education wing", recurrence: "weekly", icon: "school", waiver: true, teamId_expr: "response.t2.id"})
+  o2: vlOpp_insert(data: {orgId: $orgId, name: "Sunday school hall monitors", location: "Education wing", recurrence: "weekly", icon: "school", waiver: true, teamId_expr: "response.t2.id", gender: "", minAge: 18, trainingId_expr: "response.tr1.id", archived: false})
   o2r1: vlRole_insert(data: {orgId: $orgId, opportunityId_expr: "response.o2.id", name: "Hall monitor", kids: true})
-  o3: vlOpp_insert(data: {orgId: $orgId, name: "Community dinner", location: "Main hall", icon: "restaurant", waiver: true, teamId_expr: "response.t3.id"})
+  o3: vlOpp_insert(data: {orgId: $orgId, name: "Community dinner", location: "Main hall", icon: "restaurant", waiver: true, teamId_expr: "response.t3.id", gender: "", minAge: 12, archived: false})
   o3r1: vlRole_insert(data: {orgId: $orgId, opportunityId_expr: "response.o3.id", name: "Kitchen", kids: false})
   o3r2: vlRole_insert(data: {orgId: $orgId, opportunityId_expr: "response.o3.id", name: "Serving", kids: false})
   s1: vlShift_insert(data: {orgId: $orgId, opportunityId_expr: "response.o1.id", roleId_expr: "response.o1r1.id", startsAt_expr: "request.time + duration('26h')", endsAt_expr: "request.time + duration('28h')", need: 4})
@@ -438,6 +732,17 @@ mutation VlSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   h9: vlHourLog_insert(data: {orgId: $orgId, volunteerId_expr: "response.v6.id", workedAt_expr: "request.time - duration('312h')", hours: 5.0, status: "approved"})
   h10: vlHourLog_insert(data: {orgId: $orgId, volunteerId_expr: "response.v5.id", workedAt_expr: "request.time - duration('24h')", hours: 2.0, status: "pending"})
   h11: vlHourLog_insert(data: {orgId: $orgId, volunteerId_expr: "response.v3.id", opportunityId_expr: "response.o1.id", workedAt_expr: "request.time - duration('48h')", hours: 2.0, status: "pending"})
+  s2w5: vlSignup_insert(data: {orgId: $orgId, shiftId_expr: "response.s2.id", volunteerId_expr: "response.v5.id", status: "wait"})
+  v7: vlVolunteer_insert(data: {orgId: $orgId, name: "Zaid Saleh", gender: "b", skills: ["setup","cleaning"], interests: ["youth","events"], availDays: [6, 0]})
+  c7: vlContact_insert(data: {orgId: $orgId, volunteerId_expr: "response.v7.id", email: "zaid.saleh@example.org", ecName: "Ahmed Saleh", ecPhone: "(408) 555-0121", ecRelation: "parent", birthDate: "2011-04-02", guardianName: "Ahmed Saleh", guardianPhone: "(408) 555-0121", guardianEmail: "ahmed.saleh@example.org", guardianConsentAt_expr: "request.time", guardianConsentBy: "coordinator@example.org"})
+  k7: vlClearance_insert(data: {orgId: $orgId, volunteerId_expr: "response.v7.id", status: "none"})
+  s8u7: vlSignup_insert(data: {orgId: $orgId, shiftId_expr: "response.s8.id", volunteerId_expr: "response.v7.id", status: "signed"})
+  h12: vlHourLog_insert(data: {orgId: $orgId, volunteerId_expr: "response.v7.id", opportunityId_expr: "response.o3.id", workedAt_expr: "request.time - duration('400h')", hours: 3.0, status: "approved", source: "checkout"})
+  h13: vlHourLog_insert(data: {orgId: $orgId, volunteerId_expr: "response.v7.id", workedAt_expr: "request.time - duration('30h')", hours: 2.5, note: "Helped set up the youth halaqa room", status: "pending", source: "self"})
+  r1: vlTrainingRecord_insert(data: {orgId: $orgId, volunteerId_expr: "response.v2.id", trainingId_expr: "response.tr1.id", completedOn: "2025-10-01", expiresOn: "2027-10-01"})
+  r2: vlTrainingRecord_insert(data: {orgId: $orgId, volunteerId_expr: "response.v4.id", trainingId_expr: "response.tr1.id", completedOn: "2024-12-10", expiresOn: "2026-12-10"})
+  r3: vlTrainingRecord_insert(data: {orgId: $orgId, volunteerId_expr: "response.v1.id", trainingId_expr: "response.tr2.id", completedOn: "2025-03-15"})
+  r4: vlTrainingRecord_insert(data: {orgId: $orgId, volunteerId_expr: "response.v6.id", trainingId_expr: "response.tr2.id", completedOn: "2025-08-20"})
   q1: vlSignupRequest_insert(data: {orgId: $orgId, shiftId_expr: "response.s6.id", name: "Sara Haddad", email: "sara.haddad@example.org", phone: "(408) 555-0199", waiver: true, status: "new"})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "seed.demo", entity: "org", summary: "Sample volunteers data", actorEmail_expr: "auth.token.email"})
 }
