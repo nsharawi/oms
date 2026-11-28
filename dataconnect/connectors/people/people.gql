@@ -1,6 +1,7 @@
 # ───────────────────────── People operations ─────────────────────────
 # Read: view. Writes: edit. Plans, General Assembly scheduling, merging records and deleting lists: manage.
 # Every update/delete filters by orgId, and record ids are checked to belong to $orgId before writing.
+# familyRole is optional; the client sends only head | spouse | adult | child (unknown values are shown as not set).
 # Messaging is not connected: PpLogMessage records the message with status "not_sent".
 
 query PpData($orgId: UUID!) @auth(level: USER) {
@@ -56,7 +57,7 @@ mutation PpAddHousehold($orgId: UUID!, $name: String!, $address: String) @auth(l
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "household.create", entity: "household", entityId: null, summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $status: String!, $planId: UUID, $appliedOn: Date, $familyRole: String, $summary: String) @auth(expr: "(!has(vars.familyRole) || vars.familyRole == null || vars.familyRole in ['head', 'spouse', 'adult', 'child']) && vars.status in ['none', 'pending'] && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
+mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $status: String!, $planId: UUID, $appliedOn: Date, $familyRole: String, $summary: String) @auth(expr: "vars.status in ['none', 'pending'] && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -67,7 +68,7 @@ mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $em
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.create", entity: "person", entityId: null, summary: $summary, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpUpdatePerson($orgId: UUID!, $id: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $familyRole: String, $summary: String) @auth(expr: "(!has(vars.familyRole) || vars.familyRole == null || vars.familyRole in ['head', 'spouse', 'adult', 'child']) && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
+mutation PpUpdatePerson($orgId: UUID!, $id: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $familyRole: String, $summary: String) @auth(expr: "vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {

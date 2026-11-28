@@ -28,7 +28,7 @@ function build(d){TODAY=today();
  HHS=(d.ppHouseholds||[]).map(h=>({id:h.id,n:P(h.name,h.name),addr:h.address||''}));
  PE=(d.ppPersons||[]).map(x=>{const full=(x.firstName+' '+x.lastName).trim(),exp=pd(x.expiresOn);let s=x.status||'none';if(s==='active'&&exp&&exp<TODAY)s='expired';
   return{id:x.id,first:x.firstName,last:x.lastName,n:P(full,full),hh:x.household?x.household.id:'',st:s,plan:x.plan?x.plan.id:'',since:pd(s==='pending'?x.appliedOn:x.memberSince),exp,
-   tags:(x.tags||'').split(',').filter(k=>TAGS.includes(k)),email:x.email||'',ph:x.phone||'',star:!!x.starred,role:x.familyRole||'',notes:[]}});
+   tags:(x.tags||'').split(',').filter(k=>TAGS.includes(k)),email:x.email||'',ph:x.phone||'',star:!!x.starred,role:FROLES.includes(x.familyRole)?x.familyRole:'',notes:[]}});
  const by={};PE.forEach(p=>by[p.id]=p);
  (d.ppNotes||[]).forEach(n=>{const p=n.person&&by[n.person.id];if(p)p.notes.push({d:new Date(n.createdAt),txt:n.body,by:n.authorEmail||''})});
  ROLES=(d.ppRoles||[]).filter(r=>r.person&&by[r.person.id]).map(r=>({id:r.id,pid:r.person.id,g:r.groupKey,r:r.role,s:pd(r.startsOn),e:pd(r.endsOn),ext:r.extension||''}));
@@ -93,7 +93,7 @@ const EMRE=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const phFmt=s=>{const d=s.replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');return d.length===10?`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`:null};
 const sep=()=>MH.lang==='ar'?'، ':', ';
 const FROLES=['head','spouse','adult','child'];
-const frName=r=>r?T('fr_'+r):'';
+const frName=r=>FROLES.includes(r)?T('fr_'+r):'';
 const byName=(a,b)=>nm(a).localeCompare(nm(b),loc());
 /* shared contact validation for the person dialog and the wizards; messages say how to fix */
 function contactErr(f,exceptId,taken){const e={};const em=String(f.email||'').trim().toLowerCase(),phr=String(f.ph||'').trim(),pf=phr?phFmt(phr):'';
