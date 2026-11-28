@@ -179,6 +179,7 @@ module.exports = async function (t) {
   });
   await t.step('UI: the public application form validates and submits', async () => {
     await area('adm', /Pipeline/);
+    await click('[data-act="ed_ui"][data-k="adm"][data-v="pipe"]');
     await click('[data-act="ed_newApp"][data-pub="1"]');
     await click('[data-act="ed_submitApp"]');
     await t.page.waitForSelector('#dlg .tf.err');
