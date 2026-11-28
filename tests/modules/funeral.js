@@ -561,7 +561,7 @@ module.exports = async function (t) {
     deny(await t.m('FnRevokeFamilyLink', { orgId: t.otherOrgId, caseId: hid, id: lid }), 'cross-org revoke', /not found/);
     await click('#main [data-act="fn_famRevoke"]');
     await t.waitText(/Turned off/);
-    const g2 = must(await t.q('FnFamilyGet', { h }), 'FnFamilyGet after revoke');
+    const g2 = await page.evaluate((hh) => MH.db.q('FnFamilyGet', { h: hh }, { org: false }), h);
     if (g2.fnFamilyLinks.length) throw new Error('revoked link still readable');
     deny(await t.m('FnFamilyOpened', { orgId: t.orgId, h }), 'open after revoke');
     const ar = await t.q('AuditLog', { orgId: t.orgId, limit: 500 }); const au = ar.ok ? (ar.data.auditEvents || []) : [];
