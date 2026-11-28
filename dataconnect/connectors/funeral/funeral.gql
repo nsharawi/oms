@@ -149,11 +149,11 @@ mutation FnBurialDone($orgId: UUID!, $caseId: UUID!, $responsible: String!) @aut
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
-      hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
-  }
+    }
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
     permit: fnCaseSteps(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, step: {eq: "permit"}, doneAt: {isNull: false}}, limit: 5000)
       @check(expr: "this.size() > 0", message: "The burial permit must be done before burial.") { step }
+    hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
   }
   fnCaseStep_upsert(data: {orgId: $orgId, funeralCaseId: $caseId, step: "burial", responsible: $responsible, doneAt_expr: "request.time", doneByEmail_expr: "auth.token.email", updatedAt_expr: "request.time"})
   fnPlot_updateMany(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {status: "occ", updatedAt_expr: "request.time"})
@@ -394,11 +394,11 @@ mutation FnCreateTrip($orgId: UUID!, $caseId: UUID!, $kind: String!, $vehicleId:
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
-      hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
-  }
+    }
     fnCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This funeral case was not found in your organization") { id }
     fnVehicles(where: {id: {eq: $vehicleId}, orgId: {eq: $orgId}, inMaintenance: {eq: false}}, limit: 5000) @check(expr: "this.size() > 0", message: "This vehicle is not available in your organization") { id }
     fnStaffs(where: {id: {eq: $driverId}, orgId: {eq: $orgId}, isEstablishment: {eq: true}}, limit: 5000) @check(expr: "this.size() > 0", message: "This driver is not staff of the licensed establishment. Choose another driver.") { id }
+    hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
   }
   fnTrip_insert(data: {orgId: $orgId, funeralCaseId: $caseId, kind: $kind, vehicleId: $vehicleId, driverId: $driverId, fromPlace: $fromPlace, toPlace: $toPlace, startsAt: $startsAt, durationMin: $durationMin, status: "sched"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "trip.create", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.kind", actorEmail_expr: "auth.token.email"})
@@ -424,10 +424,10 @@ mutation FnTripDepart($orgId: UUID!, $tripId: UUID!, $caseId: UUID!) @auth(level
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"})
       @check(expr: "this != null", message: "You do not have access to Funeral services") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services")
-      hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
-  }
+    }
     trip: fnTrips(where: {_and: [{id: {eq: $tripId}}, {orgId: {eq: $orgId}}, {funeralCaseId: {eq: $caseId}}, {_or: [{kind: {ne: "cem"}}, {permitOnBoard: {eq: true}}]}]}, limit: 5000)
       @check(expr: "this.size() > 0", message: "Confirm the disposition permit is on board before this trip continues (HSC §103075).") { id }
+    hold: fnCaseExtras(where: {funeralCaseId: {eq: $caseId}, orgId: {eq: $orgId}, holdCoroner: {eq: true}}, limit: 1) @check(expr: "this.size() == 0", message: "This is a coroner case and the body has not been released yet. Release the hold under Exceptions first.") { id }
   }
   fnTrip_update(first: {where: {id: {eq: $tripId}, orgId: {eq: $orgId}}}, data: {status: "enroute", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "funeral", action: "trip.status", entity: "case", entityId_expr: "vars.caseId", summary: "enroute", actorEmail_expr: "auth.token.email"})
