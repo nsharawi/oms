@@ -90,7 +90,7 @@ mutation BdCreateCommittee($orgId: UUID!, $name: String!, $charter: String, $cha
       @check(expr: "this != null", message: "You do not have access to Board and governance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
     }
-    chairChk: bdMembers(where: {id: {eq: $chairId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.chairId) || vars.chairId == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+    chairChk: bdMembers(where: {id: {eq: $chairId}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This board member was not found in your organization") { id }
   }
   bdCommittee_insert(data: {orgId: $orgId, name: $name, charter: $charter, chairId: $chairId})
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "committee.create", entity: "committee", entityId_expr: "string(response.bdCommittee_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -103,7 +103,7 @@ mutation BdUpdateCommittee($orgId: UUID!, $id: UUID!, $name: String!, $charter: 
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
     }
     committeeChk: bdCommittees(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This committee was not found in your organization") { id }
-    chairChk: bdMembers(where: {id: {eq: $chairId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.chairId) || vars.chairId == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+    chairChk: bdMembers(where: {id: {eq: $chairId}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This board member was not found in your organization") { id }
   }
   bdCommittee_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, charter: $charter, chairId: $chairId, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "committee.update", entity: "committee", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -154,7 +154,7 @@ mutation BdCreateMeeting($orgId: UUID!, $title: String!, $kind: String!, $starts
       @check(expr: "this != null", message: "You do not have access to Board and governance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
     }
-    committeeChk: bdCommittees(where: {id: {eq: $committeeId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.committeeId) || vars.committeeId == null || this.size() > 0", message: "This committee was not found in your organization") { id }
+    committeeChk: bdCommittees(where: {id: {eq: $committeeId}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This committee was not found in your organization") { id }
   }
   bdMeeting_insert(data: {orgId: $orgId, title: $title, kind: $kind, startsAt: $startsAt, location: $location, committeeId: $committeeId, status: "planned", minutesStatus: "none"})
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "meeting.create", entity: "meeting", entityId_expr: "string(response.bdMeeting_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -167,7 +167,7 @@ mutation BdUpdateMeeting($orgId: UUID!, $id: UUID!, $title: String!, $kind: Stri
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
     }
     meetingChk: bdMeetings(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
-    committeeChk: bdCommittees(where: {id: {eq: $committeeId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.committeeId) || vars.committeeId == null || this.size() > 0", message: "This committee was not found in your organization") { id }
+    committeeChk: bdCommittees(where: {id: {eq: $committeeId}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This committee was not found in your organization") { id }
   }
   bdMeeting_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, kind: $kind, startsAt: $startsAt, location: $location, committeeId: $committeeId, status: $status, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "meeting.update", entity: "meeting", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -213,7 +213,7 @@ mutation BdApproveMinutes($orgId: UUID!, $id: UUID!, $approvedOn: Date!) @auth(l
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "minutes.approve", entity: "meeting", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation BdAddAgendaItem($orgId: UUID!, $meetingId: UUID!, $position: Int!, $title: String!, $kind: String!, $presenter: String, $durationMin: Int, $link: String) @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 200 && vars.kind in ['info', 'discussion', 'decision', 'consent'] && (!has(vars.durationMin) || vars.durationMin == null || (vars.durationMin >= 0 && vars.durationMin <= 600))") @transaction {
+mutation BdAddAgendaItem($orgId: UUID!, $meetingId: UUID!, $position: Int!, $title: String!, $kind: String!, $presenter: String, $durationMin: Int, $link: String) @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 200 && vars.kind in ['info', 'discussion', 'decision', 'consent']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
       @check(expr: "this != null", message: "You do not have access to Board and governance") {
@@ -225,7 +225,7 @@ mutation BdAddAgendaItem($orgId: UUID!, $meetingId: UUID!, $position: Int!, $tit
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "agenda.add", entity: "meeting", entityId_expr: "string(vars.meetingId)", summary: $title, actorEmail_expr: "auth.token.email"})
 }
 
-mutation BdUpdateAgendaItem($orgId: UUID!, $id: UUID!, $title: String!, $kind: String!, $presenter: String, $durationMin: Int, $link: String) @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 200 && vars.kind in ['info', 'discussion', 'decision', 'consent'] && (!has(vars.durationMin) || vars.durationMin == null || (vars.durationMin >= 0 && vars.durationMin <= 600))") @transaction {
+mutation BdUpdateAgendaItem($orgId: UUID!, $id: UUID!, $title: String!, $kind: String!, $presenter: String, $durationMin: Int, $link: String) @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 200 && vars.kind in ['info', 'discussion', 'decision', 'consent']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
       @check(expr: "this != null", message: "You do not have access to Board and governance") {
@@ -284,8 +284,8 @@ mutation BdRecordMotion($orgId: UUID!, $meetingId: UUID!, $text: String!, $moved
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
     }
     meetingChk: bdMeetings(where: {id: {eq: $meetingId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
-    movedChk: bdMembers(where: {id: {eq: $movedById}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.movedById) || vars.movedById == null || this.size() > 0", message: "This board member was not found in your organization") { id }
-    secondedChk: bdMembers(where: {id: {eq: $secondedById}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.secondedById) || vars.secondedById == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+    movedChk: bdMembers(where: {id: {eq: $movedById}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This board member was not found in your organization") { id }
+    secondedChk: bdMembers(where: {id: {eq: $secondedById}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This board member was not found in your organization") { id }
   }
   bdMotion_insert(data: {orgId: $orgId, meetingId: $meetingId, text: $text, movedById: $movedById, secondedById: $secondedById, votesFor: $votesFor, votesAgainst: $votesAgainst, votesAbstain: $votesAbstain, result: $result, resolutionNo: $resolutionNo})
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "motion.record", entity: "meeting", entityId_expr: "string(vars.meetingId)", summary: $result, actorEmail_expr: "auth.token.email"})
@@ -298,8 +298,8 @@ mutation BdUpdateMotion($orgId: UUID!, $id: UUID!, $text: String!, $movedById: U
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
     }
     motionChk: bdMotions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This motion was not found in your organization") { id }
-    movedChk: bdMembers(where: {id: {eq: $movedById}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.movedById) || vars.movedById == null || this.size() > 0", message: "This board member was not found in your organization") { id }
-    secondedChk: bdMembers(where: {id: {eq: $secondedById}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.secondedById) || vars.secondedById == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+    movedChk: bdMembers(where: {id: {eq: $movedById}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This board member was not found in your organization") { id }
+    secondedChk: bdMembers(where: {id: {eq: $secondedById}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This board member was not found in your organization") { id }
   }
   bdMotion_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {text: $text, movedById: $movedById, secondedById: $secondedById, votesFor: $votesFor, votesAgainst: $votesAgainst, votesAbstain: $votesAbstain, result: $result, resolutionNo: $resolutionNo, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "motion.update", entity: "motion", entityId_expr: "string(vars.id)", summary: $result, actorEmail_expr: "auth.token.email"})
@@ -323,8 +323,8 @@ mutation BdCreateAction($orgId: UUID!, $title: String!, $ownerId: UUID, $dueOn: 
       @check(expr: "this != null", message: "You do not have access to Board and governance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
     }
-    ownerChk: bdMembers(where: {id: {eq: $ownerId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.ownerId) || vars.ownerId == null || this.size() > 0", message: "This board member was not found in your organization") { id }
-    meetingChk: bdMeetings(where: {id: {eq: $meetingId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.meetingId) || vars.meetingId == null || this.size() > 0", message: "This meeting was not found in your organization") { id }
+    ownerChk: bdMembers(where: {id: {eq: $ownerId}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This board member was not found in your organization") { id }
+    meetingChk: bdMeetings(where: {id: {eq: $meetingId}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This meeting was not found in your organization") { id }
   }
   bdAction_insert(data: {orgId: $orgId, title: $title, ownerId: $ownerId, dueOn: $dueOn, meetingId: $meetingId, status: "open"})
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "action.create", entity: "action", entityId_expr: "string(response.bdAction_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -337,7 +337,7 @@ mutation BdUpdateAction($orgId: UUID!, $id: UUID!, $title: String!, $ownerId: UU
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
     }
     actionChk: bdActions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This action item was not found in your organization") { id }
-    ownerChk: bdMembers(where: {id: {eq: $ownerId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.ownerId) || vars.ownerId == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+    ownerChk: bdMembers(where: {id: {eq: $ownerId}, orgId: {ne: $orgId}}) @check(expr: "this.size() == 0", message: "This board member was not found in your organization") { id }
   }
   bdAction_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, ownerId: $ownerId, dueOn: $dueOn, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "board", action: "action.update", entity: "action", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
