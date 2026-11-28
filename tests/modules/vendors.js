@@ -180,8 +180,10 @@ module.exports = async function (t) {
   await step('issue the purchase order with the next PO number, receive partly then fully', async () => {
     await t.signInAs(t.admin.email, t.admin.password);
     await t.waitText(/Assalamu alaikum/);
-    await t.go('vendors');
+    await t.go('vendors'); await tab('req');
+    await t.waitText(/Folding tables for the hall/);
     await act('vn_req', { id: req1 });
+    await t.waitText(/Decisions.*Approved/);
     await click('[data-act="vn_issue"]');
     await page.fill('#vn_f_oe', day(5));
     await click('[data-act="vn_issueok"]');
