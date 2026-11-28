@@ -468,8 +468,6 @@ mutation DwSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   s7: dwStockMove_insert(data: {orgId: $orgId, itemId_expr: "response.i3.id", qty: -180, reason: "distributed", movedAt_expr: "request.time - duration('720h')", note: "", campaignId_expr: "response.k1.id"})
   s8: dwStockMove_insert(data: {orgId: $orgId, itemId_expr: "response.i4.id", qty: 10, reason: "received", movedAt_expr: "request.time - duration('2400h')", note: ""})
   s9: dwStockMove_insert(data: {orgId: $orgId, itemId_expr: "response.i4.id", qty: -8, reason: "given", movedAt_expr: "request.time - duration('480h')", note: ""})
-  q1: dwCampaignItem_insert(data: {orgId: $orgId, campaignId_expr: "response.k2.id", itemId_expr: "response.i3.id", planned: 100})
-  q2: dwCampaignItem_insert(data: {orgId: $orgId, campaignId_expr: "response.k2.id", itemId_expr: "response.i2.id", planned: 5})
   p1: dwPartner_insert(data: {orgId: $orgId, name: "St. Mark Parish", kind: "church", contactName: "Rev. Paul Adams", email: "paul.adams@example.org", phone: "(408) 555-0181", website: "", city: "San Jose", notes: "Hosts a yearly interfaith Thanksgiving service.", status: "active"})
   p2: dwPartner_insert(data: {orgId: $orgId, name: "Temple Beth Shalom", kind: "synagogue", contactName: "Rabbi Sarah Klein", email: "sarah.klein@example.org", phone: "(408) 555-0182", website: "", city: "San Jose", notes: "", status: "active"})
   p3: dwPartner_insert(data: {orgId: $orgId, name: "County Interfaith Council", kind: "interfaith", contactName: "Maria Lopez", email: "maria.lopez@example.org", phone: "(408) 555-0183", website: "", city: "San Jose", notes: "Monthly council meeting, first Tuesday.", status: "active"})
