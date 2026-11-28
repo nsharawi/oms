@@ -18,28 +18,46 @@ module.exports = async function (t) {
   const must = (r, what) => { if (!r.ok) throw new Error(what + ': ' + r.error); return r.data; };
   const denied = (r, what) => { if (r.ok) throw new Error(what + ' was allowed'); };
   const manage = async () => must(await t.q('GvManage', {}), 'GvManage');
+  const fire = (name, data = {}) => page.evaluate(([n, d]) => { const b = document.createElement('button'); b.dataset.act = n; Object.assign(b.dataset, d); document.body.appendChild(b); b.click(); b.remove(); }, [name, data]);
+  const card = () => page.evaluate(() => MH.onboardingCard('giving').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
   let fundId, zakatId;
 
-  await t.step('empty state for a new organization', async () => {
+  await t.step('empty state shows the Get started checklist', async () => {
     await t.go('giving');
-    await t.waitText(/No campaigns yet/);
+    await t.waitText(/Get started with Giving.*0 of 4 done.*Create your first campaign or fund.*No campaigns yet/);
     await t.shot('01-empty');
   });
 
-  await t.step('create a campaign from the empty state', async () => {
-    await page.click('#main [data-act="gv_campNew"]');
-    await page.click('#dlg [data-act="gv_campSave"]');
-    await waitDlg(/Enter a campaign name/);
-    await page.fill('#gv_kName', 'Winter coat drive');
-    await page.fill('#gv_kGoal', '5000');
-    await page.fill('#gv_kStory', 'Warm coats for families this winter.');
-    await page.click('#dlg [data-act="gv_campSave"]');
+  await t.step('new campaign wizard: validation, steps, review, resume after closing, finish', async () => {
+    await page.click('#main .state-view [data-act="gv_campNew"]');
+    await waitDlg(/Name and goal/);
+    if (!(await page.$('#dlg .wz-step.cur[aria-current="step"]'))) throw new Error('stepper not shown');
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Enter a campaign name.*Enter a goal of \$1 or more/);
+    await page.fill('#gv_wName', 'Winter coat drive');
+    await page.fill('#gv_wGoal', '5000');
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Zakat and visibility.*Turn on only if your zakat committee/);
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Tell people why this matters/);
+    await page.fill('#gv_wStory', 'Warm coats for families this winter.');
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*Winter coat drive.*\$5,000.*Ongoing, no end date.*Warm coats/);
+    await t.shot('02-camp-review');
+    await page.click('#dlg .dlg-head [data-act="closeDlg"]');
+    await waitClosed();
+    await fire('gv_campNew');
+    await waitDlg(/Pick up where you left off/);
+    await page.click('#dlg [data-act="wzResume"]');
+    await waitDlg(/Check your answers.*Winter coat drive/);
+    await page.click('#dlg [data-act="wzFinish"]');
     await waitClosed();
     await t.waitText(/Winter coat drive.*\$5,000/);
     const f = (await t.q('GvFunds', {})).data.gvFunds;
     fundId = f.find((x) => x.name === 'Winter coat drive').id;
-    if (f.find((x) => x.id === fundId).goalCents !== 500000) throw new Error('goal not stored in cents');
-    await t.shot('02-campaign');
+    const fx = f.find((x) => x.id === fundId);
+    if (fx.goalCents !== 500000 || fx.zakatEligible || fx.story !== 'Warm coats for families this winter.') throw new Error('campaign not stored as entered: ' + JSON.stringify(fx));
+    await poll(async () => /1 of 4 done/.test(await card()), 'checklist did not count the campaign: ' + (await card()));
   });
 
   await t.step('edit the campaign', async () => {
@@ -50,6 +68,18 @@ module.exports = async function (t) {
     await t.waitText(/\$6,000/);
     const zk = must(await t.m('GvCreateFund', { name: 'Zakat fund', story: null, goalCents: 2000000, endsOn: null, zakatEligible: true, featured: false }), 'create zakat fund');
     zakatId = zk.gvFund_insert.id;
+  });
+
+  await t.step('campaign page shows the workflow and files cards', async () => {
+    if (!(await page.$('#main .fl-card'))) throw new Error('files card missing on the campaign page');
+    const W = must(await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Campaign review', description: 'Committee check', module: 'giving', entity: '', template: '' }), 'workflow').wfWorkflow_insert.id;
+    const st = (name, category, extra = {}) => ({ orgId: t.orgId, workflowId: W, name, category, position: 0, isStart: false, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0, ...extra });
+    const a = must(await t.m('WfAddStatus', st('Proposed', 'todo', { isStart: true })), 'status a').wfStatus_insert.id;
+    const b = must(await t.m('WfAddStatus', st('Approved', 'done', { position: 10 })), 'status b').wfStatus_insert.id;
+    must(await t.m('WfAddTransition', { orgId: t.orgId, workflowId: W, fromId: a, toId: b, name: 'Approve', kind: 'move', gate: false, position: 0 }), 'path');
+    await page.evaluate(() => MH.refresh('wf.'));
+    await poll(async () => !!(await page.$('#main .wf-rec [data-act="wfStartFor"]')), 'workflow card with Start workflow not shown on the campaign page');
+    await t.shot('02b-camp-cards');
   });
 
   await t.step('public donation is saved as pending, payment not connected', async () => {
@@ -108,6 +138,52 @@ module.exports = async function (t) {
     await t.shot('04-donors');
   });
 
+  await t.step('record deposit wizard: counted total, fast entry, balance check, review, save', async () => {
+    await fire('gv_tab', { v: 'batches' });
+    await t.waitText(/No deposits yet/);
+    await page.click('#main .state-view [data-act="gv_batch"]');
+    await waitDlg(/Counted total/);
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Enter the counted total/);
+    await page.fill('#gv_bExp', '150');
+    await page.selectOption('#gv_bFund', fundId);
+    await page.selectOption('#gv_bDes', 'general');
+    await page.fill('#gv_bBy', 'Ahmed and Yusuf');
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Enter each envelope or check/);
+    await page.fill('#gv_br_n_0', 'Bilal Rashid');
+    await page.fill('#gv_br_a_0', '100');
+    await page.press('#gv_br_a_0', 'Enter');
+    await page.waitForSelector('#gv_br_a_1', { timeout: 10000 });
+    await page.fill('#gv_br_a_1', '20');
+    await waitDlg(/\$120 of \$150.*Off by \$30/);
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/The gifts add up to \$120 but the counted total is \$150/);
+    await page.fill('#gv_br_a_1', '50');
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*\$150.*Bilal Rashid.*\$100.*No name.*\$50/);
+    await t.shot('04b-deposit-review');
+    await page.click('#dlg [data-act="wzFinish"]');
+    await waitClosed();
+    const m = await manage();
+    if (m.gvBatches.length !== 1) throw new Error('deposit not saved: ' + JSON.stringify(m.gvBatches));
+    const b = m.gvBatches[0];
+    if (b.status !== 'closed' || b.giftCount !== 2 || b.totalCents !== 15000 || b.expectedCents !== 15000 || b.countedBy !== 'Ahmed and Yusuf') throw new Error('deposit stored wrong: ' + JSON.stringify(b));
+    const gifts = m.gvGifts.filter((g) => g.batch && g.batch.id === b.id);
+    if (gifts.length !== 2 || gifts.some((g) => g.fund.id !== fundId || g.status !== 'completed')) throw new Error('deposit gifts wrong: ' + JSON.stringify(gifts));
+    if (m.gvDonors.filter((d) => d.name === 'Bilal Rashid').length !== 1) throw new Error('the deposit created a duplicate donor');
+    await t.waitText(/Balanced/);
+    await page.click('#main [data-act="gv_depOpen"]');
+    await waitDlg(/Gifts in this deposit.*Bilal Rashid.*Deposit slip and count sheet/);
+    if (!(await page.$('#dlg .fl-card'))) throw new Error('files card missing on the deposit');
+    await poll(async () => !!(await page.$('#dlg .wf-rec')), 'workflow card missing on the deposit');
+    await t.shot('04c-deposit');
+    await page.click('#dlg .dlg-head [data-act="closeDlg"]');
+    await waitClosed();
+    denied(await t.m('GvBatchGift', { batchId: b.id, donorId: gifts[0].donor ? gifts[0].donor.id : m.gvDonors[0].id, fundId, designation: 'general', amountCents: 100, method: 'cash', checkNumber: null, receivedOn: '2026-11-27' }), 'adding a gift to a closed deposit');
+    denied(await t.m('GvCreateBatch', { fundId, depositOn: '2026-11-27', method: 'cash', designation: 'zakat', expectedCents: 1000, countedBy: null }), 'zakat deposit into a non-zakat fund');
+  });
+
   await t.step('pledge: create, record a payment, record a reminder', async () => {
     const m = await manage();
     const bilal = m.gvDonors.find((d) => d.name === 'Bilal Rashid');
@@ -143,18 +219,33 @@ module.exports = async function (t) {
     await page.click('#dlg .dlg-head [data-act="closeDlg"]');
   });
 
-  await t.step('year-end statements come from real gifts', async () => {
+  await t.step('year-end wizard: check donors, print one and all, save the run', async () => {
+    await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
     await page.click('[data-act="gv_tab"][data-v="overview"]');
     await page.click('#main [data-act="gv_yearEnd"]');
+    await waitDlg(/Tax year/);
+    await page.selectOption('#gv_yeY', String(new Date().getFullYear()));
+    await page.click('#dlg [data-act="wzNext"]');
     await waitDlg(/Bilal Rashid.*Sara Mahmoud|Sara Mahmoud.*Bilal Rashid/);
-    await clickDlg('[data-act="gv_stmt"]');
-    await waitDlg(/Giving statement/);
-    await clickDlg('.dlg-foot [data-act="gv_yearEnd"]');
-    await waitDlg(/One statement per donor/);
-    await clickDlg('[data-act="gv_yeSave"]');
+    await waitDlg(/single gift of \$250 or more.*Publication 1771/);
+    await page.click('#dlg [data-act="gv_stmtPrint"]');
+    await poll(async () => (await page.evaluate(() => window.__printed)) === 1, 'print not started');
+    const one = await page.evaluate(() => ({ n: document.querySelectorAll('#gv_printArea .gv_ps').length, txt: document.getElementById('gv_printArea').textContent }));
+    if (one.n !== 1 || !/Giving statement/.test(one.txt)) throw new Error('single statement not printed: ' + JSON.stringify(one).slice(0, 200));
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Thank-you message/);
+    await page.fill('#gv_yeMsg', 'JazakAllahu khayran for your support.');
+    await page.click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*JazakAllahu khayran/);
+    await page.click('#dlg [data-act="gv_printAll"]');
+    const all = await page.evaluate(() => ({ n: document.querySelectorAll('#gv_printArea .gv_ps').length, txt: document.getElementById('gv_printArea').textContent, p: window.__printed }));
+    if (all.n !== 2 || !/JazakAllahu khayran for your support/.test(all.txt) || all.p !== 2) throw new Error('print all failed: ' + JSON.stringify(all).slice(0, 200));
+    await t.shot('06-yearend-review');
+    await page.click('#dlg [data-act="wzFinish"]');
     await waitClosed();
-    const b = (await manage()).gvReceiptBatches;
-    if (b.length !== 1 || b[0].donorCount !== 2) throw new Error('statement run not saved: ' + JSON.stringify(b));
+    const r = (await manage()).gvReceiptBatches;
+    if (r.length !== 1 || r[0].donorCount !== 2 || r[0].message !== 'JazakAllahu khayran for your support.') throw new Error('statement run not saved: ' + JSON.stringify(r));
+    await poll(async () => (await card()) === '', 'checklist still shown after every item is done: ' + (await card()));
     await t.shot('06-overview');
   });
 
@@ -171,7 +262,7 @@ module.exports = async function (t) {
     if (m.gvDonors.find((d) => d.id === bilal.id).email !== 'bilal.r@example.com') throw new Error('donor not updated');
     const g = m.gvGifts.find((x) => x.plan && x.plan.id === plan);
     must(await t.m('GvVoidGift', { id: g.id }), 'void gift');
-    must(await t.m('GvCancelPledge', { id: m.gvPledges[0].id }), 'cancel pledge');
+    must(await t.m('GvCancelPledge', { id: m.gvPledges.find((p) => p.event === 'Fundraising dinner').id }), 'cancel pledge');
     const zid = must(await t.m('GvCreateFund', { name: 'Old drive', story: null, goalCents: 10000, endsOn: null, zakatEligible: false, featured: false }), 'fund').gvFund_insert.id;
     must(await t.m('GvSetFundStatus', { id: zid, status: 'closed' }), 'close fund');
     denied(await t.m('GvDonate', { fundId: zid, amountCents: 5000, feeCents: 0, designation: 'general', frequency: 'once', anonymous: false, dedicationType: '', dedicationName: '', donorName: 'X', donorEmail: 'x@example.org', receivedOn: '2026-11-27' }), 'donation to a closed campaign');
@@ -180,12 +271,25 @@ module.exports = async function (t) {
     await page.evaluate(() => { MH.invalidate('giving.'); MH.render(); });
   });
 
+  await t.step('pledges: record reminders for every overdue pledge at once', async () => {
+    const m = await manage();
+    const sara = m.gvDonors.find((d) => d.name === 'Sara Mahmoud');
+    const pid = must(await t.m('GvCreatePledge', { donorId: sara.id, fundId, event: 'Masjid expansion', amountCents: 20000, dueOn: '2026-01-31' }), 'overdue pledge').gvPledge_insert.id;
+    await page.evaluate(() => MH.refresh('giving.'));
+    await fire('gv_tab', { v: 'pledges' });
+    await page.waitForSelector('#main [data-act="gv_remindAll"]', { timeout: 15000 });
+    await page.click('#main [data-act="gv_remindAll"]');
+    await poll(async () => !!(await manage()).gvPledges.find((p) => p.id === pid).lastRemindedAt, 'bulk reminder not recorded');
+  });
+
   await t.step('cross-organization ids are denied', async () => {
     const m = await manage();
     const donorId = m.gvDonors[0].id;
     denied(await t.m('GvRecordGift', { orgId: t.otherOrgId, donorId, fundId, amountCents: 100, designation: 'general', method: 'cash', checkNumber: null, receivedOn: '2026-11-27', dedicationType: null, dedicationName: null }), 'gift with another org\'s donor and fund');
     denied(await t.m('GvUpdateFund', { orgId: t.otherOrgId, id: fundId, name: 'Hijacked', story: null, goalCents: 100, endsOn: null, zakatEligible: false, featured: false }), 'update another org\'s fund');
     denied(await t.m('GvVoidGift', { orgId: t.otherOrgId, id: m.gvGifts[0].id }), 'void another org\'s gift');
+    denied(await t.m('GvCloseBatch', { orgId: t.otherOrgId, id: m.gvBatches[0].id, giftCount: 0, totalCents: 0 }), 'close another org\'s deposit');
+    denied(await t.m('GvCreateBatch', { orgId: t.otherOrgId, fundId, depositOn: '2026-11-27', method: 'cash', designation: 'general', expectedCents: 1000, countedBy: null }), 'deposit into another org\'s fund');
     const f = (await t.q('GvFunds', {})).data.gvFunds.find((x) => x.id === fundId);
     if (f.name !== 'Winter coat drive') throw new Error('fund was changed cross-org');
   });
@@ -207,9 +311,10 @@ module.exports = async function (t) {
     denied(await t.m('GvCreateFund', { name: 'Nope', story: null, goalCents: 10000, endsOn: null, zakatEligible: false, featured: false }), 'viewer creating a fund');
     denied(await t.m('GvRecordAnonGift', { fundId, amountCents: 100, designation: 'general', method: 'cash', checkNumber: null, receivedOn: '2026-11-27', dedicationType: null, dedicationName: null }), 'viewer recording a gift');
     denied(await t.q('GvManage', {}), 'viewer reading donors');
+    denied(await t.m('GvCreateBatch', { fundId, depositOn: '2026-11-27', method: 'cash', designation: 'general', expectedCents: 1000, countedBy: null }), 'viewer starting a deposit');
     await page.click('[data-act="gv_mode"][data-v="manage"]');
     const tabs = (await page.textContent('#main .tabs')).replace(/\s+/g, ' ');
-    if (/Donors|Transactions/.test(tabs)) throw new Error('viewer sees staff tabs: ' + tabs);
+    if (/Donors|Transactions|Deposits/.test(tabs)) throw new Error('viewer sees staff tabs: ' + tabs);
     await t.shot('07-viewer');
   });
 };

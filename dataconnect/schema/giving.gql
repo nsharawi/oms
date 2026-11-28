@@ -93,6 +93,8 @@ type GvGift @table {
   # Name and email typed by an online donor (kept on the gift until staff link a donor record)
   donorName: String
   donorEmail: String
+  # The deposit batch this gift was entered in (cash and check deposits), if any
+  batch: GvBatch
   receivedOn: Date!
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
@@ -106,6 +108,32 @@ type GvReceiptBatch @table {
   year: Int!
   donorCount: Int!
   totalCents: Int!
+  # Optional thank-you message printed on every statement of this run
+  message: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A cash and check deposit, entered as one batch (modeled on Planning Center Giving batches):
+# the counters' total is typed first, then each gift; the batch is closed when the gifts add up.
+# method:      default method of its gifts, "cash" | "check" | "box" (a gift with a check number is "check")
+# designation: "zakat" | "sadaqah" | "general"
+# status:      "open" (still being entered) | "closed" (balanced and done)
+# giftCount and totalCents are recorded when the batch is closed; live totals come from its gifts.
+type GvBatch @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fund: GvFund!
+  depositOn: Date!
+  method: String!
+  designation: String!
+  expectedCents: Int!
+  countedBy: String
+  giftCount: Int! @default(value: 0)
+  totalCents: Int! @default(value: 0)
+  status: String! @default(value: "open")
+  closedAt: Timestamp
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
