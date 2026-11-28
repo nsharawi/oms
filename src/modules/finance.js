@@ -18,8 +18,10 @@ const L990={'1':P('Grants to domestic organizations and governments','منح ل�
 const L990K=Object.keys(L990);
 
 /* ---------- state ---------- */
-const st=MH.state.finance={tab:'overview',page:'main',chip:{txn:'all',bill:'submitted',set:'accounts',bud:'',rep:'sofp'},q:'',f:{},err:{},jl:[],ctx:{},reconId:null,rchip:'all',fy:null,thru:null,rfund:'',csv:null};
-MH.onOrgChange(()=>{Object.assign(st,{tab:'overview',page:'main',chip:{txn:'all',bill:'submitted',set:'accounts',bud:'',rep:'sofp'},q:'',f:{},err:{},jl:[],ctx:{},reconId:null,rchip:'all',fy:null,thru:null,rfund:'',csv:null});cache=null});
+/* st.last remembers the last bank account, payment method and fund chosen in this session (per organization). */
+const fresh0=()=>({tab:'overview',page:'main',chip:{txn:'all',bill:'submitted',set:'accounts',bud:'',rep:'sofp'},q:'',f:{},err:{},jl:[],ctx:{},reconId:null,rchip:'all',fy:null,thru:null,rfund:'',csv:null,last:{bank:'',method:'',fund:''}});
+const st=MH.state.finance=fresh0();
+MH.onOrgChange(()=>{Object.assign(st,fresh0());cache=null;BF.length=0});
 const canE=()=>MH.can('finance','edit'),canM=()=>MH.can('finance','manage');
 const LD=()=>MH.loader('finance.data',()=>MH.db.q('FiData',{}));
 let cache=null,M=null;
@@ -77,6 +79,9 @@ const fundBal=(fid,to)=>M.PL.reduce((s,x)=>{if(x.f!==fid||(to&&x.date>to))return
 const isZakatFund=f=>f&&(f.kind==='zakat'||f.kind==='fitr');
 const pendingBills=()=>M.bills.filter(b=>b.status==='submitted');
 const unpaidBills=()=>M.bills.filter(b=>b.status==='approved');
+/* bills this person may approve now: the server enforces the same rules (two-person approval at or above the threshold, closed periods) */
+const canApprove=b=>b.status==='submitted'&&(b.amt>=(M.cfg?M.cfg.approvalThreshold:0)?canM()&&b.by!==meUid():canE())&&!(M.cfg&&M.cfg.lockedThrough&&b.date<=M.cfg.lockedThrough);
+const approvable=()=>pendingBills().filter(canApprove);
 const overdue=b=>b.status==='approved'&&b.due&&b.due<today();
 const drafts=()=>M.js.filter(j=>j.status==='draft');
 const cashTotal=()=>banks(true).reduce((s,a)=>s+bal(a.id),0);
@@ -114,8 +119,17 @@ const incomeFor=fid=>{const k=fund(fid).kind;return byCode({zakat:'4020',fitr:'4
 const srcIcon={manual:'edit_note',deposit:'savings',expense:'payments',opening:'flag',transfer:'swap_horiz',bill:'receipt_long',payment:'outbound',reversal:'undo'};
 async function run(fn,btn){if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true')}try{return await fn()}finally{if(btn&&btn.isConnected){btn.disabled=false;btn.removeAttribute('aria-busy')}}}
 const reload=()=>{MH.invalidate('finance.');render()};
+/* after a write: reload in the background and keep the current data on screen until the new data arrives */
+const fresh=()=>MH.refresh('finance.');
+const busyData=()=>{const l=LD();return l.status!=='ready'||!!l.refreshing};
+/* remembered choices (session only) */
+const lastBank=()=>{const b=banks();return(b.find(a=>a.id===st.last.bank)||b[0]||{}).id||''};
+const lastMethod=()=>st.last.method||'check';
+/* Zakat funds are never offered as the remembered default: spending Zakat must always be a deliberate choice. */
+const lastFund=()=>{const f=M.F[st.last.fund];return f&&f.active&&!isZakatFund(f)?f.id:defFund()};
+const remember=o=>{for(const k in o)if(o[k])st.last[k]=o[k]};
 /* Run an action once fresh data has loaded (deep links from Home, search and notifications). */
-function whenReady(fn,tries=60){const l=LD();if(l.status==='ready'&&sync())return fn();if(l.status==='error')return snack(l.error.message,'error');if(tries>0)setTimeout(()=>whenReady(fn,tries-1),150)}
+function whenReady(fn,tries=60){const l=LD();if(l.status==='ready'&&!l.refreshing&&sync())return fn();if(l.status==='error')return snack(l.error.message,'error');if(tries>0)setTimeout(()=>whenReady(fn,tries-1),150)}
 
 /* ---------- main view ---------- */
 const TABS=['overview','txns','bills','banking','budgets','reports','setup'];
@@ -125,8 +139,8 @@ function view(){const l=LD();const H=x=>deptHead(H1(t('mod_finance')),'go','depa
  if(l.status==='error'&&!l.data)return'<div class="fi_root">'+H()+MH.errorView(l.error,'fi_retry')+'</div>';
  if(!l.data&&!cache)return'<div class="fi_root">'+H()+MH.loadingView()+'</div>';
  sync();
- if(!M.cfg)return'<div class="fi_root">'+H()+EV('account_balance','fi_e_setup',canM()?'fi_e_setup_s':'fi_e_setup_ask',canM()?BTN('fi_setup','rocket_launch','fi_setup_btn'):'')+'</div>';
- if(st.page==='recon'){const r=M.recons.find(x=>x.id===st.reconId);if(r)return'<div class="fi_root">'+reconPage(r)+'</div>';if(l.status!=='ready')return'<div class="fi_root">'+H()+MH.loadingView()+'</div>';st.page='main'}
+ if(!M.cfg){const ob=canM()?MH.onboardingCard('finance'):'';return'<div class="fi_root">'+H()+EV('account_balance','fi_e_setup',canM()?'fi_e_setup_s':'fi_e_setup_ask',canM()&&!ob?BTN('fi_setup','rocket_launch','fi_setup_btn'):'')+(ob?`<div class="fi_ob">${ob}</div>`:'')+'</div>'}
+ if(st.page==='recon'){const r=M.recons.find(x=>x.id===st.reconId);if(r)return'<div class="fi_root">'+reconPage(r)+'</div>';if(busyData())return'<div class="fi_root">'+H()+MH.loadingView()+'</div>';st.page='main'}
  if(!TABS.includes(st.tab))st.tab='overview';
  const d=deskAct(st.tab);const btn=d?`<button class="btn filled has-icon st desk-only" data-act="${d[2]}">${ms(d[0])}${t(d[1])}</button>`:'';
  const cnt={overview:'',txns:drafts().length||'',bills:pendingBills().length||'',banking:'',budgets:'',reports:'',setup:''};
@@ -146,7 +160,7 @@ function overviewTab(){
  pb.forEach(b=>att.push({icon:'approval',tone:'ter',title:b.payee,sub:t('fi_att_approve')+' · '+fm(b.amt),act:'fi_bill',data:{id:b.id}}));
  ub.filter(overdue).forEach(b=>att.push({icon:'event_busy',tone:'hi',title:b.payee,sub:t('fi_att_overdue',{d:fD(b.due)})+' · '+fm(b.amt),act:'fi_bill',data:{id:b.id}}));
  drafts().slice(0,3).forEach(j=>att.push({icon:'edit_note',tone:'md',title:jTitle(j),sub:t('fi_att_draft')+' · '+fD(j.date),act:'fi_jview',data:{id:j.id}}));
- return MINI([[fm(cashTotal()),t('fi_k_cash')],[pb.length,t('fi_k_approve')],[fm(ub.reduce((s,b)=>s+b.amt,0)),t('fi_k_unpaid')],[fm(zakatAvail()),t('fi_k_zakat')]])+quick+
+ return(canE()?MH.onboardingCard('finance'):'')+MINI([[fm(cashTotal()),t('fi_k_cash')],[pb.length,t('fi_k_approve')],[fm(ub.reduce((s,b)=>s+b.amt,0)),t('fi_k_unpaid')],[fm(zakatAvail()),t('fi_k_zakat')]])+quick+
   `<section class="section"><div class="section-h"><h2 class="t-title-m">${t('fi_h_banks')}</h2></div>${bankList}</section>`+
   `<section class="section"><div class="section-h"><h2 class="t-title-m">${t('fi_h_funds')}</h2></div>${fundCards}</section>`+
   `<section class="section"><div class="section-h"><h2 class="t-title-m">${t('fi_h_att')}</h2></div><div class="list">${att.map(MH.listItem).join('')||`<div class="empty">${t('fi_all_clear')}</div>`}</div></section>`}
@@ -175,7 +189,7 @@ function jView(id){const j=M.J[id];if(!j)return;const lines=j.lines;
  const bal=j.dt===j.ct&&j.dt>0;
  openDlg(head(esc(jTitle(j)))+`<div class="dlg-body"><div class="fi_tags" style="margin-bottom:8px">${tag(j.status==='draft'?'warn':'ok',t(j.status==='draft'?'fi_draft':'fi_posted'))}${tag('neutral',t('fi_src_'+j.src))}${j.status==='draft'&&!bal?tag('bad',t('fi_unbalanced')):''}</div>
   ${kv('event',t('fi_date'),esc(fD(j.date)))}${j.payee?kv('person',t('fi_payee'),esc(j.payee)):''}${j.method?kv('payments',t('fi_method'),esc(t('fi_m_'+j.method)+(j.checkNo?' · '+t('fi_check_no')+' '+j.checkNo:''))):''}${j.memo?kv('notes',t('fi_memo'),esc(j.memo)):''}
-  <div class="fi_scroll"><table class="fi_tbl"><thead><tr><th>${t('fi_account')}</th><th class="r">${t('fi_debit')}</th><th class="r">${t('fi_credit')}</th></tr></thead><tbody>${rows||`<tr><td colspan="3" class="muted">${t('fi_no_lines')}</td></tr>`}</tbody><tfoot><tr><td>${t('fi_total')}</td><td class="r num">${fm(j.dt)}</td><td class="r num">${fm(j.ct)}</td></tr></tfoot></table></div>${note}<div class="btn-row">${revNote}${revOf}</div></div>
+  <div class="fi_scroll"><table class="fi_tbl"><thead><tr><th>${t('fi_account')}</th><th class="r">${t('fi_debit')}</th><th class="r">${t('fi_credit')}</th></tr></thead><tbody>${rows||`<tr><td colspan="3" class="muted">${t('fi_no_lines')}</td></tr>`}</tbody><tfoot><tr><td>${t('fi_total')}</td><td class="r num">${fm(j.dt)}</td><td class="r num">${fm(j.ct)}</td></tr></tfoot></table></div>${note}<div class="btn-row">${revNote}${revOf}</div>${filesCard('entry',j.id,t('fi_docs_entry'))}${wfSlot({module:'finance',entity:'entry',entityId:j.id,entityLabel:jTitle(j)+' · '+fm(jTotal(j))})}</div>
   <div class="dlg-foot">${acts||`<button class="btn filled st" data-act="closeDlg">${t('fi_close')}</button>`}</div>`)}
 
 /* ---------- journal composer (manual entries, also used to edit drafts) ---------- */
@@ -198,7 +212,7 @@ function jlRow(l,i){const a=M.A[l.a];const f=M.F[l.f];const isExp=a&&a.type==='e
 function jeDlg(){const isEdit=!!st.ctx.id;
  openDlg(head(t(isEdit?'fi_edit_draft':'fi_new_je'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">
   <div class="row2">${tf('date',t('fi_date'),{type:'date'})}${sel('src',t('fi_entry_type'),['manual','opening','transfer'].map(k=>[k,t('fi_src_'+k)]))}</div>
-  ${tf('memo',t('fi_memo'),{help:t('fi_memo_help')})}
+  ${tf('memo',t('fi_memo'),{help:t('fi_memo_help'),a:'data-autofocus'})}
   <div class="t-label-l">${t('fi_lines')}</div><div id="fi_jls">${st.jl.map(jlRow).join('')}</div>
   <div><button class="btn text has-icon st" data-act="fi_jl_add">${ms('add')}${t('fi_add_line')}</button></div>
   <div id="fi_tot">${totalsHtml()}</div>${st.err._?`<div class="si-err" role="alert">${ms('error')}<span>${esc(st.err._)}</span></div>`:''}
@@ -217,24 +231,29 @@ function validLines(lines,needBal){const err={};const out=[];
  return{err,out}}
 const lockedThrough=()=>M.cfg&&M.cfg.lockedThrough;
 const dateErr=(s,canPast=true)=>{if(!pD(s))return t('fi_e_date');if(lockedThrough()&&s<=lockedThrough())return t('fi_e_locked',{d:fD(lockedThrough())});if(!canPast&&s<today())return t('fi_e_past');return''};
-/* Create a draft, add its lines and (optionally) post it. A failure part-way leaves a draft the user can fix. */
-async function saveJournal(hdr,lines,post,btn,ok){let id=st.ctx.id||null,created=false;
- return run(async()=>{try{
+/* Create a draft, add its lines and (optionally) post it. A failure part-way leaves a draft the user can fix:
+   the error carries draftId so the caller can say so. */
+async function writeJournal(hdr,lines,post,editId){let id=editId||null;
+ try{
   if(id){await MH.db.m('FiUpdateEntry',{id,txnDate:hdr.txnDate,memo:hdr.memo||null,payee:hdr.payee||null,method:hdr.method||'',checkNo:hdr.checkNo||''});
    for(const x of M.J[id].lines)await MH.db.m('FiRemoveLine',{id:x.id,journalId:id,debit:x.d,credit:x.c})}
-  else if(hdr.reversesId){const r=await MH.db.m('FiCreateReversalDraft',{reversesId:hdr.reversesId,txnDate:hdr.txnDate,memo:hdr.memo||null});id=r.fiJournal_insert.id;created=true}
-  else{const r=await MH.db.m('FiCreateEntry',{txnDate:hdr.txnDate,memo:hdr.memo||null,source:hdr.source,payee:hdr.payee||null,method:hdr.method||'',checkNo:hdr.checkNo||''});id=r.fiJournal_insert.id;created=true}
+  else if(hdr.reversesId){const r=await MH.db.m('FiCreateReversalDraft',{reversesId:hdr.reversesId,txnDate:hdr.txnDate,memo:hdr.memo||null});id=r.fiJournal_insert.id}
+  else{const r=await MH.db.m('FiCreateEntry',{txnDate:hdr.txnDate,memo:hdr.memo||null,source:hdr.source,payee:hdr.payee||null,method:hdr.method||'',checkNo:hdr.checkNo||''});id=r.fiJournal_insert.id}
   for(const x of lines)await MH.db.m('FiAddLine',{journalId:id,...x,memo:null});
   if(post){if(hdr.reversesId)await MH.db.m('FiPostReversal',{id,txnDate:hdr.txnDate,reversesId:hdr.reversesId});else await MH.db.m('FiPostEntry',{id,txnDate:hdr.txnDate})}
-  MH.invalidate('finance.');closeDlg();snack(ok||t(post?'fi_posted_ok':'fi_draft_ok'));render();return id}
- catch(e){MH.invalidate('finance.');if(created||st.ctx.id){closeDlg();snack(t('fi_left_draft',{m:e.message}),'warning')}else snack(e.message,'error');render();return null}},btn)}
+  return id}
+ catch(e){e.draftId=id;throw e}}
+/* Save from a dialog: closes only the dialog the save started from (same rule as close:'own'). */
+async function saveJournal(hdr,lines,post,btn,ok){const g=MH.dlgGen();const own=()=>{if(MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg()};
+ return run(async()=>{try{const id=await writeJournal(hdr,lines,post,st.ctx.id||null);fresh();own();snack(ok||t(post?'fi_posted_ok':'fi_draft_ok'));render();return id}
+ catch(e){fresh();if(e.draftId){own();snack(t('fi_left_draft',{m:e.message}),'warning')}else snack(e.message,'error');render();return null}},btn)}
 
 /* ---------- deposit and expense (friendly forms that build balanced entries) ---------- */
-function depOpen(){st.err={};st.ctx={kind:'dep'};const b=banks()[0];st.f={date:today(),bank:b?b.id:'',method:'check',memo:''};const f=defFund();st.jl=[{f,a:incomeFor(f),amt:''}];depDlg()}
+function depOpen(){st.err={};st.ctx={kind:'dep'};st.f={date:today(),bank:lastBank(),method:lastMethod(),memo:''};const f=lastFund();st.jl=[{f,a:incomeFor(f),amt:''}];depDlg()}
 function splitTotal(){return st.jl.reduce((s,l)=>{const v=cents(l.amt);return s+(v>0?v:0)},0)}
 function depDlg(){const rows=st.jl.map((l,i)=>`<div class="fi_sp ${st.err['l'+i]?'err':''}"><label class="tf tf-sm"><select id="fi_s_${i}_f" aria-label="${t('fi_fund')}">${optHtml(fundOpts(),l.f)}</select>${ms('arrow_drop_down','trail')}</label>
   <label class="tf tf-sm"><select id="fi_s_${i}_a" aria-label="${t('fi_income_acct')}">${optHtml(acctOpts(a=>a.type==='revenue',t('fi_pick_income')),l.a)}</select>${ms('arrow_drop_down','trail')}</label>
-  <label class="tf tf-sm"><input id="fi_s_${i}_amt" inputmode="decimal" placeholder="0.00" aria-label="${t('fi_amount')}" value="${esc(l.amt)}"></label>
+  <label class="tf tf-sm"><input id="fi_s_${i}_amt" inputmode="decimal" placeholder="0.00" aria-label="${t('fi_amount')}" value="${esc(l.amt)}" ${i===0?'data-autofocus':''}></label>
   <button class="icon-btn st" data-act="fi_sp_del" data-i="${i}" aria-label="${t('fi_remove_line')}" title="${t('fi_remove_line')}">${ms('delete')}</button>${st.err['l'+i]?`<div class="help fi_jerr">${esc(st.err['l'+i])}</div>`:''}</div>`).join('');
  openDlg(head(t('fi_rec_dep'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">
   <div class="row2">${tf('date',t('fi_dep_date'),{type:'date'})}${sel('bank',t('fi_dep_to'),bankOpts(t('fi_pick_bank')))}</div>
@@ -243,7 +262,7 @@ function depDlg(){const rows=st.jl.map((l,i)=>`<div class="fi_sp ${st.err['l'+i]
   <div><button class="btn text has-icon st" data-act="fi_sp_add">${ms('add')}${t('fi_add_fund')}</button></div>
   <div class="fi_tot" id="fi_sptot"><span>${t('fi_dep_total')} <b class="num">${fm(splitTotal())}</b></span></div>${st.err._?`<div class="si-err" role="alert">${ms('error')}<span>${esc(st.err._)}</span></div>`:''}
  </div></div>${foot(t('fi_save_dep'),'fi_dep_save')}`)}
-function expOpen(){st.err={};st.ctx={kind:'exp'};const b=banks()[0];st.f={date:today(),bank:b?b.id:'',method:'check',checkNo:'',payee:'',memo:''};st.jl=[{a:'',f:defFund(),fn:'',zk:'',amt:''}];expDlg()}
+function expOpen(){st.err={};st.ctx={kind:'exp'};st.f={date:today(),bank:lastBank(),method:lastMethod(),checkNo:'',payee:'',memo:''};st.jl=[{a:'',f:lastFund(),fn:'',zk:'',amt:''}];expDlg()}
 function expDlg(){const rows=st.jl.map((l,i)=>{const a=M.A[l.a],f=M.F[l.f];const zk=isZakatFund(f);return`<div class="fi_sp fi_spx ${st.err['l'+i]?'err':''}">
   <label class="tf tf-sm fi_spa"><select id="fi_s_${i}_a" aria-label="${t('fi_exp_acct')}">${optHtml(acctOpts(x=>x.type==='expense',t('fi_pick_expense')),l.a)}</select>${ms('arrow_drop_down','trail')}</label>
   <label class="tf tf-sm"><select id="fi_s_${i}_f" aria-label="${t('fi_fund')}">${optHtml(fundOpts(),l.f)}</select>${ms('arrow_drop_down','trail')}</label>
@@ -254,7 +273,7 @@ function expDlg(){const rows=st.jl.map((l,i)=>{const a=M.A[l.a],f=M.F[l.f];const
   ${st.err['l'+i]?`<div class="help fi_jerr">${esc(st.err['l'+i])}</div>`:''}</div>`}).join('');
  openDlg(head(t('fi_rec_exp'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">
   <div class="row2">${tf('date',t('fi_paid_on'),{type:'date'})}${sel('bank',t('fi_paid_from'),bankOpts(t('fi_pick_bank')))}</div>
-  ${tf('payee',t('fi_payee'),{help:t('fi_payee_help')})}
+  ${tf('payee',t('fi_payee'),{help:t('fi_payee_help'),a:'data-autofocus maxlength="120" autocomplete="off"'})}
   <div class="row2">${sel('method',t('fi_method'),METHODS.map(k=>[k,t('fi_m_'+k)]))}${st.f.method==='check'?tf('checkNo',t('fi_check_no'),{a:'inputmode="numeric" maxlength="20"'}):'<span></span>'}</div>
   ${tf('memo',t('fi_memo'))}
   <div class="t-label-l">${t('fi_exp_split')}</div><div>${rows}</div>
@@ -270,7 +289,7 @@ function billsTab(){if(!M.accts.length)return overviewTab();
  const th=M.cfg.approvalThreshold;const list=M.bills.filter(BILLF[st.chip.bill]||BILLF.all);
  return`<p class="t-body-m muted fi_note">${ms('info')}<span>${esc(th>0?t('fi_threshold_note',{a:fm(th)}):t('fi_threshold_all'))}</span></p>
  ${CHIPS(st.chip.bill,Object.keys(BILLF),'fi_chip_bill',k=>t('fi_bc_'+k)+(k==='submitted'&&pendingBills().length?` (${pendingBills().length})`:''))}
- ${canE()?`<div class="btn-row" style="margin-top:8px">${BTN('fi_reimb_new','request_quote','fi_new_reimb',null,'text')}</div>`:''}
+ ${canE()?`<div class="btn-row" style="margin-top:8px">${BTN('fi_reimb_new','request_quote','fi_new_reimb',null,'text')}${st.chip.bill==='submitted'&&approvable().length>1?BTN('fi_bulk','done_all','fi_bulk_btn',null,'tonal'):''}</div>`:''}
  <div class="list" style="margin-top:8px">${list.map(b=>`<button class="li st" data-act="fi_bill" data-id="${b.id}"><span class="lead sq ${overdue(b)?'hi':'lo'}">${ms(b.kind==='reimb'?'request_quote':'receipt_long')}</span><span class="grow"><div class="t-body-l">${esc(b.payee)}</div><div class="t-body-m muted">${esc([b.kind==='reimb'?t('fi_reimb'):'',acct(b.a).name,fund(b.f).name,b.status==='approved'&&b.due?(overdue(b)?t('fi_overdue_since',{d:fD(b.due)}):t('fi_due',{d:fD(b.due)})):fD(b.date)].filter(Boolean).join(' · '))}</div></span>${tag(billTone[b.status],t('fi_bs_'+b.status))}<span class="t-title-s num fi_amt">${fm(b.amt)}</span></button>`).join('')||`<div class="empty">${t('fi_no_match')}</div>`}</div>`}
 function billView(id){const b=M.bills.find(x=>x.id===id);if(!b)return;const ed=canE(),mg=canM(),mine=b.by===meUid();const big=needsApproval(b);
  let acts='',note='';
@@ -292,7 +311,8 @@ function billView(id){const b=M.bills.find(x=>x.id===id);if(!b)return;const ed=c
   ${b.memo?kv('notes',t('fi_memo'),esc(b.memo)):''}${kv('receipt',t('fi_receipt'),esc(t(b.receipt?'fi_yes':'fi_no')))}
   ${b.paidOn?kv('account_balance',t('fi_paid_from'),esc((M.A[b.bank]?M.A[b.bank].name:'')+' · '+t('fi_m_'+b.method)+(b.checkNo?' · '+t('fi_check_no')+' '+b.checkNo:''))):''}
   <div class="fi_steps">${steps.map(([ic,tx,on])=>`<div class="fi_step ${on?'on':''}">${ms(on?'check_circle':ic)}<span class="t-body-m">${esc(tx)}</span></div>`).join('')}</div>
-  ${note?`<p class="t-body-m muted fi_note">${ms('lock')}<span>${esc(note)}</span></p>`:''}</div>
+  ${note?`<p class="t-body-m muted fi_note">${ms('lock')}<span>${esc(note)}</span></p>`:''}
+  ${filesCard('bill',b.id,t(b.kind==='reimb'?'fi_docs_receipt':'fi_docs_bill'))}${wfSlot({module:'finance',entity:'bill',entityId:b.id,entityLabel:b.payee+' · '+fm(b.amt)})}</div>
   <div class="dlg-foot">${acts||`<button class="btn filled st" data-act="closeDlg">${t('fi_close')}</button>`}</div>`)}
 function billOpen(kind,id){const b=id?M.bills.find(x=>x.id===id):null;st.err={};st.ctx={kind:'bill',id:b?b.id:null};
  st.f=b?{kind:b.kind,payee:b.payee,ref:b.ref,date:b.date,due:b.due,amt:inAmt(b.amt),a:b.a,f:b.f,fn:b.fn,zk:b.zk,memo:b.memo,receipt:b.receipt}:{kind,payee:'',ref:'',date:today(),due:kind==='bill'?addDays(today(),30):'',amt:'',a:'',f:defFund(),fn:'',zk:'',memo:'',receipt:kind==='reimb'};
@@ -300,7 +320,7 @@ function billOpen(kind,id){const b=id?M.bills.find(x=>x.id===id):null;st.err={};
 function billDlg(){const f=st.f;const a=M.A[f.a];const zk=isZakatFund(M.F[f.f]);const re=f.kind==='reimb';
  openDlg(head(t(st.ctx.id?'fi_edit_bill':re?'fi_new_reimb':'fi_new_bill'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">
   <div class="seg full">${['bill','reimb'].map(k=>`<button type="button" class="st ${f.kind===k?'on':''}" aria-pressed="${f.kind===k}" data-act="fi_bkind" data-v="${k}">${f.kind===k?ms('check'):''}${t(k==='bill'?'fi_bill':'fi_reimb')}</button>`).join('')}</div>
-  ${tf('payee',t(re?'fi_reimb_who':'fi_vendor'),{help:re?t('fi_reimb_who_help'):''})}
+  ${tf('payee',t(re?'fi_reimb_who':'fi_vendor'),{help:re?t('fi_reimb_who_help'):'',a:'data-autofocus maxlength="120"'})}
   <div class="row2">${amtF('amt',t('fi_amount'))}${tf('ref',t(re?'fi_ref_opt':'fi_invoice_no'))}</div>
   <div class="row2">${tf('date',t(re?'fi_spent_on':'fi_bill_date'),{type:'date'})}${re?'<span></span>':tf('due',t('fi_due_date'),{type:'date'})}</div>
   ${sel('a',t('fi_exp_acct'),acctOpts(x=>x.type==='expense',t('fi_pick_expense')))}
@@ -318,6 +338,7 @@ function bankingTab(){if(!M.accts.length)return overviewTab();const bk=banks(tru
   return`<div class="fi_card"><div class="fi_ctop"><span class="lead sq pri">${ms(a.sub==='cash'?'payments':'account_balance')}</span><span class="grow"><h3 class="t-title-m fi_h">${esc(a.name)}${a.last4?` <span class="muted num">••${esc(a.last4)}</span>`:''}</h3><div class="t-body-m muted">${orr?t('fi_recon_inprog'):lr?t('fi_recon_last',{d:fD(lr.date)}):t('fi_recon_never')}</div></span></div>
   <div class="fi_kv2"><div><span class="t-label-m muted">${t('fi_book_bal')}</span><b class="num">${fm(bal(a.id))}</b></div><div><span class="t-label-m muted">${t('fi_reconciled_bal')}</span><b class="num">${fm(cl)}</b></div><div><span class="t-label-m muted">${t('fi_uncleared')}</span><b class="num">${unc}</b></div></div>
   ${canE()?`<div class="btn-row">${orr?BTN('fi_recon_go','checklist','fi_recon_continue',{id:orr.id},'tonal'):BTN('fi_recon_new','checklist','fi_reconcile',{a:a.id},'tonal')}</div>`:''}</div>`}).join('')}</div>
+ ${canM()?`<section class="section fi_card fi_mccard"><div class="fi_ctop"><span class="lead sq ter">${ms('event_available')}</span><span class="grow"><h2 class="t-title-m fi_h">${t('fi_mc_title')}</h2><div class="t-body-m muted">${esc(lockedThrough()?t('fi_mc_now',{d:fD(lockedThrough())}):t('fi_mc_card_s'))}</div></span></div><div class="btn-row">${BTN('fi_close_wz','lock_clock','fi_mc_start',null,'tonal')}</div></section>`:''}
  ${hist.length?`<section class="section"><div class="section-h"><h2 class="t-title-m">${t('fi_h_recon_hist')}</h2></div><div class="list">${hist.map(r=>`<div class="li"><span class="lead sq ok lo">${ms('task_alt')}</span><span class="grow"><div class="t-body-l">${esc(acct(r.a).name)}</div><div class="t-body-m muted num">${esc(t('fi_stmt_of',{d:fD(r.date)})+' · '+fm(r.stmt))}</div></span>${canM()?`<button class="btn text st" data-act="fi_recon_reopen" data-id="${r.id}">${t('fi_reopen')}</button>`:''}</div>`).join('')}</div></section>`:''}`}
 /* group bank lines by journal entry so a deposit split across funds clears as one statement item */
 function reconGroups(r){const g={};for(const x of M.PL){if(x.a!==r.a)continue;if(x.rec&&x.rec!==r.id)continue;const k=x.j;(g[k]=g[k]||{j:k,lines:[],net:0,date:x.date,rec:true}).lines.push(x);g[k].net+=x.d-x.c;if(!x.rec)g[k].rec=false}
@@ -332,7 +353,8 @@ function reconPage(r){const a=acct(r.a);const groups=reconGroups(r);const cleare
   ${ed?`<div class="btn-row">${canM()?`<button class="btn text st" data-act="fi_recon_del" data-id="${r.id}">${t('fi_delete')}</button>`:''}<button class="btn text has-icon st" data-act="fi_recon_edit" data-id="${r.id}">${ms('edit')}${t('fi_edit_stmt')}</button><button class="btn tonal has-icon st" data-act="fi_csv" data-id="${r.id}">${ms('upload_file')}${t('fi_import_csv')}</button><button class="btn filled has-icon st" data-act="fi_recon_finish" data-id="${r.id}" ${diff===0?'':'disabled'}>${ms('task_alt')}${t('fi_finish')}</button></div>`:''}</div>
  <p class="t-body-m muted fi_note">${ms('info')}<span>${t('fi_recon_help')}</span></p>
  ${CHIPS(st.rchip,Object.keys(F),'fi_rchip',k=>t('fi_rc_'+k))}
- <div class="list" style="margin-top:8px">${list.map(row).join('')||`<div class="empty">${t('fi_no_bank_txns')}</div>`}</div>`}
+ <div class="list" style="margin-top:8px">${list.map(row).join('')||`<div class="empty">${t('fi_no_bank_txns')}</div>`}</div>
+ <div class="fi_cards">${filesCard('recon',r.id,t('fi_docs_stmt'),true)}${MH.workflowCard?MH.workflowCard({module:'finance',entity:'recon',entityId:r.id,entityLabel:t('fi_recon_title',{a:a.name})+' · '+fD(r.date)}):''}</div>`}
 function reconStart(aid,open){const lr=lastRecon(aid);if(open){st.err={};st.ctx={kind:'recon',a:aid,begin:lr?lr.stmt:0};st.f={date:today(),stmt:''}}
  openDlg(head(t('fi_reconcile'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><div class="t-title-m">${esc(acct(aid).name)}</div>
   <p class="t-body-m muted" style="margin:0">${t('fi_recon_start_help')}</p>
@@ -374,7 +396,7 @@ function csvRender(){const r=M.recons.find(x=>x.id===st.ctx.r);const res=st.csv;
 /* ---------- budgets ---------- */
 function budgetsTab(){if(!M.accts.length)return overviewTab();
  if(!M.budgets.length)return EV('request_page','fi_e_budgets','fi_e_budgets_s',canE()?BTN('fi_bud_new','add','fi_new_budget'):'');
- const b=M.budgets.find(x=>x.id===st.chip.bud)||M.budgets[0];if(LD().status==='ready')st.chip.bud=b.id;const lines=M.blines.filter(l=>l.b===b.id);const draft=b.status==='draft';
+ const b=M.budgets.find(x=>x.id===st.chip.bud)||M.budgets[0];if(!busyData())st.chip.bud=b.id;const lines=M.blines.filter(l=>l.b===b.id);const draft=b.status==='draft';
  const grp=ty=>lines.filter(l=>acct(l.a).type===ty).sort((x,y)=>acct(x.a).code.localeCompare(acct(y.a).code));
  const sum=ty=>grp(ty).reduce((s,l)=>s+l.annual,0);
  const row=l=>`<button class="li st" data-act="fi_bl_edit" data-id="${l.id}" ${canE()&&draft?'':'disabled'}><span class="grow"><div class="t-body-l">${esc(aName(l.a))}</div><div class="t-body-m muted">${esc(fund(l.f).name+(l.months.length?' · '+t('fi_phased'):''))}</div></span><span class="t-title-s num">${fm(l.annual)}</span></button>`;
@@ -384,7 +406,8 @@ function budgetsTab(){if(!M.accts.length)return overviewTab();
   ${MINI([[fm(sum('revenue')),t('fi_income')],[fm(sum('expense')),t('fi_expenses')],[fm(sum('revenue')-sum('expense')),t('fi_net')]])}
   <div class="btn-row">${canM()?`<button class="btn text st" data-act="fi_bud_status" data-id="${b.id}" data-v="${draft?'adopted':'draft'}">${t(draft?'fi_adopt':'fi_back_draft')}</button>`:''}${canE()&&draft?BTN('fi_bl_new','add','fi_add_bline',{id:b.id},'tonal'):''}<button class="btn text st" data-act="fi_bva" data-id="${b.id}">${t('fi_see_bva')}</button></div>
   ${draft?'':`<p class="t-body-s muted" style="margin:8px 0 0">${t('fi_adopted_note')}</p>`}</div>
- ${lines.length?sect('revenue','fi_income')+sect('expense','fi_expenses'):`<div class="empty">${t('fi_no_blines')}</div>`}`}
+ ${lines.length?sect('revenue','fi_income')+sect('expense','fi_expenses'):`<div class="empty">${t('fi_no_blines')}</div>`}
+ <div class="fi_cards">${filesCard('budget',b.id,t('fi_docs_budget'))}${MH.workflowCard?MH.workflowCard({module:'finance',entity:'budget',entityId:b.id,entityLabel:b.name}):''}</div>`}
 function blOpen(bid,id){const l=id?M.blines.find(x=>x.id===id):null;st.err={};st.ctx={kind:'bl',b:bid,id:l?l.id:null};
  st.f={a:l?l.a:'',f:l?l.f:defFund(),annual:l?inAmt(l.annual):'',phase:l&&l.months.length?'months':'even'};for(let i=0;i<12;i++)st.f['m'+i]=l&&l.months.length?inAmt(l.months[i]):'';blDlg()}
 function blDlg(){const b=M.budgets.find(x=>x.id===st.ctx.b);const ph=st.f.phase==='months';
@@ -527,19 +550,226 @@ function settingsSet(){const c=M.cfg,mg=canM();
   ${mg?`<div class="btn-row">${BTN('fi_cfg_edit','edit','fi_edit',null,'tonal')}</div>`:`<p class="t-body-m muted">${t('fi_manage_only')}</p>`}</div>
  <div class="fi_card" style="margin-top:12px"><h2 class="t-title-m fi_h">${t('fi_close_books')}</h2><p class="t-body-m muted" style="margin:0 0 8px">${t('fi_close_help')}</p>
   ${kv('lock',t('fi_locked_through'),esc(c.lockedThrough?fD(c.lockedThrough):t('fi_all_open')))}
-  ${mg?`<div class="btn-row">${c.lockedThrough?`<button class="btn text st" data-act="fi_reopen_all">${t('fi_reopen_all')}</button>`:''}${BTN('fi_close_dlg','lock','fi_close_period',null,'tonal')}</div>`:''}</div>`}
+  ${mg?`<div class="btn-row">${c.lockedThrough?`<button class="btn text st" data-act="fi_reopen_all">${t('fi_reopen_all')}</button>`:''}${BTN('fi_close_wz','lock_clock','fi_mc_start',null,'tonal')}</div>`:''}</div>`}
 function cfgDlg(open){const c=M.cfg;if(open){st.err={};st.ctx={kind:'cfg'};st.f={fy:String(c.fyStartMonth),th:inAmt(c.approvalThreshold),ap:c.apAccount?c.apAccount.id:''}}
  openDlg(head(t('fi_prefs'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">
   ${sel('fy',t('fi_fy_start'),[...Array(12)].map((_,i)=>[String(i+1),monName(i,true)]),{help:t('fi_fy_help')})}
   ${amtF('th',t('fi_threshold'),{help:t('fi_threshold_help')})}
   ${sel('ap',t('fi_ap_acct'),acctOpts(a=>a.type==='liability',t('fi_pick_account')),{help:t('fi_ap_help')})}
  </div></div>${foot(t('fi_save'),'fi_cfg_save')}`)}
-function setupDlg(open){if(open){st.err={};st.ctx={kind:'setup'};st.f={fy:'1',th:'1000.00',tpl:true}}
- openDlg(head(t('fi_setup_btn'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><p class="t-body-m muted" style="margin:0">${t('fi_setup_intro')}</p>
-  ${sel('fy',t('fi_fy_start'),[...Array(12)].map((_,i)=>[String(i+1),monName(i,true)]),{help:t('fi_fy_help')})}
-  ${amtF('th',t('fi_threshold'),{help:t('fi_threshold_help')})}
-  <div class="switch-row"><div><div class="t-body-l">${t('fi_use_template')}</div><div class="t-body-m muted">${t('fi_template_help')}</div></div><button type="button" class="switch ${st.f.tpl?'on':''}" data-act="fi_fswitch" data-k="tpl" role="switch" aria-checked="${!!st.f.tpl}" aria-label="${t('fi_use_template')}"></button></div>
- </div></div>${foot(t('fi_setup_go'),'fi_setup_save')}`)}
+/* ---------- guided wizards (MH.wizard) ----------
+   Setup is modeled on the Aplos getting-started checklist and QuickBooks/Xero setup assistants: fiscal year →
+   chart of accounts → funds → bank accounts → opening balances → review. Opening balances follow the Aplos and
+   QuickBooks rule of entering each bank's balance from a statement date and saying which fund owns the money.
+   Entering a bill follows Xero/QuickBooks bills (who, what for, attach the document, submit for approval).
+   Month-end close follows the QuickBooks "close the books" routine: reconcile every bank account, clear open
+   items, review the reports, then lock the period. */
+const WZ_={};
+const BF=[];/* receipt files picked in the bill wizard (kept outside the wizard values: Blobs cannot be copied as JSON) */
+const MONTHS=()=>[...Array(12)].map((_,i)=>[String(i+1),monName(i,true)]);
+const FUND_TPL=[['general',P('General fund','الصندوق العام')],['board',P('Operating reserve','الاحتياطي التشغيلي')],['zakat',P('Zakat al-mal','زكاة المال')],['fitr',P('Zakat al-fitr','زكاة الفطر')],['sadaqah',P('Sadaqah for the needy','صدقات للمحتاجين')],['purpose',P('Building fund','صندوق البناء')],['perpetual',P('Waqf endowment','الوقف')]];
+const BANK_TPL=[['1000',P('Operating checking','الحساب الجاري التشغيلي'),'bank',true],['1010',P('Savings','حساب التوفير'),'bank',false],['1050',P('Cash on hand and petty cash','النقد في الصندوق والنثرية'),'cash',true]];
+const wsw=(id,on,lbl,sub,dis)=>`<div class="switch-row"><div><div class="t-body-l">${esc(lbl)}</div>${sub?`<div class="t-body-m muted">${esc(sub)}</div>`:''}</div><button type="button" id="${id}" class="switch ${on?'on':''}" data-act="fi_wsw" role="switch" aria-checked="${!!on}" aria-label="${esc(lbl)}" ${dis?'disabled':''}></button></div>`;
+const werr=m=>m?`<div class="si-err" role="alert">${ms('error')}<span>${esc(m)}</span></div>`:'';
+const amtAttrs='inputmode="decimal" placeholder="0.00" autocomplete="off"';
+const lastMonthEnd=()=>{const n=new Date();return isoD(new Date(n.getFullYear(),n.getMonth(),0))};
+/* Reopen a wizard on a given step (used when a scan or another dialog replaced it). */
+function wzReopenAt(w,stepId){w.discard();w.open(JSON.parse(JSON.stringify(w.v)));const i=w.steps().findIndex(s=>s.id===stepId);if(i>0){w.i=i;w.draw()}}
+
+/* ---- opening balances: shared by the setup wizard and the stand-alone wizard ---- */
+const obAmt=s=>s===''||s==null?0:cents(s);
+function obTotals(v,bl,fl){const b=bl.reduce((s,x)=>s+(obAmt(v.obB[x.k])||0),0),f=fl.reduce((s,x)=>s+(obAmt(v.obF[x.k])||0),0);return{b,f}}
+function obTotHtml(v,bl,fl,part){const{b,f}=obTotals(v,bl,fl);
+ return`<span>${t('fi_ob_bank_total')} <b class="num">${fm(b)}</b></span>${part==='banks'?'':`<span>${t('fi_ob_fund_total')} <b class="num">${fm(f)}</b></span>${b===f?(b?tag('ok',t('fi_balanced'),'check_circle'):''):tag('bad',t('fi_off_by',{a:fm(Math.abs(b-f))}))}`}`}
+function obBody(v,e,bl,fl,part){let h='';
+ if(part!=='funds')h+=MH.field({id:'fi_w_obd',label:t('fi_ob_date'),kind:'date',value:v.obDate,err:e.obDate,help:t('fi_ob_date_help')})+
+  `<div class="t-label-l">${t('fi_ob_banks')}</div>`+(bl.length?bl.map(x=>MH.field({id:'fi_ob_b_'+x.k,label:x.label,value:v.obB[x.k]||'',err:e['b'+x.k],attrs:amtAttrs})).join(''):`<div class="empty">${t('fi_no_banks')}</div>`);
+ if(part!=='banks')h+=`<div class="t-label-l">${t('fi_ob_funds')}</div><p class="t-body-s muted" style="margin:0">${t('fi_ob_funds_help')}</p>`+fl.map(x=>MH.field({id:'fi_ob_f_'+x.k,label:x.label,value:v.obF[x.k]||'',err:e['f'+x.k],attrs:amtAttrs})).join('');
+ return h+`<div class="fi_tot" id="fi_ob_tot" aria-live="polite">${obTotHtml(v,bl,fl,part)}</div>`+werr(e._)}
+function obRead(v,bl,fl,part){const o={obB:{...v.obB},obF:{...v.obF}};if(part!=='funds'){o.obDate=MH.val('fi_w_obd');bl.forEach(x=>{const r=MH.val('fi_ob_b_'+x.k);if(r!==undefined)o.obB[x.k]=r})}
+ if(part!=='banks')fl.forEach(x=>{const r=MH.val('fi_ob_f_'+x.k);if(r!==undefined)o.obF[x.k]=r});return o}
+function obValidate(v,bl,fl,part,dateCheck){const e={};
+ if(part!=='funds'){const de=dateCheck(v.obDate);if(de)e.obDate=de;bl.forEach(x=>{const a=obAmt(v.obB[x.k]);if(isNaN(a)||a>1e9)e['b'+x.k]=t('fi_e_ob_amt')})}
+ if(part!=='banks'){fl.forEach(x=>{const a=obAmt(v.obF[x.k]);if(isNaN(a)||a>1e9)e['f'+x.k]=t('fi_e_ob_amt')});
+  if(!Object.keys(e).length){const{b,f}=obTotals(v,bl,fl);if(b!==f)e._=t('fi_e_ob_match',{b:fm(b),f:fm(f)})}}
+ return Object.keys(e).length?e:null}
+function obSummary(v,bl,fl,part){const rows=[];if(part!=='funds'){rows.push([t('fi_ob_date'),esc(fD(v.obDate))]);bl.forEach(x=>{const a=obAmt(v.obB[x.k]);if(a)rows.push([x.label,`<span class="num">${fm(a)}</span>`])})}
+ if(part!=='banks')fl.forEach(x=>{const a=obAmt(v.obF[x.k]);if(a)rows.push([x.label,`<span class="num">${fm(a)}</span>`])});
+ if(rows.length===(part!=='funds'?1:0))rows.push([t('fi_ob_amounts'),esc(t('fi_ob_none'))]);return rows}
+/* Split each bank balance across the funds that own the money (greedy), so every line carries a fund.
+   Debit the bank, credit net assets (without or with donor restrictions, by the fund's class). */
+function obLines(pairsB,pairsF,naFor){const out=[],b=pairsB.map(x=>({...x})),f=pairsF.map(x=>({...x}));let i=0,j=0;
+ while(i<b.length&&j<f.length){if(b[i].amt<=0){i++;continue}if(f[j].amt<=0){j++;continue}const m=Math.min(b[i].amt,f[j].amt);
+  out.push({accountId:b[i].id,fundId:f[j].id,debit:m,credit:0,functional:'',zakatCat:''});b[i].amt-=m;f[j].amt-=m}
+ pairsF.filter(x=>x.amt>0).forEach(x=>out.push({accountId:naFor(x),fundId:x.id,debit:0,credit:x.amt,functional:'',zakatCat:''}));return out}
+const naPick=(accts,nac)=>{const want=nac==='with'?'3500':'3000';const a=accts.find(x=>x.code===want&&x.active&&x.acctType==='netassets')||accts.find(x=>x.acctType==='netassets'&&x.active);return a?a.id:''};
+let obCtx=null;/* {w, bl, fl, part} of the wizard step showing opening balances, for live totals */
+
+/* ---- 1. First-time setup ---- */
+const setupBanks=v=>v.banks.map((b,i)=>({...b,i})).filter(b=>b.on&&String(b.name||'').trim());
+const setupFunds=v=>FUND_TPL.filter(([k])=>v.funds[k]);
+function setupWizard(){const bl=v=>setupBanks(v).map(b=>({k:b.k,label:b.name})),fl=v=>setupFunds(v).map(([k,n])=>({k,label:L(n)}));
+ return WZ_.setup=MH.wizard({id:'finance.setup',title:t('fi_setup_btn'),finishLabel:t('fi_setup_go'),
+  initial:{fy:'1',th:'1000.00',tpl:'std',funds:Object.fromEntries(FUND_TPL.map(([k])=>[k,true])),banks:BANK_TPL.map(([k,n,sub,on])=>({k,name:L(n),last4:'',on,sub})),obDate:lastMonthEnd(),obB:{},obF:{}},
+  steps:[
+   {id:'basics',title:t('fi_wz_basics'),sub:t('fi_wz_basics_s'),
+    render:(v,e)=>MH.field({id:'fi_w_fy',label:t('fi_fy_start'),kind:'select',value:v.fy,options:MONTHS(),help:t('fi_fy_help'),autofocus:true})+MH.field({id:'fi_w_th',label:t('fi_threshold'),value:v.th,err:e.th,help:t('fi_threshold_help'),attrs:amtAttrs}),
+    read:()=>({fy:MH.val('fi_w_fy'),th:MH.val('fi_w_th')}),
+    validate:v=>{const c=cents(v.th);return isNaN(c)||c>1e9?{th:t('fi_e_amount')}:null},
+    summary:v=>[[t('fi_fy_start'),esc(monName(+v.fy-1,true))],[t('fi_threshold'),esc(cents(v.th)?t('fi_threshold_v',{a:fm(cents(v.th))}):t('fi_threshold_all'))]]},
+   {id:'coa',title:t('fi_wz_coa'),sub:t('fi_wz_coa_s'),
+    render:v=>`<div class="fi_opts" role="radiogroup" aria-label="${esc(t('fi_wz_coa'))}">${[['std','auto_awesome','fi_use_template','fi_template_help'],['own','edit_note','fi_wz_own','fi_wz_own_s']].map(([k,ic,l,s2])=>`<button type="button" class="fi_opt st ${v.tpl===k?'on':''}" role="radio" aria-checked="${v.tpl===k}" data-act="fi_wtpl" data-v="${k}"><span class="lead sq ${v.tpl===k?'pri':'lo'}">${ms(ic)}</span><span class="grow"><span class="t-body-l">${t(l)}</span><span class="t-body-s muted">${t(s2)}</span></span>${v.tpl===k?ms('check_circle','fill fi_optck'):''}</button>`).join('')}</div>`,
+    summary:v=>[[t('fi_wz_coa'),esc(t(v.tpl==='std'?'fi_use_template':'fi_wz_own'))]]},
+   {id:'funds',title:t('fi_wz_funds'),sub:t('fi_wz_funds_s'),
+    render:v=>FUND_TPL.map(([k,n])=>wsw('fi_w_fd_'+k,v.funds[k],L(n),t('fi_kindd_'+k)+(k==='general'?' · '+t('fi_wz_required'):''),k==='general')).join('')+`<p class="t-body-s muted">${t('fi_wz_funds_more')}</p>`,
+    read:()=>({funds:Object.fromEntries(FUND_TPL.map(([k])=>[k,k==='general'||!!MH.val('fi_w_fd_'+k)]))}),
+    summary:v=>[[t('fi_set_funds'),esc(setupFunds(v).map(([,n])=>L(n)).join(', '))]]},
+   {id:'banks',title:t('fi_wz_banks'),sub:t('fi_wz_banks_s'),
+    render:(v,e)=>v.banks.map((b,i)=>{const tplRow=/^\d+$/.test(b.k);return`<div class="fi_wbank ${b.on?'':'off'}">
+      <div class="fi_wbank_h">${tplRow?`<button type="button" id="fi_w_bo_${i}" class="switch ${b.on?'on':''}" data-act="fi_wbank_on" data-i="${i}" role="switch" aria-checked="${!!b.on}" aria-label="${esc(t('fi_wz_use_acct',{n:b.name||''}))}"></button>`:`<button type="button" class="icon-btn st" data-act="fi_wbank_del" data-i="${i}" aria-label="${t('fi_remove_line')}" title="${t('fi_remove_line')}">${ms('delete')}</button>`}<span class="t-label-l muted">${esc(t(b.sub==='cash'?'fi_sub_cash':'fi_sub_bank'))}</span></div>
+      ${b.on?`<div class="row2">${MH.field({id:'fi_w_bn_'+i,label:t('fi_acct_name'),value:b.name,err:e['bn'+i],attrs:'maxlength="80"'})}${b.sub==='cash'?'<span></span>':MH.field({id:'fi_w_bl_'+i,label:t('fi_last4'),value:b.last4,err:e['bl'+i],help:t('fi_last4_help'),attrs:'maxlength="4" inputmode="numeric" autocomplete="off"'})}</div>`:''}</div>`}).join('')+
+     `<div><button class="btn text has-icon st" data-act="fi_wbank_add">${ms('add')}${t('fi_add_bank')}</button></div>`+werr(e._),
+    read:v=>({banks:v.banks.map((b,i)=>({...b,on:/^\d+$/.test(b.k)?!!MH.val('fi_w_bo_'+i):true,name:MH.val('fi_w_bn_'+i)??b.name,last4:MH.val('fi_w_bl_'+i)??b.last4}))}),
+    validate:v=>{const e={};v.banks.forEach((b,i)=>{if(!b.on)return;if(String(b.name||'').trim().length<2)e['bn'+i]=t('fi_e_name');if(b.last4&&!/^\d{4}$/.test(b.last4))e['bl'+i]=t('fi_e_last4')});if(!v.banks.some(b=>b.on))e._=t('fi_e_wz_bank');return Object.keys(e).length?e:null},
+    summary:v=>setupBanks(v).map(b=>[t(b.sub==='cash'?'fi_sub_cash':'fi_sub_bank'),esc(b.name+(b.last4?' ••'+b.last4:''))])},
+   {id:'opening',title:t('fi_wz_opening'),sub:t('fi_wz_opening_s'),skip:v=>v.tpl!=='std',
+    render:(v,e,w)=>{obCtx={w,bl:()=>bl(w.v),fl:()=>fl(w.v),part:'both'};return obBody(v,e,bl(v),fl(v),'both')},
+    read:v=>obRead(v,bl(v),fl(v),'both'),
+    validate:v=>obValidate(v,bl(v),fl(v),'both',s=>pD(s)?'':t('fi_e_date')),
+    summary:v=>obSummary(v,bl(v),fl(v),'both')}],
+  onFinish:setupFinish})}
+async function setupFinish(v){
+ await MH.db.m('FiSetup',{fyStartMonth:+v.fy,approvalThreshold:cents(v.th)});/* a failure here keeps the wizard open with its message */
+ let warn='';
+ try{
+  if(v.tpl==='std')await MH.db.m('FiAdoptTemplate',{});
+  let d=await MH.db.q('FiData',{});
+  for(const[k,n]of FUND_TPL){const f=d.fiFunds.find(x=>x.kind===k);
+   if(v.tpl==='std'){if(f&&!v.funds[k])await MH.db.m('FiUpdateFund',{id:f.id,name:f.name,kind:f.kind,netAssetClass:f.netAssetClass,description:f.description||null,active:false})}
+   else if(v.funds[k]&&!f)await MH.db.m('FiCreateFund',{name:L(n),kind:k,netAssetClass:KIND_NAC[k],description:null})}
+  const used=new Set(d.fiAccounts.map(a=>a.code));const nextCode=()=>{let c=1000;while(used.has(String(c)))c+=10;used.add(String(c));return String(c)};
+  for(const b of v.banks){const name=String(b.name||'').trim(),last4=b.sub==='cash'?'':String(b.last4||'');const a=/^\d+$/.test(b.k)?d.fiAccounts.find(x=>x.code===b.k):null;
+   if(a){if(!b.on)await MH.db.m('FiUpdateAccount',{id:a.id,code:a.code,name:a.name,subtype:a.subtype,functional:a.functional,irs990Line:a.irs990Line,last4:a.last4||'',active:false});
+    else if(name!==a.name||last4!==(a.last4||''))await MH.db.m('FiUpdateAccount',{id:a.id,code:a.code,name,subtype:a.subtype,functional:a.functional,irs990Line:a.irs990Line,last4,active:true})}
+   else if(b.on&&name.length>=2){const r=await MH.db.m('FiCreateAccount',{code:nextCode(),name,acctType:'asset',subtype:b.sub||'bank',functional:'',irs990Line:'',last4});b.id=r.fiAccount_insert.id}}
+  const {b:tot}=obTotals(v,setupBanks(v).map(x=>({k:x.k})),[]);
+  if(v.tpl==='std'&&tot>0){d=await MH.db.q('FiData',{});
+   const pb=setupBanks(v).map(b=>({id:b.id||(d.fiAccounts.find(x=>x.code===b.k)||{}).id,amt:obAmt(v.obB[b.k])||0})).filter(x=>x.id);
+   const pf=setupFunds(v).map(([k])=>{const f=d.fiFunds.find(x=>x.kind===k);return f?{id:f.id,nac:f.netAssetClass,amt:obAmt(v.obF[k])||0}:null}).filter(Boolean);
+   await writeJournal({txnDate:v.obDate,memo:t('fi_ob_memo'),source:'opening'},obLines(pb,pf,x=>naPick(d.fiAccounts,x.nac)),true)}}
+ catch(e){warn=e.message||t('genericErr')}
+ obCtx=null;MH.invalidate('finance.');st.tab='overview';st.page='main';render();
+ snack(warn?t('fi_setup_partial',{m:warn}):t('fi_setup_ok'),warn?'warning':'check_circle');return true}
+
+/* ---- 2. Opening balances (stand-alone, after setup) ---- */
+function openingWizard(){const bl=()=>banks().map(a=>({k:a.id,label:a.name+(a.last4?' ••'+a.last4:'')})),fl=()=>M.funds.filter(f=>f.active).map(f=>({k:f.id,label:f.name}));
+ const prior=M.js.find(j=>j.src==='opening'&&j.status==='posted');
+ const step=(part,id,title,sub)=>({id,title,sub,render:(v,e,w)=>{obCtx={w,bl,fl,part};return(part==='banks'&&prior?`<p class="t-body-m fi_note">${ms('info')}<span>${esc(t('fi_ob_exists',{d:fD(prior.date)}))}</span></p>`:'')+obBody(v,e,bl(),fl(),part)},
+  read:v=>obRead(v,bl(),fl(),part),validate:v=>{const e=obValidate(v,bl(),fl(),part,s=>dateErr(s));if(e)return e;
+   if(part==='banks'&&!obTotals(v,bl(),[]).b)return{_:t('fi_e_ob_zero')};
+   if(part==='funds'&&fl().some(x=>obAmt(v.obF[x.k])>0&&!naPick(M.accts.map(a=>({...a,acctType:a.type})),fund(x.k).nac)))return{_:t('fi_e_ob_na')};return null},
+  summary:v=>obSummary(v,bl(),fl(),part)});
+ return WZ_.opening=MH.wizard({id:'finance.opening',title:t('fi_wz_opening'),finishLabel:t('fi_ob_save'),initial:{obDate:lastMonthEnd(),obB:{},obF:{}},
+  steps:[step('banks','banks',t('fi_ob_banks'),t('fi_wz_opening_s')),step('funds','funds',t('fi_ob_funds'),t('fi_ob_funds_help'))],
+  onFinish:async(v,btn)=>{const accts=M.accts.map(a=>({...a,acctType:a.type}));
+   const pb=bl().map(x=>({id:x.k,amt:obAmt(v.obB[x.k])||0})),pf=fl().map(x=>({id:x.k,nac:fund(x.k).nac,amt:obAmt(v.obF[x.k])||0}));
+   try{await writeJournal({txnDate:v.obDate,memo:t('fi_ob_memo'),source:'opening'},obLines(pb,pf,x=>naPick(accts,x.nac)),true)}
+   catch(e){fresh();if(e.draftId){snack(t('fi_left_draft',{m:e.message}),'warning');obCtx=null;return true}throw e}
+   obCtx=null;fresh();snack(t('fi_ob_ok',{a:fm(obTotals(v,bl(),[]).b)}));render();return true}})}
+
+/* ---- 3. Enter a bill or a reimbursement request, with the receipt ---- */
+const billFiles=v=>v.tok?BF.filter(f=>f.tok===v.tok):[];
+const kb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+function billWizard(kind){
+ return WZ_.bill=MH.wizard({id:'finance.bill',title:t('fi_bill_wz'),finishLabel:t('fi_submit'),
+  initial:{kind,payee:'',amt:'',ref:'',date:today(),due:kind==='bill'?addDays(today(),30):'',a:'',f:lastFund(),fn:'',zk:'',memo:'',paper:false,tok:''},
+  steps:[
+   {id:'who',title:t('fi_wb_who'),sub:t('fi_wb_who_s'),
+    render:(v,e)=>{const re=v.kind==='reimb';return`<div class="seg full" role="group">${['bill','reimb'].map(k=>`<button type="button" class="st ${v.kind===k?'on':''}" aria-pressed="${v.kind===k}" data-act="fi_wbkind" data-v="${k}">${v.kind===k?ms('check'):''}${t(k==='bill'?'fi_bill':'fi_reimb')}</button>`).join('')}</div>
+     ${MH.field({id:'fi_wb_payee',label:t(re?'fi_reimb_who':'fi_vendor'),value:v.payee,err:e.payee,help:re?t('fi_reimb_who_help'):t('fi_wb_vendor_help'),autofocus:true,attrs:'maxlength="120" autocomplete="off"'})}
+     <div class="row2">${MH.field({id:'fi_wb_amt',label:t('fi_amount'),value:v.amt,err:e.amt,attrs:amtAttrs})}${MH.field({id:'fi_wb_ref',label:t(re?'fi_ref_opt':'fi_invoice_no'),value:v.ref,attrs:'maxlength="60"'})}</div>
+     <div class="row2">${MH.field({id:'fi_wb_date',label:t(re?'fi_spent_on':'fi_bill_date'),kind:'date',value:v.date,err:e.date})}${re?'<span></span>':MH.field({id:'fi_wb_due',label:t('fi_due_date'),kind:'date',value:v.due,err:e.due,help:t('fi_wb_due_help')})}</div>`},
+    read:v=>({payee:MH.val('fi_wb_payee'),amt:MH.val('fi_wb_amt'),ref:MH.val('fi_wb_ref'),date:MH.val('fi_wb_date'),due:v.kind==='bill'?MH.val('fi_wb_due'):''}),
+    validate:v=>{const e={};const a=cents(v.amt);if(String(v.payee||'').length<2)e.payee=t(v.kind==='reimb'?'fi_e_who':'fi_e_vendor');if(!(a>0)||a>1e9)e.amt=t('fi_e_amount');
+     if(!pD(v.date))e.date=t('fi_e_date');else if(v.date>today())e.date=t('fi_e_future');if(v.due&&pD(v.date)&&v.due<v.date)e.due=t('fi_e_due');return Object.keys(e).length?e:null},
+    summary:v=>[[t('fi_wb_type'),esc(t(v.kind==='reimb'?'fi_reimb':'fi_bill'))],[t(v.kind==='reimb'?'fi_reimb_who':'fi_vendor'),esc(v.payee)],[t('fi_amount'),`<span class="num">${fm(cents(v.amt))}</span>`],v.ref?[t('fi_ref'),esc(v.ref)]:null,[t(v.kind==='reimb'?'fi_spent_on':'fi_bill_date'),esc(fD(v.date))],v.due?[t('fi_due_date'),esc(fD(v.due))]:null]},
+   {id:'what',title:t('fi_wb_what'),sub:t('fi_wb_what_s'),
+    render:(v,e)=>{const a=M.A[v.a],zk=isZakatFund(M.F[v.f]);const grp=acctOpts(x=>x.type==='expense',t('fi_pick_expense'));
+     return`<label class="tf ${e.a?'err':''}"><select id="fi_wb_a" data-autofocus aria-invalid="${!!e.a}">${optHtml(grp,v.a)}</select><span class="lbl">${t('fi_exp_acct')}</span><span class="trail">${ms('arrow_drop_down')}</span>${help(e.a)}</label>
+      <div class="row2">${MH.field({id:'fi_wb_f',label:t('fi_fund'),kind:'select',value:v.f,options:fundOpts(),err:e.f})}${a?MH.field({id:'fi_wb_fn',label:t('fi_functional'),kind:'select',value:v.fn||a.fn||'mgmt',options:FUNCS.map(k=>[k,t('fi_fn_'+k)]),help:t('fi_fn_help')}):'<span></span>'}</div>
+      ${zk?MH.field({id:'fi_wb_zk',label:t('fi_zakat_cat'),kind:'select',value:v.zk,options:[['',t('fi_pick_zk')],...ZK.map(k=>[k,t('fi_zk_'+k)])],err:e.zk,help:t('fi_zk_help')}):''}
+      ${MH.field({id:'fi_wb_memo',label:t(v.kind==='reimb'?'fi_what_for':'fi_memo'),kind:'textarea',value:v.memo,optional:v.kind!=='reimb',err:e.memo,attrs:'maxlength="500"'})}`},
+    read:v=>({a:MH.val('fi_wb_a')??v.a,f:MH.val('fi_wb_f')??v.f,fn:MH.val('fi_wb_fn')??v.fn,zk:MH.val('fi_wb_zk')??'',memo:MH.val('fi_wb_memo')??v.memo}),
+    validate:v=>{const e={};if(!M.A[v.a])e.a=t('fi_e_line_acct');if(!M.F[v.f])e.f=t('fi_e_line_fund');else if(isZakatFund(M.F[v.f])&&!v.zk)e.zk=t('fi_e_line_zk');if(v.kind==='reimb'&&String(v.memo||'').length<3)e.memo=t('fi_e_what_for');return Object.keys(e).length?e:null},
+    summary:v=>[[t('fi_exp_acct'),esc(M.A[v.a]?aName(v.a):'')],[t('fi_fund'),esc(M.F[v.f]?fund(v.f).name+(v.zk?' · '+t('fi_zk_'+v.zk):''):'')],[t('fi_functional'),esc(M.A[v.a]?t('fi_fn_'+(v.fn||acct(v.a).fn||'mgmt')):'')],v.memo?[t(v.kind==='reimb'?'fi_what_for':'fi_memo'),esc(v.memo)]:null]},
+   {id:'receipt',title:t('fi_receipt_t'),sub:t('fi_receipt_s'),
+    render:(v,e)=>{const fs=billFiles(v);const up=!!(MH.files&&MH.files.upload);
+     return`${up?`<div class="btn-row fi_wb_btns"><button type="button" class="btn tonal has-icon st" data-act="fi_wb_pick" data-autofocus>${ms('upload_file')}${t('fi_rcpt_choose')}</button><button type="button" class="btn outlined has-icon st" data-act="fi_wb_scan">${ms('document_scanner')}${t('fi_rcpt_scan')}</button><input type="file" id="fi_wb_file" accept="application/pdf,image/jpeg,image/png,image/gif,image/webp,image/heic" multiple hidden></div>`:''}
+      ${fs.length?`<div class="list">${fs.map(f=>`<div class="li"><span class="lead sq lo">${ms(/pdf/.test(f.type)?'picture_as_pdf':'image')}</span><span class="grow"><div class="t-body-l">${esc(f.name)}</div><div class="t-body-m muted num">${esc(kb(f.size)+(f.source==='scan'?' · '+t('fi_rcpt_scanned'):''))}</div></span><button type="button" class="icon-btn st" data-act="fi_wb_rm" data-id="${f.id}" aria-label="${esc(t('fi_rcpt_remove',{n:f.name}))}" title="${esc(t('fi_rcpt_remove',{n:f.name}))}">${ms('close')}</button></div>`).join('')}</div>`:''}
+      ${wsw('fi_w_paper',v.paper,t(v.kind==='reimb'?'fi_receipt_kept':'fi_bill_kept'),t(v.kind==='reimb'?'fi_receipt_help':'fi_wb_paper_help'))}${werr(e.rcpt)}`},
+    read:()=>({paper:!!MH.val('fi_w_paper')}),
+    validate:v=>v.kind==='reimb'&&!v.paper&&!billFiles(v).length?{rcpt:t('fi_e_rcpt')}:null,
+    summary:v=>{const fs=billFiles(v);return[[t('fi_receipt_t'),esc([fs.length?t('fi_rcpt_n',{n:fs.length}):'',v.paper?t('fi_paper_yes'):''].filter(Boolean).join(' · ')||t('fi_no'))]]}}],
+  review:{render:v=>`<p class="t-body-m fi_note">${ms(cents(v.amt)>=M.cfg.approvalThreshold?'group':'approval')}<span>${esc(cents(v.amt)>=M.cfg.approvalThreshold?t('fi_threshold_note',{a:fm(M.cfg.approvalThreshold)}):t('fi_wb_one_ok'))}</span></p>`},
+  onFinish:billFinish})}
+async function billFinish(v,btn){const a=M.A[v.a],fd=M.F[v.f];const amt=cents(v.amt);const fs=billFiles(v);
+ const vars={kind:v.kind,payee:String(v.payee).trim(),ref:String(v.ref||'').trim()||null,billDate:v.date,dueDate:v.kind==='bill'&&v.due?v.due:null,amount:amt,memo:String(v.memo||'').trim()||null,expenseAccountId:a.id,fundId:fd.id,functional:v.fn||a.fn||'mgmt',zakatCat:isZakatFund(fd)?v.zk:'',hasReceipt:!!(v.paper||fs.length)};
+ const r=await MH.mutate('FiSubmitBill',vars,{btn,refresh:['finance.']});if(!r)return null;
+ remember({fund:fd.id});st.tab='bills';st.chip.bill='submitted';st.page='main';
+ const id=r.fiBill_insert.id;let up=0,fail='';
+ for(const f of fs){try{await MH.files.upload({module:'finance',entity:'bill',entityId:id},f.blob,{name:f.name,source:f.source,sensitive:false});up++}catch(e){fail=e.message||t('genericErr')}}
+ for(let i=BF.length-1;i>=0;i--)if(BF[i].tok===v.tok)BF.splice(i,1);
+ const base=amt>=M.cfg.approvalThreshold?t('fi_bill_sent_big'):t('fi_bill_sent');
+ if(fail)snack(t('fi_rcpt_fail',{s:base,m:fail}),'warning');else snack(up?t('fi_rcpt_ok',{s:base,n:up}):base,'check_circle');
+ render();return r}
+function billAddFiles(list,source){const w=WZ_.bill;if(!w)return;if(!w.v.tok)w.v.tok='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+ const max=(MH.files&&MH.files.limits&&MH.files.limits.maxBytes)||20971520;
+ for(const f of list){if(f.size>max){snack(t('fi_rcpt_big'),'error');continue}BF.push({id:'f'+Math.random().toString(36).slice(2,9),tok:w.v.tok,blob:f,name:f.name||'receipt.pdf',type:f.type||'',size:f.size,source})}
+ if(MH.dlgIsOpen()&&MH.$('#dlg .wz-body[data-step="receipt"]')){w.read();w.draw()}else wzReopenAt(w,'receipt')}
+
+/* ---- 4. Month-end close ---- */
+const mcLines=to=>M.PL.filter(x=>x.date<=to);
+function mcUnrec(to){return banks(true).filter(a=>mcLines(to).some(x=>x.a===a.id)).filter(a=>{const lr=lastRecon(a.id);return!(lr&&lr.date>=to)})}
+function mcOpen(to){return{drafts:drafts().filter(j=>j.date<=to),pend:pendingBills().filter(b=>b.date<=to)}}
+function mcMonth(to){const d=pD(to);const from=isoD(new Date(d.getFullYear(),d.getMonth(),1));let inc=0,exp=0;
+ for(const x of M.PL){if(x.date<from||x.date>to)continue;const a=acct(x.a);if(a.type==='revenue')inc+=x.c-x.d;else if(a.type==='expense')exp+=x.d-x.c}
+ const cash=banks(true).reduce((s,a)=>s+bal(a.id,{to}),0);const zk=M.funds.filter(isZakatFund).reduce((s,f)=>s+fundBal(f.id,to),0);return{from,inc,exp,cash,zk}}
+const goBtn=(what,data,lbl,ic,cls='text')=>`<button type="button" class="btn ${cls} has-icon st" data-act="fi_mc_go" ${dataAttrs({w:what,...data})}>${ms(ic)}${esc(lbl)}</button>`;
+function closeWizard(){const lt=lockedThrough();
+ return WZ_.close=MH.wizard({id:'finance.close',title:t('fi_mc_title'),finishLabel:t('fi_mc_finish'),initial:{date:lastMonthEnd(),ackR:false,ackO:false},
+  steps:[
+   {id:'period',title:t('fi_mc_period'),sub:t('fi_mc_period_s'),
+    render:(v,e)=>MH.field({id:'fi_w_mcd',label:t('fi_close_through'),kind:'date',value:v.date,err:e.date,autofocus:true,help:lt?t('fi_mc_now',{d:fD(lt)}):t('fi_all_open')}),
+    read:()=>({date:MH.val('fi_w_mcd')}),
+    validate:v=>!pD(v.date)?{date:t('fi_e_date')}:v.date>today()?{date:t('fi_e_future_close')}:null,
+    summary:v=>[[t('fi_close_through'),esc(fD(v.date))]]},
+   {id:'bank',title:t('fi_mc_bank'),sub:t('fi_mc_bank_s'),
+    render:(v,e)=>{const u=mcUnrec(v.date);const bk=banks(true).filter(a=>mcLines(v.date).some(x=>x.a===a.id));
+     return`<div class="list">${bk.map(a=>{const ok=!u.includes(a),lr=lastRecon(a.id),orr=openRecon(a.id);return`<div class="li"><span class="lead sq ${ok?'pri':'hi'}">${ms(ok?'task_alt':'pending')}</span><span class="grow"><div class="t-body-l">${esc(a.name)}</div><div class="t-body-m muted">${esc(orr?t('fi_recon_inprog'):lr?t('fi_recon_last',{d:fD(lr.date)}):t('fi_recon_never'))}</div></span>${ok||!canE()?'':goBtn('recon',{a:a.id},t(orr?'fi_recon_continue':'fi_reconcile'),'checklist','tonal')}</div>`}).join('')||`<div class="empty">${t('fi_mc_no_bank')}</div>`}</div>
+      ${u.length?wsw('fi_w_ackr',v.ackR,t('fi_mc_ackr'),t('fi_mc_ackr_s'))+werr(e.ackR):`<p class="t-body-m fi_note">${ms('check_circle')}<span>${t('fi_mc_all_rec')}</span></p>`}`},
+    read:v=>({ackR:mcUnrec(v.date).length?!!MH.val('fi_w_ackr'):false}),
+    validate:v=>mcUnrec(v.date).length&&!v.ackR?{ackR:t('fi_mc_ackr_e')}:null,
+    summary:v=>{const u=mcUnrec(v.date);return[[t('fi_mc_bank'),esc(u.length?t('fi_mc_unrec_n',{n:u.length}):t('fi_mc_all_rec'))]]}},
+   {id:'open',title:t('fi_mc_open'),sub:t('fi_mc_open_s'),
+    render:(v,e)=>{const o=mcOpen(v.date);const n=o.drafts.length+o.pend.length;
+     const rows=[...o.drafts.map(j=>`<div class="li"><span class="lead sq md">${ms('edit_note')}</span><span class="grow"><div class="t-body-l">${esc(jTitle(j))}</div><div class="t-body-m muted">${esc(t('fi_att_draft')+' · '+fD(j.date))}</div></span>${goBtn('entry',{id:j.id},t('fi_open'),'open_in_new')}</div>`),
+      ...o.pend.map(b=>`<div class="li"><span class="lead sq ter">${ms('approval')}</span><span class="grow"><div class="t-body-l">${esc(b.payee)} · <span class="num">${fm(b.amt)}</span></div><div class="t-body-m muted">${esc(t('fi_att_approve')+' · '+fD(b.date))}</div></span>${goBtn('bill',{id:b.id},t('fi_open'),'open_in_new')}</div>`)].join('');
+     return n?`<div class="list">${rows}</div><p class="t-body-s muted">${t('fi_mc_open_why')}</p>${wsw('fi_w_acko',v.ackO,t('fi_mc_acko'),t('fi_mc_acko_s'))}${werr(e.ackO)}`:`<p class="t-body-m fi_note">${ms('check_circle')}<span>${t('fi_mc_open_none')}</span></p>`},
+    read:v=>{const o=mcOpen(v.date);return{ackO:o.drafts.length+o.pend.length?!!MH.val('fi_w_acko'):false}},
+    validate:v=>{const o=mcOpen(v.date);return o.drafts.length+o.pend.length&&!v.ackO?{ackO:t('fi_mc_acko_e')}:null},
+    summary:v=>{const o=mcOpen(v.date);const n=o.drafts.length+o.pend.length;return[[t('fi_mc_open'),esc(n?t('fi_mc_open_n',{n}):t('fi_mc_open_none'))]]}},
+   {id:'results',title:t('fi_mc_results'),sub:t('fi_mc_results_s'),
+    render:v=>{const r=mcMonth(v.date);return`<div class="t-label-l muted">${esc(t('fi_period',{a:fD(r.from),b:fD(v.date)}))}</div>${MINI([[fm(r.inc),t('fi_income')],[fm(r.exp),t('fi_expenses')],[fm(r.inc-r.exp),t('fi_net')]])}${MINI([[fm(r.cash),t('fi_k_cash')],[fm(r.zk),t('fi_k_zakat')]])}
+     <div class="btn-row">${goBtn('report',{r:'soa'},t('fi_r_soa'),'summarize')}${goBtn('report',{r:'bva'},t('fi_r_bva'),'request_page')}${goBtn('report',{r:'zakat'},t('fi_r_zakat'),'volunteer_activism')}</div>`},
+    summary:v=>{const r=mcMonth(v.date);return[[t('fi_net'),`<span class="num">${fm(r.inc-r.exp)}</span>`],[t('fi_k_cash'),`<span class="num">${fm(r.cash)}</span>`]]}}],
+  review:{render:v=>`<p class="t-body-m fi_note">${ms('lock')}<span>${esc(t('fi_mc_review',{d:fD(v.date)}))}</span></p>`},
+  onFinish:async(v,btn)=>MH.mutate('FiClosePeriod',{lockedThrough:v.date},{btn,refresh:['finance.'],success:t('fi_closed_ok',{d:fD(v.date)})})})}
+
+/* ---- workflow card inside a dialog: the card's loaders repaint the page, not dialogs, so poll its slot ---- */
+function wfSlot(o){const html=MH.workflowCard?MH.workflowCard(o):'';const id='fi_wf_'+String(o.entityId).replace(/[^\w-]/g,'');
+ let n=0,last=html;const tick=()=>{const el=document.getElementById(id);if(!el||n++>40)return;const h=MH.workflowCard(o);if(h!==last){last=h;el.innerHTML=h}if(!h||h.includes(t('loading'))||n<6)setTimeout(tick,400)};
+ if(MH.workflowCard)setTimeout(tick,300);return`<div id="${id}" class="fi_slot">${html}</div>`}
+const filesCard=(entity,id,title,sensitive)=>MH.files&&MH.files.attach?`<div class="fi_slot">${MH.files.attach({module:'finance',entity,entityId:id,title,sensitive:!!sensitive})}</div>`:'';
 
 /* ---------- actions ---------- */
 const readRows=()=>{document.querySelectorAll('#dlg [id^="fi_l_"],#dlg [id^="fi_s_"]').forEach(el=>{const m=/^fi_[ls]_(\d+)_(\w+)$/.exec(el.id);if(m&&st.jl[+m[1]])st.jl[+m[1]][m[2]]=el.value})};
@@ -547,18 +777,39 @@ const A={
  fi_retry:reload,
  fi_tab:d=>{st.tab=d.v;st.page='main';if(MH.view!=='finance')go('finance');else render()},
  fi_chip_txn:d=>{st.chip.txn=d.v;render()},fi_chip_bill:d=>{st.chip.bill=d.v;render()},fi_chip_set:d=>{st.chip.set=d.v;render()},fi_chip_bud:d=>{st.chip.bud=d.v;render()},fi_chip_rep:d=>{st.chip.rep=d.v;render()},fi_rchip:d=>{st.rchip=d.v;render()},
- fi_setup:()=>setupDlg(true),
- fi_setup_save:async(d,el)=>{const th=cents(st.f.th);if(isNaN(th)){st.err={th:t('fi_e_amount')};return setupDlg()}
-  await run(async()=>{try{await MH.db.m('FiSetup',{fyStartMonth:+st.f.fy,approvalThreshold:th});if(st.f.tpl)await MH.db.m('FiAdoptTemplate',{});closeDlg();snack(t('fi_setup_ok'));}catch(e){snack(e.message,'error')}reload()},el)},
- fi_template:async(d,el)=>{await MH.mutate('FiAdoptTemplate',{},{btn:el,success:t('fi_template_ok'),invalidate:['finance.']})},
+ fi_setup:()=>{if(MH.view!=='finance')go('finance');if(!canM())return snack(t('fi_e_setup_ask'),'info');whenReady(()=>{if(M.cfg){st.tab='setup';st.chip.set='accounts';st.page='main';return render()}setupWizard().open()})},
+ fi_wsw:(d,el)=>{el.classList.toggle('on');el.setAttribute('aria-checked',el.classList.contains('on'))},
+ fi_wtpl:d=>{const w=WZ_.setup;if(!w)return;w.read();w.v.tpl=d.v;w.draw()},
+ fi_wbank_on:(d,el)=>{const w=WZ_.setup;if(!w)return;el.classList.toggle('on');w.read();w.draw()},
+ fi_wbank_add:()=>{const w=WZ_.setup;if(!w)return;w.read();w.v.banks.push({k:'n'+Date.now().toString(36),name:'',last4:'',on:true,sub:'bank'});w.draw();setTimeout(()=>{const e=MH.$('#fi_w_bn_'+(w.v.banks.length-1));e&&e.focus()},80)},
+ fi_wbank_del:d=>{const w=WZ_.setup;if(!w)return;w.read();w.v.banks.splice(+d.i,1);w.draw()},
+ fi_opening:()=>{if(MH.view!=='finance')go('finance');whenReady(()=>{if(!M.cfg||!M.accts.length)return snack(t('fi_e_coa'),'info');if(!banks().length)return snack(t('fi_e_need_bank'),'info');if(!canE())return;openingWizard().open()})},
+ fi_close_wz:()=>{if(!canM())return;whenReady(()=>closeWizard().open())},
+ fi_mc_go:d=>{const w=WZ_.close;const to=w?w.v.date:today();if(w)w.close();
+  if(d.w==='recon'){const orr=openRecon(d.a);if(orr)A.fi_recon_go({id:orr.id});else reconStart(d.a,true)}
+  else if(d.w==='entry')jView(d.id);else if(d.w==='bill')billView(d.id);
+  else if(d.w==='report'){st.page='main';st.tab='reports';st.chip.rep=d.r;st.fy=fyOf(to);st.thru=(pD(to).getMonth()-fyStartM()+12)%12;render();window.scrollTo(0,0)}},
+ fi_wbkind:d=>{const w=WZ_.bill;if(!w)return;w.read();w.v.kind=d.v;if(d.v==='reimb')w.v.due='';else if(!w.v.due&&pD(w.v.date))w.v.due=addDays(w.v.date,30);w.draw()},
+ fi_wb_pick:()=>{const i=MH.$('#fi_wb_file');if(i)i.click()},
+ fi_wb_scan:()=>{const w=WZ_.bill;if(!w||!MH.files||!MH.files.scan)return;w.read();const nm=t('fi_rcpt_name',{p:String(w.v.payee||'').slice(0,40)||t('fi_bill')});
+  MH.files.scan({name:nm,onPdf:(blob,name)=>billAddFiles([new File([blob],name,{type:'application/pdf'})],'scan')})},
+ fi_wb_rm:d=>{const w=WZ_.bill;if(!w)return;w.read();const i=BF.findIndex(f=>f.id===d.id);if(i>=0)BF.splice(i,1);w.draw()},
+ fi_bulk:()=>A.fi_bulk_dlg(true),
+ fi_bulk_dlg:open=>{const list=approvable();if(open===true){st.ctx={kind:'bulk'};st.f={sel:Object.fromEntries(list.map(b=>[b.id,true]))}}
+  const n=list.filter(b=>st.f.sel[b.id]).length,tot=list.filter(b=>st.f.sel[b.id]).reduce((s,b)=>s+b.amt,0);
+  openDlg(head(t('fi_bulk_title'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 8px">${t('fi_bulk_help')}</p><div class="list">${list.map(b=>`<button type="button" class="li st fi_rrow ${st.f.sel[b.id]?'on':''}" role="checkbox" aria-checked="${!!st.f.sel[b.id]}" data-act="fi_bulk_tog" data-id="${b.id}"><span class="fi_cb">${ms(st.f.sel[b.id]?'check_box':'check_box_outline_blank',st.f.sel[b.id]?'fill':'')}</span><span class="grow"><div class="t-body-l">${esc(b.payee)}</div><div class="t-body-m muted">${esc([acct(b.a).name,fund(b.f).name,fD(b.date)].join(' · '))}</div></span><span class="t-title-s num">${fm(b.amt)}</span></button>`).join('')}</div>
+   <div class="fi_tot"><span>${esc(t('fi_bulk_sel',{n}))}</span><b class="num">${fm(tot)}</b></div></div>${foot(t('fi_bulk_go',{n}),'fi_bulk_ok')}`)},
+ fi_bulk_tog:d=>{st.f.sel[d.id]=!st.f.sel[d.id];A.fi_bulk_dlg()},
+ fi_bulk_ok:async(d,el)=>{const list=approvable().filter(b=>st.f.sel[b.id]);if(!list.length)return snack(t('fi_bulk_none'),'info');const g=MH.dlgGen();let ok=0;const bad=[];
+  await run(async()=>{for(const b of list){try{if(needsApproval(b))await MH.db.m('FiApproveBill',{id:b.id,billDate:b.date});else await MH.db.m('FiApproveSmallBill',{id:b.id,billDate:b.date,amount:b.amt});ok++}catch(e){bad.push(b.payee+': '+e.message)}}},el);
+  await fresh();if(MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg();
+  snack(bad.length?t('fi_bulk_some',{n:ok,m:bad[0]}):t('fi_bulk_done',{n:ok}),bad.length?'warning':'check_circle');render()},
+ fi_template:async(d,el)=>{await MH.mutate('FiAdoptTemplate',{},{btn:el,success:t('fi_template_ok'),refresh:['finance.']})},
  fi_cfg_edit:()=>cfgDlg(true),
  fi_cfg_save:async(d,el)=>{const th=cents(st.f.th);st.err={};if(isNaN(th))st.err.th=t('fi_e_amount');if(!st.f.ap)st.err.ap=t('fi_e_ap');if(Object.keys(st.err).length)return cfgDlg();
-  await MH.mutate('FiSaveConfig',{fyStartMonth:+st.f.fy,approvalThreshold:th,apAccountId:st.f.ap},{btn:el,success:t('fi_saved'),invalidate:['finance.'],close:true})},
- fi_close_dlg:open=>{if(open!==false){st.err={};st.ctx={kind:'lock'};const n=new Date();st.f={date:isoD(new Date(n.getFullYear(),n.getMonth(),0))}}
-  openDlg(head(t('fi_close_period'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><p class="t-body-m muted" style="margin:0">${t('fi_close_dlg_help')}</p>${tf('date',t('fi_close_through'),{type:'date'})}</div></div>${foot(t('fi_close_period'),'fi_close_save')}`)},
- fi_close_save:async(d,el)=>{if(!pD(st.f.date)){st.err={date:t('fi_e_date')};return A.fi_close_dlg(false)}if(st.f.date>today()){snack(t('fi_e_future_close'),'error');return}
-  await MH.mutate('FiClosePeriod',{lockedThrough:st.f.date},{btn:el,success:t('fi_closed_ok',{d:fD(st.f.date)}),invalidate:['finance.'],close:true})},
- fi_reopen_all:async(d,el)=>{await MH.mutate('FiReopenAll',{},{btn:el,success:t('fi_reopened_ok'),invalidate:['finance.']})},
+  await MH.mutate('FiSaveConfig',{fyStartMonth:+st.f.fy,approvalThreshold:th,apAccountId:st.f.ap},{btn:el,success:t('fi_saved'),refresh:['finance.'],close:'own'})},
+ fi_close_dlg:()=>A.fi_close_wz(),
+ fi_reopen_all:async(d,el)=>{await MH.mutate('FiReopenAll',{},{btn:el,success:t('fi_reopened_ok'),refresh:['finance.']})},
  fi_fswitch:(d,el)=>{st.f[d.k]=!st.f[d.k];el.classList.toggle('on',!!st.f[d.k]);el.setAttribute('aria-checked',!!st.f[d.k])},
  /* accounts and funds */
  fi_acct_new:d=>acctOpen(null,d&&d.sub),fi_acct_edit:d=>acctOpen(d.id),
@@ -567,15 +818,15 @@ const A={
   if(name.length<2)st.err.name=t('fi_e_name');if(f.last4&&!/^\d{4}$/.test(f.last4))st.err.last4=t('fi_e_last4');
   if(Object.keys(st.err).length)return acctDlg();
   const sub=(SUBT[f.type]||['']).includes(f.sub)?f.sub:(SUBT[f.type]||[''])[0];const v={code,name,subtype:sub,functional:f.type==='expense'?f.fn||'mgmt':'',irs990Line:f.type==='expense'?f.l9||'24':'',last4:isBank({sub})?f.last4||'':''};
-  if(st.ctx.id)await MH.mutate('FiUpdateAccount',{id:st.ctx.id,...v,active:!!f.active},{btn:el,success:t('fi_saved'),invalidate:['finance.'],close:true});
-  else await MH.mutate('FiCreateAccount',{...v,acctType:f.type},{btn:el,success:t('fi_acct_added',{n:name}),invalidate:['finance.'],close:true})},
+  if(st.ctx.id)await MH.mutate('FiUpdateAccount',{id:st.ctx.id,...v,active:!!f.active},{btn:el,success:t('fi_saved'),refresh:['finance.'],close:'own'});
+  else await MH.mutate('FiCreateAccount',{...v,acctType:f.type},{btn:el,success:t('fi_acct_added',{n:name}),refresh:['finance.'],close:'own'})},
  fi_fund_new:()=>fundOpen(),fi_fund_edit:d=>fundOpen(d.id),
  fi_fund_save:async(d,el)=>{const f=st.f;st.err={};const name=String(f.name||'').trim();if(name.length<2){st.err.name=t('fi_e_name');return fundDlg()}
   const nac=f.kind==='sadaqah'?f.nac:KIND_NAC[f.kind];const v={name,kind:f.kind,netAssetClass:nac,description:String(f.desc||'').trim()||null};
-  if(st.ctx.id)await MH.mutate('FiUpdateFund',{id:st.ctx.id,...v,active:!!f.active},{btn:el,success:t('fi_saved'),invalidate:['finance.'],close:true});
-  else await MH.mutate('FiCreateFund',v,{btn:el,success:t('fi_fund_added',{n:name}),invalidate:['finance.'],close:true})},
+  if(st.ctx.id)await MH.mutate('FiUpdateFund',{id:st.ctx.id,...v,active:!!f.active},{btn:el,success:t('fi_saved'),refresh:['finance.'],close:'own'});
+  else await MH.mutate('FiCreateFund',v,{btn:el,success:t('fi_fund_added',{n:name}),refresh:['finance.'],close:'own'})},
  /* journal */
- fi_je:()=>{if(!M||!M.accts.length)return snack(t('fi_e_coa'),'info');jeOpen()},
+ fi_je:()=>{if(MH.view!=='finance')go('finance');whenReady(()=>{if(!M.accts.length)return snack(t('fi_e_coa'),'info');jeOpen()})},
  fi_jview:d=>{if(MH.view!=='finance'){st.tab='txns';go('finance')}whenReady(()=>jView(d.id))},
  fi_jedit:d=>jeOpen(d.id),
  fi_jl_add:()=>{readRows();st.jl.push(blankLine());jeDlg()},
@@ -584,35 +835,35 @@ const A={
   const v=validLines(st.jl,post);Object.assign(st.err,v.err);if(Object.keys(st.err).length)return jeDlg();
   await saveJournal({txnDate:st.f.date,memo:String(st.f.memo||'').trim(),source:st.f.src||'manual'},v.out,post,el)},
  fi_jpost:async(d,el)=>{const j=M.J[d.id];const de=dateErr(j.date);if(de)return snack(de,'error');if(j.dt!==j.ct||!j.dt)return snack(t('fi_e_unbal',{a:fm(Math.abs(j.dt-j.ct))}),'error');
-  if(j.src==='reversal')await MH.mutate('FiPostReversal',{id:j.id,txnDate:j.date,reversesId:j.rev},{btn:el,success:t('fi_posted_ok'),invalidate:['finance.'],close:true});
-  else await MH.mutate('FiPostEntry',{id:j.id,txnDate:j.date},{btn:el,success:t('fi_posted_ok'),invalidate:['finance.'],close:true})},
+  if(j.src==='reversal')await MH.mutate('FiPostReversal',{id:j.id,txnDate:j.date,reversesId:j.rev},{btn:el,success:t('fi_posted_ok'),refresh:['finance.'],close:'own'});
+  else await MH.mutate('FiPostEntry',{id:j.id,txnDate:j.date},{btn:el,success:t('fi_posted_ok'),refresh:['finance.'],close:'own'})},
  fi_jdel:d=>{openDlg(head(t('fi_discard_q'))+`<div class="dlg-body"><p class="t-body-m">${t('fi_discard_help')}</p></div>${foot(t('fi_discard'),'fi_jdel_ok',{id:d.id})}`)},
- fi_jdel_ok:async(d,el)=>{await MH.mutate('FiDeleteDraft',{id:d.id},{btn:el,success:t('fi_discarded'),invalidate:['finance.'],close:true})},
+ fi_jdel_ok:async(d,el)=>{await MH.mutate('FiDeleteDraft',{id:d.id},{btn:el,success:t('fi_discarded'),refresh:['finance.'],close:'own'})},
  fi_jrev:d=>{const j=M.J[d.id];st.err={};st.ctx={kind:'rev',j:j.id};st.f={date:today(),memo:t('fi_rev_memo',{m:jTitle(j)})};
   const rows=j.lines.map(x=>`<tr><td>${esc(aName(x.a))}<div class="t-body-s muted">${esc(fund(x.f).name)}</div></td><td class="r num">${x.c?fm(x.c):''}</td><td class="r num">${x.d?fm(x.d):''}</td></tr>`).join('');
-  openDlg(head(t('fi_reverse'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><p class="t-body-m muted" style="margin:0">${t('fi_rev_help')}</p>${tf('date',t('fi_rev_date'))}${tf('memo',t('fi_memo'))}
-   <div class="fi_scroll"><table class="fi_tbl"><thead><tr><th>${t('fi_account')}</th><th class="r">${t('fi_debit')}</th><th class="r">${t('fi_credit')}</th></tr></thead><tbody>${rows}</tbody></table></div></div></div>${foot(t('fi_reverse'),'fi_jrev_ok')}`);
-  const i=MH.$('#fi_f_date');if(i)i.type='date'},
+  openDlg(head(t('fi_reverse'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><p class="t-body-m muted" style="margin:0">${t('fi_rev_help')}</p>${tf('date',t('fi_rev_date'),{type:'date'})}${tf('memo',t('fi_memo'))}
+   <div class="fi_scroll"><table class="fi_tbl"><thead><tr><th>${t('fi_account')}</th><th class="r">${t('fi_debit')}</th><th class="r">${t('fi_credit')}</th></tr></thead><tbody>${rows}</tbody></table></div></div></div>${foot(t('fi_reverse'),'fi_jrev_ok')}`)},
  fi_jrev_ok:async(d,el)=>{const j=M.J[st.ctx.j];const de=dateErr(st.f.date);if(de){snack(de,'error');return}
   const lines=j.lines.map(x=>({accountId:x.a,fundId:x.f,debit:x.c,credit:x.d,functional:x.fn,zakatCat:x.zk}));st.ctx.id=null;
   await saveJournal({txnDate:st.f.date,memo:String(st.f.memo||'').trim(),reversesId:j.id},lines,true,el,t('fi_reversed_ok'))},
  /* deposit and expense */
- fi_dep:()=>{if(!M||!M.accts.length)return snack(t('fi_e_coa'),'info');if(!banks().length)return snack(t('fi_e_need_bank'),'info');if(MH.view!=='finance')go('finance');depOpen()},
- fi_exp:()=>{if(!M||!M.accts.length)return snack(t('fi_e_coa'),'info');if(!banks().length)return snack(t('fi_e_need_bank'),'info');if(MH.view!=='finance')go('finance');expOpen()},
+ fi_dep:()=>{if(MH.view!=='finance')go('finance');whenReady(()=>{if(!M.accts.length)return snack(t('fi_e_coa'),'info');if(!banks().length)return snack(t('fi_e_need_bank'),'info');depOpen()})},
+ fi_exp:()=>{if(MH.view!=='finance')go('finance');whenReady(()=>{if(!M.accts.length)return snack(t('fi_e_coa'),'info');if(!banks().length)return snack(t('fi_e_need_bank'),'info');expOpen()})},
+ fi_ob_recon:()=>{if(MH.view!=='finance')go('finance');whenReady(()=>{st.page='main';st.tab='banking';render();const bk=banks();if(bk.length===1&&canE()){const o=openRecon(bk[0].id);if(o)A.fi_recon_go({id:o.id});else reconStart(bk[0].id,true)}})},
  fi_sp_add:()=>{readRows();const f=defFund();st.jl.push(st.ctx.kind==='dep'?{f,a:incomeFor(f),amt:''}:{a:'',f,fn:'',zk:'',amt:''});(st.ctx.kind==='dep'?depDlg:expDlg)()},
  fi_sp_del:d=>{readRows();if(st.jl.length>1)st.jl.splice(+d.i,1);(st.ctx.kind==='dep'?depDlg:expDlg)()},
  fi_dep_save:async(d,el)=>{readRows();st.err={};const de=dateErr(st.f.date);if(de)st.err.date=de;if(!M.A[st.f.bank])st.err.bank=t('fi_e_bank');const lines=[];
   st.jl.forEach((l,i)=>{const v=cents(l.amt);if(!M.F[l.f])st.err['l'+i]=t('fi_e_line_fund');else if(!M.A[l.a])st.err['l'+i]=t('fi_e_income');else if(!(v>0)||v>1e9)st.err['l'+i]=t('fi_e_amount');else{lines.push({accountId:st.f.bank,fundId:l.f,debit:v,credit:0,functional:'',zakatCat:''});lines.push({accountId:l.a,fundId:l.f,debit:0,credit:v,functional:'',zakatCat:''})}});
   if(Object.keys(st.err).length)return depDlg();
-  st.ctx.id=null;await saveJournal({txnDate:st.f.date,memo:String(st.f.memo||'').trim()||t('fi_src_deposit'),source:'deposit',method:st.f.method},lines,true,el,t('fi_dep_ok',{a:fm(splitTotal())}))},
+  st.ctx.id=null;remember({bank:st.f.bank,method:st.f.method,fund:st.jl[0]&&st.jl[0].f});await saveJournal({txnDate:st.f.date,memo:String(st.f.memo||'').trim()||t('fi_src_deposit'),source:'deposit',method:st.f.method},lines,true,el,t('fi_dep_ok',{a:fm(splitTotal())}))},
  fi_exp_save:async(d,el)=>{readRows();st.err={};const de=dateErr(st.f.date);if(de)st.err.date=de;if(!M.A[st.f.bank])st.err.bank=t('fi_e_bank');const payee=String(st.f.payee||'').trim();if(payee.length<2)st.err.payee=t('fi_e_payee');const lines=[];
   st.jl.forEach((l,i)=>{const v=cents(l.amt);const a=M.A[l.a],f=M.F[l.f];if(!a)st.err['l'+i]=t('fi_e_line_acct');else if(!f)st.err['l'+i]=t('fi_e_line_fund');else if(!(v>0)||v>1e9)st.err['l'+i]=t('fi_e_amount');else if(isZakatFund(f)&&!l.zk)st.err['l'+i]=t('fi_e_line_zk');
    else{lines.push({accountId:a.id,fundId:f.id,debit:v,credit:0,functional:l.fn||a.fn||'mgmt',zakatCat:isZakatFund(f)?l.zk:''});lines.push({accountId:st.f.bank,fundId:f.id,debit:0,credit:v,functional:'',zakatCat:''})}});
   if(Object.keys(st.err).length)return expDlg();
-  st.ctx.id=null;await saveJournal({txnDate:st.f.date,memo:String(st.f.memo||'').trim(),source:'expense',payee,method:st.f.method,checkNo:st.f.method==='check'?String(st.f.checkNo||'').trim():''},lines,true,el,t('fi_exp_ok',{a:fm(splitTotal())}))},
+  st.ctx.id=null;remember({bank:st.f.bank,method:st.f.method,fund:st.jl[0]&&st.jl[0].f});await saveJournal({txnDate:st.f.date,memo:String(st.f.memo||'').trim(),source:'expense',payee,method:st.f.method,checkNo:st.f.method==='check'?String(st.f.checkNo||'').trim():''},lines,true,el,t('fi_exp_ok',{a:fm(splitTotal())}))},
  /* bills */
- fi_bill_new:()=>{if(!M||!M.accts.length)return snack(t('fi_e_coa'),'info');if(MH.view!=='finance')go('finance');billOpen('bill')},
- fi_reimb_new:()=>{if(!M||!M.accts.length)return snack(t('fi_e_coa'),'info');if(MH.view!=='finance')go('finance');billOpen('reimb')},
+ fi_bill_new:()=>{if(MH.view!=='finance')go('finance');whenReady(()=>{if(!M.cfg||!M.accts.length)return snack(t('fi_e_coa'),'info');billWizard('bill').open()})},
+ fi_reimb_new:()=>{if(MH.view!=='finance')go('finance');whenReady(()=>{if(!M.cfg||!M.accts.length)return snack(t('fi_e_coa'),'info');billWizard('reimb').open()})},
  fi_bill:d=>{if(MH.view!=='finance'){st.tab='bills';go('finance')}whenReady(()=>billView(d.id))},
  fi_bill_edit:d=>billOpen(null,d.id),
  fi_bkind:d=>{st.f.kind=d.v;if(d.v==='reimb'){st.f.due='';st.f.receipt=true}billDlg()},
@@ -623,57 +874,57 @@ const A={
   if(Object.keys(st.err).length)return billDlg();
   const v={kind:f.kind,payee,ref:String(f.ref||'').trim()||null,billDate:f.date,dueDate:f.kind==='bill'&&f.due?f.due:null,amount:amt,memo:String(f.memo||'').trim()||null,expenseAccountId:a.id,fundId:fd.id,functional:f.fn||a.fn||'mgmt',zakatCat:isZakatFund(fd)?f.zk:'',hasReceipt:!!f.receipt};
   const ok=amt>=M.cfg.approvalThreshold?t('fi_bill_sent_big'):t('fi_bill_sent');
-  if(st.ctx.id)await MH.mutate('FiUpdateBill',{id:st.ctx.id,...v},{btn:el,success:ok,invalidate:['finance.'],close:true});
-  else{const r=await MH.mutate('FiSubmitBill',v,{btn:el,success:ok,invalidate:['finance.'],close:true});if(r){st.tab='bills';st.chip.bill='submitted';render()}}},
+  if(st.ctx.id)await MH.mutate('FiUpdateBill',{id:st.ctx.id,...v},{btn:el,success:ok,refresh:['finance.'],close:'own'});
+  else{const r=await MH.mutate('FiSubmitBill',v,{btn:el,success:ok,refresh:['finance.'],close:'own'});if(r){st.tab='bills';st.chip.bill='submitted';render()}}},
  fi_bill_approve:async(d,el)=>{const b=M.bills.find(x=>x.id===d.id);const de=dateErr(b.date);if(de)return snack(de,'error');
-  if(needsApproval(b))await MH.mutate('FiApproveBill',{id:b.id,billDate:b.date},{btn:el,success:t('fi_approved_ok'),invalidate:['finance.'],close:true});
-  else await MH.mutate('FiApproveSmallBill',{id:b.id,billDate:b.date,amount:b.amt},{btn:el,success:t('fi_approved_ok'),invalidate:['finance.'],close:true})},
+  if(needsApproval(b))await MH.mutate('FiApproveBill',{id:b.id,billDate:b.date},{btn:el,success:t('fi_approved_ok'),refresh:['finance.'],close:'own'});
+  else await MH.mutate('FiApproveSmallBill',{id:b.id,billDate:b.date,amount:b.amt},{btn:el,success:t('fi_approved_ok'),refresh:['finance.'],close:'own'})},
  fi_bill_reject:d=>{st.err={};st.ctx={kind:'rej',id:d.id};st.f={reason:''};A.fi_rej_dlg()},
  fi_rej_dlg:()=>openDlg(head(t('fi_send_back'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><p class="t-body-m muted" style="margin:0">${t('fi_send_back_help')}</p>${ta('reason',t('fi_reason'),{a:'data-autofocus maxlength="300"'})}</div></div>${foot(t('fi_send_back'),'fi_rej_ok')}`),
  fi_rej_ok:async(d,el)=>{const r=String(st.f.reason||'').trim();if(r.length<3){st.err={reason:t('fi_e_reason')};return A.fi_rej_dlg()}
-  await MH.mutate('FiRejectBill',{id:st.ctx.id,reason:r},{btn:el,success:t('fi_sent_back_ok'),invalidate:['finance.'],close:true})},
- fi_bill_cancel:async(d,el)=>{await MH.mutate('FiCancelBill',{id:d.id},{btn:el,success:t('fi_cancelled_ok'),invalidate:['finance.'],close:true})},
- fi_bill_pay:d=>{const b=M.bills.find(x=>x.id===d.id);st.err={};st.ctx={kind:'pay',id:b.id};const bk=banks()[0];st.f={date:today(),bank:bk?bk.id:'',method:'check',checkNo:''};A.fi_pay_dlg()},
+  await MH.mutate('FiRejectBill',{id:st.ctx.id,reason:r},{btn:el,success:t('fi_sent_back_ok'),refresh:['finance.'],close:'own'})},
+ fi_bill_cancel:async(d,el)=>{await MH.mutate('FiCancelBill',{id:d.id},{btn:el,success:t('fi_cancelled_ok'),refresh:['finance.'],close:'own'})},
+ fi_bill_pay:d=>{const b=M.bills.find(x=>x.id===d.id);st.err={};st.ctx={kind:'pay',id:b.id};st.f={date:today(),bank:lastBank(),method:lastMethod(),checkNo:''};A.fi_pay_dlg()},
  fi_pay_dlg:()=>{const b=M.bills.find(x=>x.id===st.ctx.id);
   openDlg(head(t('fi_record_pay'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><div class="t-title-m">${esc(b.payee)} · <span class="num">${fm(b.amt)}</span></div>
    <p class="t-body-m muted" style="margin:0">${t('fi_pay_help')}</p>
    <div class="row2">${tf('date',t('fi_paid_on'),{type:'date'})}${sel('bank',t('fi_paid_from'),bankOpts(t('fi_pick_bank')))}</div>
    <div class="row2">${sel('method',t('fi_method'),METHODS.map(k=>[k,t('fi_m_'+k)]))}${st.f.method==='check'?tf('checkNo',t('fi_check_no'),{a:'inputmode="numeric" maxlength="20"'}):'<span></span>'}</div></div></div>${foot(t('fi_record_pay'),'fi_pay_ok')}`)},
  fi_pay_ok:async(d,el)=>{st.err={};const de=dateErr(st.f.date);if(de)st.err.date=de;if(!M.A[st.f.bank])st.err.bank=t('fi_e_bank');if(st.f.method==='check'&&!String(st.f.checkNo||'').trim())st.err.checkNo=t('fi_e_checkno');if(Object.keys(st.err).length)return A.fi_pay_dlg();
-  await MH.mutate('FiPayBill',{id:st.ctx.id,bankAccountId:st.f.bank,paidOn:st.f.date,method:st.f.method,checkNo:st.f.method==='check'?String(st.f.checkNo).trim():''},{btn:el,success:t('fi_paid_ok'),invalidate:['finance.'],close:true})},
+  remember({bank:st.f.bank,method:st.f.method});await MH.mutate('FiPayBill',{id:st.ctx.id,bankAccountId:st.f.bank,paidOn:st.f.date,method:st.f.method,checkNo:st.f.method==='check'?String(st.f.checkNo).trim():''},{btn:el,success:t('fi_paid_ok'),refresh:['finance.'],close:'own'})},
  fi_bill_void:d=>{st.err={};st.ctx={kind:'void',id:d.id,pay:false};st.f={date:today()};A.fi_void_dlg()},
  fi_pay_void:d=>{st.err={};st.ctx={kind:'void',id:d.id,pay:true};st.f={date:today()};A.fi_void_dlg()},
  fi_void_dlg:()=>openDlg(head(t(st.ctx.pay?'fi_void_pay':'fi_void'))+`<div class="dlg-body"><div class="form" style="padding-top:8px"><p class="t-body-m muted" style="margin:0">${t(st.ctx.pay?'fi_void_pay_help':'fi_void_help')}</p>${tf('date',t('fi_rev_date'),{type:'date'})}</div></div>${foot(t(st.ctx.pay?'fi_void_pay':'fi_void'),'fi_void_ok')}`),
  fi_void_ok:async(d,el)=>{const b=M.bills.find(x=>x.id===st.ctx.id);const de=dateErr(st.f.date);if(de){st.err={date:de};return A.fi_void_dlg()}
-  if(st.ctx.pay)await MH.mutate('FiVoidPayment',{id:b.id,payEntryId:b.payEntry,txnDate:st.f.date},{btn:el,success:t('fi_pay_voided'),invalidate:['finance.'],close:true});
-  else await MH.mutate('FiVoidApprovedBill',{id:b.id,entryId:b.entry,txnDate:st.f.date},{btn:el,success:t('fi_bill_voided'),invalidate:['finance.'],close:true})},
+  if(st.ctx.pay)await MH.mutate('FiVoidPayment',{id:b.id,payEntryId:b.payEntry,txnDate:st.f.date},{btn:el,success:t('fi_pay_voided'),refresh:['finance.'],close:'own'});
+  else await MH.mutate('FiVoidApprovedBill',{id:b.id,entryId:b.entry,txnDate:st.f.date},{btn:el,success:t('fi_bill_voided'),refresh:['finance.'],close:'own'})},
  /* banking */
  fi_recon_new:d=>reconStart(d.a,true),
  fi_recon_start:async(d,el)=>{st.err={};const v=cents(st.f.stmt,true);if(!pD(st.f.date))st.err.date=t('fi_e_date');if(isNaN(v))st.err.stmt=t('fi_e_stmt');if(Object.keys(st.err).length)return reconStart(st.ctx.a);
-  const r=await MH.mutate('FiStartRecon',{accountId:st.ctx.a,statementDate:st.f.date,beginBalance:st.ctx.begin,statementBalance:v},{btn:el,success:t('fi_recon_started'),invalidate:['finance.'],close:true});
+  const r=await MH.mutate('FiStartRecon',{accountId:st.ctx.a,statementDate:st.f.date,beginBalance:st.ctx.begin,statementBalance:v},{btn:el,success:t('fi_recon_started'),refresh:['finance.'],close:'own'});
   if(r){st.reconId=r.fiRecon_insert.id;st.page='recon';st.rchip='all';render()}},
  fi_recon_go:d=>{st.reconId=d.id;st.page='recon';st.rchip='all';render();window.scrollTo(0,0)},
  fi_recon_back:()=>{st.page='main';st.tab='banking';render()},
- fi_rtog:async(d,el)=>{if(LD().status!=='ready')return;const r=M.recons.find(x=>x.id===st.reconId);if(!r||r.status!=='open')return;const g=reconGroups(r).find(x=>x.j===d.j);if(!g)return;
-  await run(async()=>{try{for(const x of g.lines){if(g.rec){if(x.rec===r.id)await MH.db.m('FiUnclearLine',{id:x.id,reconId:r.id,debit:x.d,credit:x.c})}else if(!x.rec)await MH.db.m('FiClearLine',{id:x.id,reconId:r.id,accountId:r.a,debit:x.d,credit:x.c})}}catch(e){snack(e.message,'error')}reload()},el)},
+ fi_rtog:async(d,el)=>{if(busyData())return;const r=M.recons.find(x=>x.id===st.reconId);if(!r||r.status!=='open')return;const g=reconGroups(r).find(x=>x.j===d.j);if(!g)return;
+  await run(async()=>{try{for(const x of g.lines){if(g.rec){if(x.rec===r.id)await MH.db.m('FiUnclearLine',{id:x.id,reconId:r.id,debit:x.d,credit:x.c})}else if(!x.rec)await MH.db.m('FiClearLine',{id:x.id,reconId:r.id,accountId:r.a,debit:x.d,credit:x.c})}}catch(e){snack(e.message,'error')}await fresh()},el)},
  fi_recon_edit:d=>{const r=M.recons.find(x=>x.id===d.id);st.err={};st.ctx={kind:'redit',id:r.id};st.f={date:r.date,stmt:inAmt(r.stmt)};A.fi_redit_dlg()},
  fi_redit_dlg:()=>openDlg(head(t('fi_edit_stmt'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">${tf('date',t('fi_stmt_date'),{type:'date'})}${amtF('stmt',t('fi_stmt_bal'),{help:t('fi_stmt_bal_help')})}</div></div>${foot(t('fi_save'),'fi_redit_ok')}`),
  fi_redit_ok:async(d,el)=>{st.err={};const v=cents(st.f.stmt,true);if(!pD(st.f.date))st.err.date=t('fi_e_date');if(isNaN(v))st.err.stmt=t('fi_e_stmt');if(Object.keys(st.err).length)return A.fi_redit_dlg();
-  await MH.mutate('FiUpdateRecon',{id:st.ctx.id,statementDate:st.f.date,statementBalance:v},{btn:el,success:t('fi_saved'),invalidate:['finance.'],close:true})},
- fi_recon_finish:async(d,el)=>{const r=await MH.mutate('FiFinishRecon',{id:d.id},{btn:el,success:t('fi_recon_done'),invalidate:['finance.']});if(r){st.page='main';st.tab='banking';render()}},
- fi_recon_reopen:async(d,el)=>{const r=await MH.mutate('FiReopenRecon',{id:d.id},{btn:el,success:t('fi_reopened_recon'),invalidate:['finance.']});if(r){st.reconId=d.id;st.page='recon';render()}},
+  await MH.mutate('FiUpdateRecon',{id:st.ctx.id,statementDate:st.f.date,statementBalance:v},{btn:el,success:t('fi_saved'),refresh:['finance.'],close:'own'})},
+ fi_recon_finish:async(d,el)=>{const r=await MH.mutate('FiFinishRecon',{id:d.id},{btn:el,success:t('fi_recon_done'),refresh:['finance.']});if(r){st.page='main';st.tab='banking';render()}},
+ fi_recon_reopen:async(d,el)=>{const r=await MH.mutate('FiReopenRecon',{id:d.id},{btn:el,success:t('fi_reopened_recon'),refresh:['finance.']});if(r){st.reconId=d.id;st.page='recon';render()}},
  fi_recon_del:d=>openDlg(head(t('fi_del_recon_q'))+`<div class="dlg-body"><p class="t-body-m">${t('fi_del_recon_help')}</p></div>${foot(t('fi_delete'),'fi_recon_del_ok',{id:d.id})}`),
- fi_recon_del_ok:async(d,el)=>{const r=await MH.mutate('FiDeleteRecon',{id:d.id},{btn:el,success:t('fi_recon_deleted'),invalidate:['finance.'],close:true});if(r){st.page='main';render()}},
+ fi_recon_del_ok:async(d,el)=>{const r=await MH.mutate('FiDeleteRecon',{id:d.id},{btn:el,success:t('fi_recon_deleted'),refresh:['finance.'],close:'own'});if(r){st.page='main';render()}},
  fi_csv:d=>csvDlg(d.id),
  fi_csv_read:()=>{const tx=MH.$('#fi_f_csv');st.f.csv=tx?tx.value:'';st.csv=readStatement(st.f.csv);csvRender()},
- fi_csv_apply:async(d,el)=>{const m=st.ctx.matched||[];if(!m.length){snack(t('fi_csv_nothing'),'info');return}const r=M.recons.find(x=>x.id===st.ctx.r);
-  await run(async()=>{let n=0;try{for(const x of m){for(const ln of x.g.lines){if(!ln.rec){await MH.db.m('FiClearLine',{id:ln.id,reconId:r.id,accountId:r.a,debit:ln.d,credit:ln.c})}}n++}closeDlg();snack(t('fi_csv_done',{n}))}catch(e){snack(e.message,'error')}reload()},el)},
+ fi_csv_apply:async(d,el)=>{const m=st.ctx.matched||[];if(!m.length){snack(t('fi_csv_nothing'),'info');return}const r=M.recons.find(x=>x.id===st.ctx.r);const g=MH.dlgGen();
+  await run(async()=>{let n=0;try{for(const x of m){for(const ln of x.g.lines){if(!ln.rec){await MH.db.m('FiClearLine',{id:ln.id,reconId:r.id,accountId:r.a,debit:ln.d,credit:ln.c})}}n++}if(MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg();snack(t('fi_csv_done',{n}))}catch(e){snack(e.message,'error')}await fresh()},el)},
  /* budgets */
  fi_bud_new:()=>{if(MH.view!=='finance')go('finance');st.err={};st.ctx={kind:'bud'};const y=fyOf(today())+(new Date().getMonth()>=9?1:0);st.f={name:t('fi_bud_default',{y:fyLabel(y)}),fy:String(y)};A.fi_bud_dlg()},
  fi_bud_dlg:()=>{const y0=fyOf(today());openDlg(head(t('fi_new_budget'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">${tf('name',t('fi_bud_name'),{a:'maxlength="80"'})}${sel('fy',t('fi_fiscal_year'),[y0-1,y0,y0+1].map(y=>[String(y),fyLabel(y)]))}</div></div>${foot(t('fi_create'),'fi_bud_save')}`)},
  fi_bud_save:async(d,el)=>{const n=String(st.f.name||'').trim();if(n.length<2){st.err={name:t('fi_e_name')};return A.fi_bud_dlg()}
-  const r=await MH.mutate('FiCreateBudget',{name:n,fiscalYear:+st.f.fy},{btn:el,success:t('fi_bud_created'),invalidate:['finance.'],close:true});if(r){st.tab='budgets';st.chip.bud=r.fiBudget_insert.id;render()}},
- fi_bud_status:async(d,el)=>{await MH.mutate('FiSetBudgetStatus',{id:d.id,status:d.v},{btn:el,success:t(d.v==='adopted'?'fi_adopted_ok':'fi_drafted_ok'),invalidate:['finance.']})},
+  const r=await MH.mutate('FiCreateBudget',{name:n,fiscalYear:+st.f.fy},{btn:el,success:t('fi_bud_created'),refresh:['finance.'],close:'own'});if(r){st.tab='budgets';st.chip.bud=r.fiBudget_insert.id;render()}},
+ fi_bud_status:async(d,el)=>{await MH.mutate('FiSetBudgetStatus',{id:d.id,status:d.v},{btn:el,success:t(d.v==='adopted'?'fi_adopted_ok':'fi_drafted_ok'),refresh:['finance.']})},
  fi_bva:d=>{const b=M.budgets.find(x=>x.id===d.id);st.tab='reports';st.chip.rep='bva';st.chip.bud=b.id;st.fy=b.fy;st.thru=null;render()},
  fi_bl_new:d=>blOpen(d.id),fi_bl_edit:d=>{const l=M.blines.find(x=>x.id===d.id);blOpen(l.b,l.id)},
  fi_phase:d=>{if(d.v==='months'&&st.f.phase!=='months'){const a=cents(st.f.annual);const per=a>0?Math.floor(a/12):0;for(let i=0;i<12;i++)st.f['m'+i]=a>0?inAmt(i===11?a-per*11:per):''}st.f.phase=d.v;blDlg()},
@@ -682,9 +933,9 @@ const A={
   if(ph){for(let i=0;i<12;i++){const v=st.f['m'+i]===''?0:cents(st.f['m'+i]);if(isNaN(v)||v<0){st.err.months=t('fi_e_months');break}months.push(v)}annual=months.reduce((s,v)=>s+v,0)}
   else{annual=cents(st.f.annual);if(isNaN(annual)||annual<0)st.err.annual=t('fi_e_amount')}
   if(Object.keys(st.err).length)return blDlg();
-  if(st.ctx.id)await MH.mutate('FiUpdateBudgetLine',{id:st.ctx.id,budgetId:st.ctx.b,annual,months},{btn:el,success:t('fi_saved'),invalidate:['finance.'],close:true});
-  else await MH.mutate('FiAddBudgetLine',{budgetId:st.ctx.b,accountId:st.f.a,fundId:st.f.f,annual,months},{btn:el,success:t('fi_saved'),invalidate:['finance.'],close:true})},
- fi_bl_del:async(d,el)=>{await MH.mutate('FiDeleteBudgetLine',{id:st.ctx.id,budgetId:st.ctx.b},{btn:el,success:t('fi_deleted'),invalidate:['finance.'],close:true})}
+  if(st.ctx.id)await MH.mutate('FiUpdateBudgetLine',{id:st.ctx.id,budgetId:st.ctx.b,annual,months},{btn:el,success:t('fi_saved'),refresh:['finance.'],close:'own'});
+  else await MH.mutate('FiAddBudgetLine',{budgetId:st.ctx.b,accountId:st.f.a,fundId:st.f.f,annual,months},{btn:el,success:t('fi_saved'),refresh:['finance.'],close:'own'})},
+ fi_bl_del:async(d,el)=>{await MH.mutate('FiDeleteBudgetLine',{id:st.ctx.id,budgetId:st.ctx.b},{btn:el,success:t('fi_deleted'),refresh:['finance.'],close:'own'})}
 };
 
 /* ---------- i18n ---------- */
@@ -735,7 +986,7 @@ const W={
  fi_edit_bill:['Edit bill','تعديل الفاتورة'],fi_vendor:['Vendor or payee','المورد أو المستفيد'],fi_reimb_who:['Person to reimburse','الشخص المستحق للاسترداد'],fi_reimb_who_help:['The person who paid with their own money','الشخص الذي دفع من ماله الخاص'],fi_invoice_no:['Invoice number (optional)','رقم الفاتورة (اختياري)'],fi_ref_opt:['Reference (optional)','المرجع (اختياري)'],
  fi_fn_help:['Program services, management and general, or fundraising','الخدمات البرامجية، أو الإدارة العامة، أو جمع التبرعات'],fi_zk_help:['The Quran 9:60 category this payment falls under. Ask your scholar if unsure.','مصرف الزكاة وفق سورة التوبة 60. اسأل أهل العلم عند الشك.'],
  fi_what_for:['What was it for?','ما الغرض منه؟'],fi_receipt_kept:['Receipt attached or kept','الإيصال مرفق أو محفوظ'],fi_receipt_help:['Reimbursements need a receipt under an IRS accountable plan. Keep the paper copy with your records.','تتطلب المبالغ المستردة إيصالًا وفق خطة المحاسبة المعتمدة لدى مصلحة الضرائب. احتفظ بالنسخة الورقية في سجلاتك.'],
- fi_bill_kept:['Bill kept on file','الفاتورة محفوظة في الملف'],fi_bill_kept_help:['File uploads are not available yet. Keep the bill with your records.','رفع الملفات غير متاح بعد. احتفظ بالفاتورة في سجلاتك.'],fi_submit:['Submit for approval','إرسال للموافقة'],fi_resubmit:['Save and resubmit','حفظ وإعادة الإرسال'],
+ fi_bill_kept:['Bill kept on file','الفاتورة محفوظة في الملف'],fi_bill_kept_help:['Keep the paper bill with your records, or attach a copy under Files on the bill.','احتفظ بالفاتورة الورقية في سجلاتك، أو أرفق نسخة منها في قسم الملفات داخل الفاتورة.'],fi_submit:['Submit for approval','إرسال للموافقة'],fi_resubmit:['Save and resubmit','حفظ وإعادة الإرسال'],
  fi_e_vendor:['Enter the vendor or payee (at least 2 letters)','أدخل اسم المورد أو المستفيد (حرفان على الأقل)'],fi_e_who:['Enter the person to reimburse (at least 2 letters)','أدخل اسم الشخص (حرفان على الأقل)'],fi_e_due:['The due date must be on or after the bill date','يجب أن يكون تاريخ الاستحقاق في يوم الفاتورة أو بعده'],
  fi_bill_sent:['Submitted for approval','أُرسلت للموافقة'],fi_bill_sent_big:['Submitted. A second person with Manage access will approve it.','أُرسلت. سيوافق عليها شخص آخر لديه صلاحية الإدارة.'],fi_approved_ok:['Approved and recorded in the books','تمت الموافقة وسُجّلت في الدفاتر'],
  fi_send_back_help:['Say what needs to change. The person who entered it can fix it and resubmit.','اذكر ما يجب تغييره، ليتمكن مُدخلها من تصحيحها وإعادة إرسالها.'],fi_reason:['Reason','السبب'],fi_e_reason:['Write a short reason (at least 3 letters)','اكتب سببًا مختصرًا (3 أحرف على الأقل)'],fi_sent_back_ok:['Sent back for changes','أُعيدت للتصحيح'],fi_cancelled_ok:['Bill cancelled','أُلغيت الفاتورة'],
@@ -794,6 +1045,49 @@ const W={
  fi_manage_only:['Only Finance managers can change these settings.','يستطيع مديرو المالية فقط تغيير هذه الإعدادات.'],fi_close_books:['Close the books','إقفال الدفاتر'],fi_close_help:['After the monthly or yearly review, close the period so nothing can be posted on or before that date.','بعد المراجعة الشهرية أو السنوية، أقفل الفترة حتى لا يُرحَّل أي قيد في ذلك التاريخ أو قبله.'],
  fi_locked_through:['Closed through','مقفلة حتى'],fi_all_open:['All periods are open','كل الفترات مفتوحة'],fi_reopen_all:['Reopen all periods','إعادة فتح كل الفترات'],fi_close_period:['Close period','إقفال الفترة'],fi_close_dlg_help:['Entries dated on or before this date cannot be posted, reversed or approved. You can reopen later.','لا يمكن ترحيل القيود المؤرخة في هذا التاريخ أو قبله أو عكسها أو اعتمادها، ويمكنك إعادة الفتح لاحقًا.'],
  fi_close_through:['Close through','إقفال حتى'],fi_e_future_close:['Pick today or an earlier date','اختر اليوم أو تاريخًا سابقًا'],fi_closed_ok:['Books closed through {d}','أُقفلت الدفاتر حتى {d}'],fi_reopened_ok:['All periods reopened','أُعيد فتح كل الفترات'],
+ fi_wz_basics:['Fiscal year and approvals','السنة المالية والموافقات'],fi_wz_basics_s:['These two settings shape every report and every bill. You can change them later in Setup.','يحدد هذان الإعدادان شكل كل تقرير وكل فاتورة، ويمكنك تغييرهما لاحقًا من الإعداد.'],
+ fi_wz_coa:['Chart of accounts','دليل الحسابات'],fi_wz_coa_s:['The list of accounts your money is recorded in. Most masjids start from the standard list.','قائمة الحسابات التي تُسجَّل فيها أموالك. تبدأ معظم المساجد بالقائمة النموذجية.'],
+ fi_wz_own:['Start with an empty list','البدء بقائمة فارغة'],fi_wz_own_s:['For bookkeepers bringing their own chart of accounts. You add every account yourself.','لمن لديه دليل حسابات خاص. ستضيف كل حساب بنفسك.'],
+ fi_wz_funds:['Funds','الصناديق'],fi_wz_funds_s:['Keep the funds your masjid uses. Zakat stays in its own fund so it is never mixed with general money.','أبقِ الصناديق التي يستخدمها مسجدك. تبقى الزكاة في صندوقها الخاص فلا تختلط بالأموال العامة.'],
+ fi_wz_required:['always kept','يبقى دائمًا'],fi_wz_funds_more:['You can add funds, such as a Ramadan fund, at any time in Setup.','يمكنك إضافة صناديق أخرى، مثل صندوق رمضان، في أي وقت من الإعداد.'],
+ fi_wz_banks:['Bank accounts','الحسابات البنكية'],fi_wz_banks_s:['Name each bank account and cash box the masjid uses. Only the last 4 digits are kept.','سمِّ كل حساب بنكي وصندوق نقدي يستخدمه المسجد. تُحفظ آخر 4 أرقام فقط.'],
+ fi_wz_use_acct:['Use {n}','استخدام {n}'],fi_e_wz_bank:['Keep at least one bank or cash account, so deposits have somewhere to go','أبقِ حسابًا بنكيًا أو نقديًا واحدًا على الأقل حتى تُسجَّل فيه الإيداعات'],
+ fi_wz_opening:['Opening balances','الأرصدة الافتتاحية'],fi_wz_opening_s:['Copy each balance from your last bank statement, then say which fund the money belongs to. Leave everything empty to do this later.','انسخ كل رصيد من آخر كشف حساب بنكي، ثم حدّد الصندوق الذي يملك المال. اترك الحقول فارغة لإدخالها لاحقًا.'],
+ fi_setup_partial:['Finance is set up, but one step did not finish: {m}. Complete it in Setup.','أُعدّ قسم المالية، لكن خطوة واحدة لم تكتمل: {m}. أكملها من الإعداد.'],
+ fi_ob_bank_total:['Bank total','إجمالي البنوك'],fi_ob_fund_total:['Funds total','إجمالي الصناديق'],fi_ob_date:['Balances as of','الأرصدة بتاريخ'],fi_ob_date_help:['Use the end date of your last bank statement','استخدم تاريخ نهاية آخر كشف حساب بنكي'],
+ fi_ob_banks:['Balance in each account','الرصيد في كل حساب'],fi_ob_funds:['Which funds own this money','الصناديق المالكة لهذا المال'],fi_ob_funds_help:['For example, Zakat collected but not yet given out belongs to the Zakat fund. The funds must add up to the bank total.','مثلًا: الزكاة التي جُمعت ولم تُوزَّع بعد تخص صندوق الزكاة. يجب أن يساوي مجموع الصناديق إجمالي البنوك.'],
+ fi_e_ob_amt:['Enter an amount like 1250.00, or leave it empty','أدخل مبلغًا مثل 1250.00، أو اتركه فارغًا'],fi_e_ob_match:['The banks total {b} but the funds total {f}. Change the amounts so they are equal.','إجمالي البنوك {b} وإجمالي الصناديق {f}. عدّل المبالغ حتى يتساويا.'],
+ fi_ob_amounts:['Amounts','المبالغ'],fi_ob_none:['None entered; add them later','لم تُدخل؛ أضفها لاحقًا'],fi_ob_memo:['Opening balances','الأرصدة الافتتاحية'],
+ fi_ob_exists:['Opening balances were already entered as of {d}. Entering more adds to them.','أُدخلت الأرصدة الافتتاحية من قبل بتاريخ {d}. أي إدخال جديد يُضاف إليها.'],fi_e_ob_zero:['Enter the balance of at least one account','أدخل رصيد حساب واحد على الأقل'],
+ fi_e_ob_na:['Add a Net assets account in Setup first, such as 3000 Net assets without donor restrictions','أضف حساب صافي أصول من الإعداد أولًا، مثل 3000 صافي الأصول غير المقيدة'],fi_ob_save:['Record opening balances','تسجيل الأرصدة الافتتاحية'],fi_ob_ok:['Opening balances of {a} recorded','سُجّلت أرصدة افتتاحية بمبلغ {a}'],
+ fi_bill_wz:['New bill or reimbursement','فاتورة أو طلب استرداد جديد'],fi_wb_who:['Who and how much','لمن وكم'],fi_wb_who_s:['Copy these from the bill or the receipt.','انسخها من الفاتورة أو الإيصال.'],
+ fi_wb_vendor_help:['The company or person to be paid','الشركة أو الشخص المستحق للدفع'],fi_wb_due_help:['Most vendors give 30 days','يمنح معظم الموردين مهلة 30 يومًا'],fi_wb_type:['Type','النوع'],
+ fi_wb_what:['What it was for','الغرض منها'],fi_wb_what_s:['This decides where the cost shows in the reports.','يحدد هذا مكان ظهور التكلفة في التقارير.'],fi_e_what_for:['Say what was bought (at least 3 letters)','اذكر ما تم شراؤه (3 أحرف على الأقل)'],
+ fi_receipt_t:['Receipt','الإيصال'],fi_receipt_s:['Attach the bill or receipt: choose a PDF or photo, or scan the paper with your phone camera.','أرفق الفاتورة أو الإيصال: اختر ملف PDF أو صورة، أو امسح الورقة بكاميرا هاتفك.'],
+ fi_rcpt_choose:['Choose file','اختيار ملف'],fi_rcpt_scan:['Scan','مسح ضوئي'],fi_rcpt_scanned:['scanned','ممسوح ضوئيًا'],fi_rcpt_remove:['Remove {n}','إزالة {n}'],
+ fi_wb_paper_help:['Turn this on if the paper bill is filed at the masjid','فعّل هذا إذا كانت الفاتورة الورقية محفوظة في المسجد'],fi_e_rcpt:['Add a receipt, or confirm the paper receipt is kept. Reimbursements need one under an IRS accountable plan.','أضف إيصالًا، أو أكّد حفظ الإيصال الورقي؛ فطلبات الاسترداد تحتاج إليه وفق خطة المحاسبة لدى مصلحة الضرائب.'],
+ fi_rcpt_n:['{n} file(s) to attach','ملفات للإرفاق: {n}'],fi_paper_yes:['Paper copy kept','النسخة الورقية محفوظة'],fi_wb_one_ok:['Anyone with Edit access to Finance can approve this bill.','يستطيع أي شخص لديه صلاحية التعديل في المالية اعتماد هذه الفاتورة.'],
+ fi_rcpt_fail:['{s} The receipt was not attached: {m} Keep the paper copy, or attach it later from the bill.','{s} لم يُرفق الإيصال: {m} احتفظ بالنسخة الورقية، أو أرفقه لاحقًا من الفاتورة.'],fi_rcpt_ok:['{s} {n} file(s) attached.','{s} أُرفقت ملفات: {n}.'],
+ fi_rcpt_big:['This file is larger than 20 MB. Choose a smaller file or scan fewer pages.','حجم الملف أكبر من 20 ميغابايت. اختر ملفًا أصغر أو امسح صفحات أقل.'],fi_rcpt_name:['Receipt {p}','إيصال {p}'],
+ fi_mc_title:['Month-end close','إقفال نهاية الشهر'],fi_mc_finish:['Lock the period','قفل الفترة'],fi_mc_start:['Review and close a month','مراجعة شهر وإقفاله'],fi_mc_card_s:['Reconcile, review, then lock the month so nothing changes after the board sees it.','سوِّ الحسابات وراجعها، ثم أقفل الشهر حتى لا يتغير شيء بعد اطلاع المجلس عليه.'],
+ fi_mc_period:['Period','الفترة'],fi_mc_period_s:['Pick the last day to close, usually the end of last month.','اختر آخر يوم يُقفل، وغالبًا نهاية الشهر الماضي.'],fi_mc_now:['Books are closed through {d}','الدفاتر مقفلة حتى {d}'],
+ fi_mc_bank:['Bank reconciliation','تسوية البنوك'],fi_mc_bank_s:['Each account with activity should be reconciled through this date.','يجب تسوية كل حساب فيه حركة حتى هذا التاريخ.'],fi_mc_no_bank:['No bank activity up to this date','لا توجد حركة بنكية حتى هذا التاريخ'],
+ fi_mc_ackr:['Close without reconciling every account','الإقفال دون تسوية كل الحسابات'],fi_mc_ackr_s:['You can still reconcile later. Reconciling first catches missing or duplicate entries.','يمكنك التسوية لاحقًا، لكن التسوية أولًا تكشف القيود الناقصة أو المكررة.'],
+ fi_mc_ackr_e:['Reconcile the accounts above, or turn on Close without reconciling every account','سوِّ الحسابات أعلاه، أو فعّل «الإقفال دون تسوية كل الحسابات»'],fi_mc_all_rec:['Every account is reconciled through this date','كل الحسابات مُسوّاة حتى هذا التاريخ'],fi_mc_unrec_n:['{n} not reconciled','غير مُسوّاة: {n}'],
+ fi_mc_open:['Open items','البنود المفتوحة'],fi_mc_open_s:['Drafts and bills dated in this period need to be finished first.','يجب إنهاء المسودات والفواتير المؤرخة في هذه الفترة أولًا.'],fi_open:['Open','فتح'],
+ fi_mc_open_why:['After closing, these cannot be posted or approved on their current dates.','بعد الإقفال لا يمكن ترحيلها أو اعتمادها بتواريخها الحالية.'],fi_mc_acko:['Close anyway','الإقفال على أي حال'],fi_mc_acko_s:['They stay as they are. Change their dates later to finish them.','تبقى كما هي، ويمكنك تغيير تواريخها لاحقًا لإنهائها.'],
+ fi_mc_acko_e:['Finish the items above, or turn on Close anyway','أنهِ البنود أعلاه، أو فعّل «الإقفال على أي حال»'],fi_mc_open_none:['No drafts or bills waiting in this period','لا مسودات ولا فواتير معلقة في هذه الفترة'],fi_mc_open_n:['{n} left open','بنود متروكة مفتوحة: {n}'],
+ fi_mc_results:['Review the month','مراجعة الشهر'],fi_mc_results_s:['Check that these numbers look right. Open a report for the details.','تأكد من صحة هذه الأرقام، وافتح تقريرًا لمعرفة التفاصيل.'],
+ fi_mc_review:['Entries dated on or before {d} will be locked. A Finance manager can reopen them later.','ستُقفل القيود المؤرخة في {d} أو قبله، ويمكن لمدير المالية إعادة فتحها لاحقًا.'],
+ fi_bulk_btn:['Approve several','اعتماد عدة فواتير'],fi_bulk_title:['Approve bills','اعتماد الفواتير'],fi_bulk_help:['Bills you are allowed to approve are listed. Untick any you want to look at first.','تظهر الفواتير التي يحق لك اعتمادها. ألغِ تحديد ما تريد مراجعته أولًا.'],
+ fi_bulk_sel:['{n} selected','المحدد: {n}'],fi_bulk_go:['Approve {n}','اعتماد {n}'],fi_bulk_none:['Select at least one bill','حدد فاتورة واحدة على الأقل'],fi_bulk_some:['{n} approved. One could not be approved: {m}','اعتُمدت {n}. تعذّر اعتماد واحدة: {m}'],fi_bulk_done:['{n} bills approved and recorded in the books','اعتُمدت {n} فواتير وسُجّلت في الدفاتر'],
+ fi_docs_bill:['Bill and documents','الفاتورة والمستندات'],fi_docs_receipt:['Receipts','الإيصالات'],fi_docs_entry:['Supporting documents','المستندات المؤيدة'],fi_docs_stmt:['Bank statement','كشف الحساب البنكي'],fi_docs_budget:['Board approval and notes','موافقة المجلس والملاحظات'],
+ fi_ob1:['Set up Finance','إعداد المالية'],fi_ob1s:['Fiscal year, chart of accounts, funds and bank accounts','السنة المالية ودليل الحسابات والصناديق والحسابات البنكية'],
+ fi_ob2:['Enter opening balances','إدخال الأرصدة الافتتاحية'],fi_ob2s:['From your last bank statement, split by fund','من آخر كشف بنكي، موزعة حسب الصندوق'],
+ fi_ob3:['Record your first deposit','تسجيل أول إيداع'],fi_ob3s:['For example a Jumuah collection, with Zakat kept separate','مثل تبرعات الجمعة مع فصل الزكاة'],
+ fi_ob4:['Enter your first bill','إدخال أول فاتورة'],fi_ob4s:['Attach the receipt and send it for approval','أرفق الإيصال وأرسلها للموافقة'],
+ fi_ob5:['Create this year\'s budget','إنشاء موازنة هذا العام'],fi_ob5s:['So the board can compare plan with actual','ليقارن المجلس الخطة بالفعلي'],
+ fi_ob6:['Reconcile a bank account','تسوية حساب بنكي'],fi_ob6s:['Match the books to your bank statement','مطابقة الدفاتر مع كشف البنك'],
  fi_summary:['Cash {c} · {n} bills to approve','النقد {c} · فواتير بانتظار الموافقة: {n}'],fi_s_bill:['Bill','فاتورة'],fi_s_entry:['Transaction','معاملة'],fi_s_account:['Account','حساب'],fi_tile:['Bills to approve','فواتير بانتظار الموافقة']
 };
 const i18n={en:{},ar:{}};for(const k in W){i18n.en[k]=W[k][0];i18n.ar[k]=W[k][1]}
@@ -812,6 +1106,9 @@ register({key:'finance',icon:'account_balance',core:false,defaultOn:true,order:7
 .fi_kv2{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}.fi_kv2>div{display:flex;flex-direction:column;gap:2px}.fi_diff{display:flex;gap:8px;align-items:center;font-weight:600;color:var(--error)}.fi_diff.ok{color:var(--primary)}
 .fi_rrow .fi_cb .ms{font-size:24px;color:var(--on-surface-variant)}.fi_rrow.on .fi_cb .ms{color:var(--primary)}.fi_rrow.later{opacity:.7}.fi_code{font-size:12px;width:auto;min-width:48px;padding:0 6px}
 .fi_months{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.fi_file{align-self:flex-start;cursor:pointer}.fi_zkinfo summary{cursor:pointer}.fi_zkinfo ol{padding-inline-start:20px;margin:0}
+.fi_opts{display:grid;gap:8px}.fi_opt{display:flex;gap:12px;align-items:center;text-align:start;padding:12px;border:1px solid var(--outline-variant);border-radius:12px;background:none;color:inherit;font:inherit;cursor:pointer;width:100%}.fi_opt.on{border-color:var(--primary);background:var(--md-sys-color-secondary-container)}.fi_opt .grow{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}.fi_optck{color:var(--primary)}
+.fi_wbank{border:1px solid var(--outline-variant);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;gap:8px}.fi_wbank.off{background:var(--surface-low)}.fi_wbank_h{display:flex;gap:12px;align-items:center}.fi_wb_btns{flex-wrap:wrap}
+.fi_cards{display:grid;gap:12px;margin-top:16px}.fi_slot{margin-top:12px}.fi_slot:empty{display:none}.fi_ob{margin:16px auto 0;max-width:640px}.fi_mccard{margin-top:16px}
 @media (max-width:599px){.fi_jl{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.fi_ja{grid-column:1/3}.fi_jf{grid-column:1/3}.fi_jx{grid-row:1;grid-column:3}.fi_jfn,.fi_jzk{grid-column:1/-1}.fi_sp,.fi_spx{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.fi_sp>label:nth-child(2){grid-column:1/3;grid-row:2}.fi_months{grid-template-columns:repeat(2,minmax(0,1fr))}.fi_rep{padding:12px}.fi_amt{min-width:0}}`,
  view,
  summary(){if(!sync()||!M.cfg)return'';return t('fi_summary',{c:fm(cashTotal()),n:pendingBills().length})},
@@ -828,13 +1125,29 @@ register({key:'finance',icon:'account_balance',core:false,defaultOn:true,order:7
  create(){if(!canE()||!M||!M.cfg||!M.accts.length)return[];return[{icon:'savings',label:t('fi_rec_dep'),act:'fi_dep'},{icon:'payments',label:t('fi_rec_exp'),act:'fi_exp'},{icon:'receipt_long',label:t('fi_new_bill'),act:'fi_bill_new'},{icon:'request_quote',label:t('fi_new_reimb'),act:'fi_reimb_new'},{icon:'edit_note',label:t('fi_new_je'),act:'fi_je'}]},
  fab(){if(st.page!=='main'||!M||!M.cfg||!canE()||!M.accts.length)return null;if(st.tab==='overview')return{icon:'savings',label:t('fi_rec_dep'),act:'fi_dep'};const d=deskAct(st.tab);return d?{icon:d[0],label:t(d[1]),act:d[2]}:null},
  actions:A,
+ /* "Get started" checklist (Home and the Finance empty state): modeled on the Aplos getting-started checklist */
+ onboarding:()=>{const R=()=>{const l=LD();if(!l.data)return null;return sync()};const D=f=>()=>{const m=R();return m?!!(m.cfg&&f(m)):null};
+  return[{id:'setup',title:t('fi_ob1'),sub:t('fi_ob1s'),done:D(m=>m.accts.length>0),act:'fi_setup'},
+   {id:'opening',title:t('fi_ob2'),sub:t('fi_ob2s'),done:D(m=>m.js.some(j=>j.src==='opening'&&j.status==='posted')),act:'fi_opening'},
+   {id:'deposit',title:t('fi_ob3'),sub:t('fi_ob3s'),done:D(m=>m.js.some(j=>j.src==='deposit')),act:'fi_dep'},
+   {id:'bill',title:t('fi_ob4'),sub:t('fi_ob4s'),done:D(m=>m.bills.length>0),act:'fi_bill_new'},
+   {id:'budget',title:t('fi_ob5'),sub:t('fi_ob5s'),done:D(m=>m.budgets.length>0),act:'fi_bud_new'},
+   {id:'recon',title:t('fi_ob6'),sub:t('fi_ob6s'),done:D(m=>m.recons.some(r=>r.status==='done')),act:'fi_ob_recon'}]},
+ /* Workflows → "Linked to" opens the record */
+ openRecord:(entity,id)=>{if(entity==='bill')return A.fi_bill({id});if(entity==='entry')return A.fi_jview({id});
+  if(entity==='recon'){st.reconId=id;st.page='recon';st.rchip='all';return MH.view==='finance'?render():go('finance')}
+  if(entity==='budget'){st.page='main';st.tab='budgets';st.chip.bud=id;return MH.view==='finance'?render():go('finance')}
+  go('finance')},
  onInput(e){const id=e.target.id||'';
+  if(id.startsWith('fi_ob_')&&obCtx&&obCtx.w){obCtx.w.read();const el=MH.$('#fi_ob_tot');if(el)el.innerHTML=obTotHtml(obCtx.w.v,obCtx.bl(),obCtx.fl(),obCtx.part);return true}
   if(id.startsWith('fi_f_')){st.f[id.slice(5)]=e.target.value;return true}
   let m=/^fi_l_(\d+)_(\w+)$/.exec(id);if(m&&st.jl[+m[1]]){st.jl[+m[1]][m[2]]=e.target.value;const tot=MH.$('#fi_tot');if(tot)tot.innerHTML=totalsHtml();return true}
   m=/^fi_s_(\d+)_(\w+)$/.exec(id);if(m&&st.jl[+m[1]]){st.jl[+m[1]][m[2]]=e.target.value;const tot=MH.$('#fi_sptot');if(tot)tot.innerHTML=`<span>${t(st.ctx.kind==='dep'?'fi_dep_total':'fi_exp_total')} <b class="num">${fm(splitTotal())}</b></span>`;return true}
   if(id==='fi_q'){st.q=e.target.value;const l=MH.$('#fi_txlist');if(l)l.innerHTML=txList();return true}
   return false},
  onChange(e){const id=e.target.id||'';
+  if((id==='fi_wb_a'||id==='fi_wb_f')&&WZ_.bill&&MH.$('#dlg .wz-body[data-step="what"]')){const w=WZ_.bill;w.read();if(id==='fi_wb_a'){const a=M.A[w.v.a];w.v.fn=a?(a.fn||'mgmt'):''}w.draw();setTimeout(()=>{const el=MH.$('#'+id);el&&el.focus()},90);return true}
+  if(id==='fi_wb_file'){const fl=[...(e.target.files||[])];e.target.value='';if(fl.length)billAddFiles(fl,'upload');return true}
   if(id.startsWith('fi_f_')){const k=id.slice(5);st.f[k]=e.target.value;
    const redraw={bill:['a','f'],acct:['type','sub'],fund:['kind'],exp:['method'],pay:['method']}[st.ctx.kind];
    if(st.ctx.kind==='bill'&&k==='a'){const a=M.A[st.f.a];if(a)st.f.fn=a.fn||'mgmt'}
