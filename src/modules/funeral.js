@@ -158,7 +158,7 @@ function overview(c){const done=isDone(c),tm=c.team.map(mOf).filter(Boolean);
   <section class="section fn-side">
    ${MH.workflowCard({module:'funeral',entity:'case',entityId:c.id,entityLabel:L(c.name)})}
    ${sideCard('mosque',t('fn_janazah'),c.jan?`<div class="t-body-l">${esc(janLine(c))}</div><div class="t-body-m muted">${t(c.jan.place==='yard'?'fn_yard':'fn_hall')}</div>`:`<div class="t-body-m muted">${t('fn_notSched')}</div>`,tbtn('fn_jan',t(c.jan?'fn_change':'fn_schedShort')))}
-   ${sideCard('group',t('fn_team')+' · '+teamName(c.g),tm.length?tm.map(m=>`<div class="t-body-l">${esc(L(m.n))}${m.lead?` <span class="tag info">${t('fn_lead')}</span>`:''}</div>`).join(''):`<div class="t-body-m muted">${t('fn_noTeam')}</div>`,done?'':tbtn('fn_team',t('fn_assign'),'person_add'))}
+   ${sideCard('group',t('fn_team')+' · '+teamName(c.g),tm.length?tm.map(m=>`<div class="t-body-l">${esc(L(m.n))}${m.id===X(c).ghuslLead?` <span class="tag info">${t('fn_lead')}</span>`:''}</div>`).join(''):`<div class="t-body-m muted">${t('fn_noTeam')}</div>`,done?'':tbtn('fn_team',t('fn_assign'),'person_add'))}
    ${sideCard('landscape',t('fn_cemT'),plot+(done?'':`<div class="btn-row"><button class="btn text has-icon st" data-act="fn_pickDir">${ms('travel_explore')}${t('fn_dirBtn')}</button><button class="btn text has-icon st" data-act="fn_useOwn">${ms('grid_view')}${t('fn_ownBtn')}</button></div>`))}
    ${arrCard(c)}
    ${sideCard('payments',t('fn_costs'),`<div class="fn-amt"><span>${t('fn_total')}</span><b class="num">${money(total(c))}</b></div><div class="fn-amt"><span>${t('fn_fundCovers')}</span><b class="num">${money(c.fund)}</b></div><div class="fn-amt"><span>${t('fn_famPays')}</span><span>${c.paid||!famPays(c)?`<span class="tag ok">${t('fn_paid')}</span>`:`<b class="num">${money(famPays(c))}</b>`}</span></div><div class="btn-row">${tbtn('fn_stmt',t('fn_stmtBtn'),'receipt_long')}${tbtn('fn_cost',t('fn_fundBtn'),'savings')}</div>`)}
@@ -173,7 +173,7 @@ function overview(c){const done=isDone(c),tm=c.team.map(mOf).filter(Boolean);
 function gate(c,k){const s=c.steps;
  if(['transport','ghusl','kafan'].includes(k)&&X(c).holdCoroner)return t('fn_err_hold');
  if(['transport','ghusl','kafan'].includes(k)&&c.rel!=='released')return t('fn_err_rel');
- if(k==='ghusl'&&c.team.length<2)return t('fn_err_team');
+ if(k==='ghusl'&&!X(c).ghuslLead)return t('fn_err_lead');
  if(k==='salah'&&!c.jan)return t('fn_err_jan');
  if(k==='burial'&&!s.permit.at)return t('fn_err_permit');
  if(k==='permit'&&!s.dc.at)return t('fn_err_dcFirst');
@@ -185,10 +185,15 @@ function stepDlg(k,err='',by){const c=cur(),s=c.steps[k];by=by??s.by;
  ${sel('fn_sBy',t('fn_resp'),PEOPLE(by),by)}
  ${s.at?kv('check_circle',t('fn_fDone'),esc(fDay(s.at)+' · '+fTime(s.at))):''}</div>
  ${foot(`<button class="btn tonal st" data-act="fn_stepSave" data-k="${k}">${t('fn_save')}</button>${s.at?(k==='burial'?'':`<button class="btn outlined st" data-act="fn_stepUndo" data-k="${k}">${t('fn_markUndone')}</button>`):`<button class="btn filled has-icon st" data-act="fn_stepDone" data-k="${k}" data-dlg="1">${ms('check')}${t('fn_markDone')}</button>`}`)}`)}
-function teamDlg(err=''){const c=cur();const ms_=st.members.filter(m=>m.g===c.g).sort((a,b)=>b.on-a.on);
- openDlg(head(t('fn_team'))+`<div class="dlg-body">${errBox(err)}<p class="t-body-m muted" style="margin:0 0 8px">${esc(t('fn_teamOf',{t:teamName(c.g)}))}</p>
- ${ms_.map(m=>{const on=st.sel.includes(m.id);return `<button class="check-row st" role="checkbox" aria-checked="${on}" data-act="fn_tsel" data-id="${m.id}"><span class="cb ${on?'on':''}">${on?ms('check'):''}</span><span class="grow" style="flex:1">${esc(L(m.n))}</span>${m.on?`<span class="tag ok">${t('fn_onCall')}</span>`:''}</button>`}).join('')}</div>
- ${foot(`<button class="btn filled st" data-act="fn_teamSave">${t('fn_notify')}</button>`)}`)}
+function teamDlg(err=''){const c=cur(),g=st.gh;const ms_=st.members.filter(m=>m.g===c.g).sort((a,b)=>b.on-a.on);const pol=W5.pol;
+ openDlg(head(t('fn_ghT'))+`<div class="dlg-body">${errBox(err)}${pol?`<div class="phone-note">${ms('policy')}<div class="t-body-m"><b>${t('fn_polT')}</b> ${esc(pol)}</div></div>`:''}<div class="form">
+ <div class="t-title-s">${t('fn_wishT')}</div>${['zamzam','kafur','perfume','other'].map(k=>`<button type="button" class="check-row st" role="checkbox" aria-checked="${!!g.w[k]}" data-act="fn_ghW" data-k="${k}"><span class="cb ${g.w[k]?'on':''}">${g.w[k]?ms('check'):''}</span><span class="t-body-l" style="flex:1">${t('fn_wish_'+k)}</span></button>`).join('')}
+ ${F({id:'fn_ghNotes',label:t('fn_wishNotes'),value:g.notes,optional:true})}
+ <div class="switch-row"><div><div class="t-body-l">${t('fn_ownW')}</div><div class="t-body-s muted">${t('fn_ownWHelp')}</div></div><button type="button" class="switch ${g.own?'on':''}" role="switch" aria-checked="${g.own}" aria-label="${esc(t('fn_ownW'))}" data-act="fn_ghOwn"></button></div>
+ ${F({id:'fn_ghLead',label:t('fn_ghLead'),kind:'select',options:[['',t('fn_choose')],...ms_.map(m=>[m.id,L(m.n)+(m.on?' · '+t('fn_onCall'):'')])],value:g.lead,help:t('fn_ghLeadHelp')})}
+ ${g.own?'':`<div class="t-title-s">${t('fn_ghHelpers')}</div><p class="t-body-s muted" style="margin:0">${t('fn_ghHelpersHelp')}</p>${ms_.filter(m=>m.id!==g.lead).map(m=>{const on=g.help.includes(m.id);return `<button class="check-row st" role="checkbox" aria-checked="${on}" data-act="fn_tsel" data-id="${m.id}"><span class="cb ${on?'on':''}">${on?ms('check'):''}</span><span class="grow" style="flex:1">${esc(L(m.n))}</span></button>`}).join('')}`}</div></div>
+ ${foot(`<button class="btn filled st" data-act="fn_teamSave">${t('fn_ghSave')}</button>`)}`)}
+const ghKeep=()=>{const g=st.gh;g.notes=V('fn_ghNotes')||'';g.lead=V('fn_ghLead')||''};
 function janDlg(err=''){const c=cur(),j=st.jd;
  openDlg(head(t('fn_schedule'))+`<div class="dlg-body">${errBox(err)}${!c.steps.permit.at?`<div class="fn-warn">${ms('warning')}<span>${t('fn_warnPermit')}</span></div>`:''}<div class="form">
  <div class="row2">${inp('fn_jDate',t('fn_jDate'),j.date,'','type="date"')}${inp('fn_jTime',t('fn_jTime'),j.time,'','type="time"',t('fn_jTimeHelp'))}</div>
@@ -1223,7 +1228,7 @@ function fcWizard(){return MH.wizard({id:'funeral.fc',title:t('fn_fcT'),finishLa
  initial:{cn:'',cp:'',cr:'',price:false,name:'',g:'m',dob:'',fac:'',dod:isoDay(nowD()),tod:'',age:'',pt:'hosp',place:'',pron:'',hospice:false,cor:'unknown',rel:'pending',addr:'',fcon:'',fph:'',ready:'',lbs:'',stairs:false,notes:'',by:st.lastBy||'',at:loc16(nowD())},
  steps:[
  {id:'caller',title:t('fn_wsKin'),sub:t('fn_fcPriceRule'),
-  render:(v,e)=>say(1,t('fn_fcS1',{org:orgName()}))+F({id:'fn_wCn',label:t('fn_fcCaller'),value:v.cn,err:e.cn,autofocus:true,attrs:'autocomplete="off" list="fn_kinList"'})+`<datalist id="fn_kinList">${pastKin().map(k=>`<option value="${esc(k.name)}">`).join('')}</datalist>`
+  render:(v,e)=>(W5.pol?`<div class="phone-note">${ms('policy')}<div class="t-body-m"><b>${t('fn_polT')}</b> ${esc(W5.pol)}</div></div>`:'')+say(1,t('fn_fcS1',{org:orgName()}))+F({id:'fn_wCn',label:t('fn_fcCaller'),value:v.cn,err:e.cn,autofocus:true,attrs:'autocomplete="off" list="fn_kinList"'})+`<datalist id="fn_kinList">${pastKin().map(k=>`<option value="${esc(k.name)}">`).join('')}</datalist>`
    +`<div class="row2">${F({id:'fn_wCp',label:t('fn_phone'),kind:'tel',value:v.cp,err:e.cp,dir:'ltr',help:t('fn_wPhoneHelp')})}${F({id:'fn_wCr',label:t('fn_relation'),kind:'select',options:kinOpts(v.cr),value:v.cr,err:e.cr})}</div>`
    +sw('fn_wPrice',v.price,t('fn_fcPriceQ'),t('fn_fcPriceHelp')),
   read:()=>({cn:V('fn_wCn'),cp:V('fn_wCp'),cr:V('fn_wCr'),price:V('fn_wPrice')}),
@@ -1446,7 +1451,7 @@ const W5={src:null,x:{},am:{},fac:[],fetal:[],tg:{reg:0,ret:0,med:0},links:{}};
 function hydrate5(){const l=canE()?w5Load():null;const d=l&&l.data;if(!d||W5.src===d)return !!d;W5.src=d;
  W5.x={};for(const r of d.fnCaseExtras||[])W5.x[r.funeralCase.id]={...r,flags:r.flags&&typeof r.flags==='object'?r.flags:{}};
  W5.am={};for(const r of d.fnAmendments||[])(W5.am[r.funeralCase.id]=W5.am[r.funeralCase.id]||[]).push(r);
- W5.fac=d.fnFacilities||[];W5.fetal=d.fnFetals||[];const s=(d.fnSettings||[])[0];W5.tg=s?{reg:s.targetRegDays,ret:s.targetRetDays,med:s.targetMedHours}:{reg:0,ret:0,med:0};
+ W5.fac=d.fnFacilities||[];W5.fetal=d.fnFetals||[];const s=(d.fnSettings||[])[0];W5.tg=s?{reg:s.targetRegDays,ret:s.targetRetDays,med:s.targetMedHours}:{reg:0,ret:0,med:0};W5.pol=s&&s.ghuslPolicy||'';
  W5.links={};for(const r of d.fnFamilyLinks||[])(W5.links[r.funeralCase.id]=W5.links[r.funeralCase.id]||[]).push(r);return true}
 const X=c=>W5.x[c.id]||{ssnStatus:'',flags:{},holdCoroner:false};
 const signed=c=>!!X(c).edrsSignedAt;
@@ -1459,6 +1464,8 @@ const exTags=c=>{const x=X(c),out=[];if(x.holdCoroner)out.push(`<span class="tag
 RULES.push(
  {id:'r_fet1',cite:'Cal. Health & Safety Code §102950',url:LEG(['HSC','102950']),chk:'https://california.public.law/codes/health_and_safety_code_section_102950',
   t:P('Fetal death registration starts at 20 weeks','تسجيل وفاة الجنين يبدأ من 20 أسبوعًا'),m:P('A fetal death at or beyond the 20th week of gestation must be registered within 8 calendar days and before disposition. Under 20 weeks this registration does not apply.','يجب تسجيل وفاة الجنين عند الأسبوع العشرين من الحمل أو بعده خلال 8 أيام تقويمية وقبل التصرّف فيه. ولا ينطبق هذا التسجيل قبل 20 أسبوعًا.')},
+ {id:'r_fet3',cite:'Cal. Health & Safety Code §102975',url:LEG(['HSC','102975']),chk:'https://legiscan.com/CA/text/AB583/2025',verify:true,
+  t:P('Certificate of Fetal Death: doctor within 15 hours','شهادة وفاة الجنين: الطبيب خلال 15 ساعة'),m:P('From 20 weeks, the physician (or nurse practitioner) in attendance completes the medical part of the Certificate of Fetal Death within 15 hours (as amended, operative July 1, 2026). The parents give and sign their own details; the funeral home passes them on.','من الأسبوع العشرين يكمل الطبيب (أو الممرض الممارس) المتابع الجزء الطبي من شهادة وفاة الجنين خلال 15 ساعة (بعد التعديل النافذ في 1 يوليو 2026). ويقدّم الوالدان بياناتهما ويوقّعانها، وتنقلها دار الجنائز فقط.')},
  {id:'r_fet2',cite:'Cal. Health & Safety Code §7054.3',url:LEG(['HSC','7054.3']),chk:'https://codes.findlaw.com/ca/health-and-safety-code/hsc-sect-7054-3/',verify:true,
   t:P('Under 20 weeks: burial or incineration','قبل 20 أسبوعًا: الدفن أو الحرق'),m:P('A recognizable fetus under 20 weeks that is not buried must be incinerated. Ask the local registrar and the cemetery what paperwork they need for a burial.','الجنين المميَّز قبل 20 أسبوعًا إن لم يُدفن وجب حرقه. اسأل المسجّل المحلي والمقبرة عن الأوراق المطلوبة للدفن.')});
 /* ---- auto-fill helpers: ZIP → city (static ZIP dataset), repeat families, remembered choices ---- */
@@ -1478,7 +1485,8 @@ function facDlg(err={},v={kind:'hosp'}){openDlg(head(t('fn_facAdd'))+`<div class
 const OPT5=new Set(['f2','f28','f39']);
 const NAMEK=['f1','f2','f3','f26','f28','f31','f35'];
 const MDY=/^(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\/\d{4}$/;
-function wsErr(k,v,all){if(!v)return OPT5.has(k)?'':t('fn_missing');
+const NAOK=new Set(['f9','f11','f13','f14','f16','f17','f18','f19','f24','f27','f28','f31','f34','f35','f38']);
+function wsErr(k,v,all){if(!v)return OPT5.has(k)?'':t('fn_missing');if(NAOK.has(k)&&/^(N\/A|NA|Unknown)$/i.test(v))return '';
  if(['f4','f7','f39'].includes(k)&&!MDY.test(v))return t('fn_e_mdy');
  if(k==='f8'&&!/^([01]\d|2[0-3])[0-5]\d$/.test(v))return t('fn_e_hour');
  if(['f1','f2','f3'].includes(k)&&!/^[A-Za-z][A-Za-z' .-]*$/.test(v))return t('fn_e_latin');
@@ -1492,25 +1500,25 @@ function edrsWizard(){const c=cur(),x=X(c);const init={};for(const [,k] of VS11)
  const lbl=k=>{const r=VS11.find(y=>y[1]===k);return r?r[0]+' · '+(MH.lang==='ar'?r[3]:r[2]):k};
  const groupStep=([g,a,b])=>{const keys=VS11.slice(a,b).map(r=>r[1]).filter(k=>!NOSTORE.has(k));
   return {id:g,title:()=>t(g),sub:t('fn_edrsGroupSub'),
-   render:(v,e)=>keys.map((k,i)=>F({id:'fn_e_'+k,label:lbl(k),value:v[k],err:e[k],optional:OPT5.has(k),dir:'ltr',autofocus:i===0,help:['f4','f7','f39'].includes(k)?'MM/DD/YYYY':''})).join('')+(g==='fn_g_stat'?`<div class="fn-warn" role="note">${ms('badge')}<span>${t('fn_ssnInWs')}</span></div>`:''),
+   render:(v,e)=>keys.map((k,i)=>F({id:'fn_e_'+k,label:lbl(k),value:v[k],err:e[k],optional:OPT5.has(k),dir:'ltr',autofocus:i===0,help:['f4','f7','f39'].includes(k)?'MM/DD/YYYY':NAOK.has(k)?t('fn_naOk'):''})).join('')+(g==='fn_g_stat'?`<div class="fn-warn" role="note">${ms('badge')}<span>${t('fn_ssnInWs')}</span></div>`:''),
    read:()=>Object.fromEntries(keys.map(k=>[k,V('fn_e_'+k)])),
    validate:v=>{const e={};for(const k of keys){const m=wsErr(k,v[k],v);if(m)e[k]=m}return e},
    summary:v=>keys.filter(k=>v[k]).map(k=>[lbl(k),`<span dir="ltr">${esc(v[k])}</span>`])}};
  return MH.wizard({id:'funeral.edrs.'+c.id,title:t('fn_edrsT'),finishLabel:t('fn_edrsFinish'),initial:init,steps:[...VS11G.map(groupStep),
   {id:'names',title:t('fn_namesT'),sub:t('fn_namesSub'),
-   render:(v,e)=>errBox(e._)+NAMEK.filter(k=>v[k]).map(k=>`<div class="fn-namecheck"><div class="t-label-l muted">${esc(lbl(k))}</div>${letters(v[k])}${sw('fn_nk_'+k,!!v['ok_'+k],t('fn_spellOk'))}</div>`).join(''),
-   read:v=>Object.fromEntries(NAMEK.filter(k=>v[k]).map(k=>['ok_'+k,V('fn_nk_'+k)])),
-   validate:v=>NAMEK.some(k=>v[k]&&!v['ok_'+k])?{_:t('fn_e_spell')}:null,
-   summary:v=>NAMEK.filter(k=>v[k]).map(k=>[lbl(k),letters(v[k])])},
+   render:(v,e)=>errBox(e._)+`<div class="fn-warn" role="note">${ms('badge')}<span>${t('fn_ssaWarn')}</span></div>`+F({id:'fn_eSrc',label:t('fn_nameSrc'),kind:'select',options:[['',t('fn_choose')],...['both','ssn','passport'].map(k=>[k,t('fn_src_'+k)])],value:v.src,err:e.src})+NAMEK.filter(k=>v[k]).map(k=>`<div class="fn-namecheck"><div class="t-label-l muted">${esc(lbl(k))}</div>${letters(v[k])}${sw('fn_nk_'+k,!!v['ok_'+k],t('fn_spellOk'))}</div>`).join(''),
+   read:v=>({src:V('fn_eSrc'),...Object.fromEntries(NAMEK.filter(k=>v[k]).map(k=>['ok_'+k,V('fn_nk_'+k)]))}),
+   validate:v=>{const e={};if(!v.src)e.src=t('fn_e_src');if(NAMEK.some(k=>v[k]&&!v['ok_'+k]))e._=t('fn_e_spell');return e},
+   summary:v=>[[t('fn_nameSrc'),v.src?esc(t('fn_src_'+v.src)):''],...NAMEK.filter(k=>v[k]).map(k=>[lbl(k),letters(v[k])])]},
   {id:'ssn',title:t('fn_ssnT'),sub:t('fn_ssnSub'),
    render:(v,e)=>`<div class="fn-err" role="note">${ms('warning')}<span>${t('fn_ssnWarn')}</span></div>`+F({id:'fn_eSsn',label:t('fn_ssnQ'),kind:'select',options:[['',t('fn_choose')],...['verified','none','unknown'].map(k=>[k,t('fn_ssn_'+k)])],value:v.ssn,err:e.ssn,autofocus:true}),
    read:()=>({ssn:V('fn_eSsn')}),validate:v=>v.ssn?null:{ssn:t('fn_e_ssn')},
    summary:v=>[[t('fn_ssnQ'),v.ssn?esc(t('fn_ssn_'+v.ssn)):'']]},
   {id:'cert',title:t('fn_certT'),sub:t('fn_certSub'),
-   render:(v,e)=>F({id:'fn_eCn',label:t('fn_certName'),value:v.cn,optional:true,autofocus:true})+F({id:'fn_eCf',label:t('fn_certFac'),value:v.cf,optional:true})+F({id:'fn_eCa',label:t('fn_certAddr'),value:v.ca,err:e.ca,help:t('fn_certAddrHelp')})+F({id:'fn_eCp',label:t('fn_phone'),kind:'tel',value:v.cp,dir:'ltr',optional:true})
+   render:(v,e)=>(c.pt==='home'?`<div class="fn-warn" role="note">${ms('home')}<span>${t('fn_certHome')}</span></div>`:'')+F({id:'fn_eCn',label:t('fn_certName'),value:v.cn,err:e.cn,optional:c.pt!=='home',autofocus:true})+F({id:'fn_eCf',label:t('fn_certFac'),value:v.cf,optional:true})+F({id:'fn_eCa',label:t('fn_certAddr'),value:v.ca,err:e.ca,help:t('fn_certAddrHelp')})+F({id:'fn_eCp',label:t('fn_phone'),kind:'tel',value:v.cp,dir:'ltr',optional:true})
     +`<div class="t-title-s">${t('fn_backupT')}</div><div class="row2">${F({id:'fn_eBn',label:t('fn_certName'),value:v.bn,optional:true})}${F({id:'fn_eBp',label:t('fn_phone'),kind:'tel',value:v.bp,dir:'ltr',optional:true})}</div>`,
    read:()=>({cn:V('fn_eCn'),cf:V('fn_eCf'),ca:V('fn_eCa'),cp:V('fn_eCp'),bn:V('fn_eBn'),bp:V('fn_eBp')}),
-   validate:v=>v.ca?null:{ca:t('fn_e_certAddr')},
+   validate:v=>{const e={};if(!v.ca)e.ca=t('fn_e_certAddr');if(c.pt==='home'&&!v.cn)e.cn=t('fn_e_certName');return e},
    summary:v=>[[t('fn_certName'),E(v.cn)],[t('fn_certFac'),E(v.cf)],[t('fn_certAddr'),E(v.ca)],[t('fn_backupT'),E([v.bn,v.bp].filter(Boolean).join(' · '))]]}],
   review:{title:t('fn_readyT'),render:()=>`<div class="fn-warn" role="note">${ms('gavel')}<span>${t('fn_readyNote')}</span></div>`},
   onFinish:async(v,btn)=>{const values={};for(const [,k] of VS11){if(NOSTORE.has(k))continue;const nv=v[k]||'';if(nv!==String(prefill(c,k)||''))values[k]=nv}
@@ -1537,19 +1545,27 @@ function excDlg(){const c=cur(),x=X(c);st.exc={hold:!!x.holdCoroner,wait:x.holdW
 const holdBanner=c=>{const x=X(c);return x.holdCoroner?`<div class="fn-err" role="status">${ms('pan_tool')}<span><b>${t('fn_holdTag')}</b>${x.holdWaitFor?' · '+esc(t('fn_holdFor',{w:x.holdWaitFor})):''}</span></div>`:''};
 
 /* ---- fetal death under 20 weeks: a light record ---- */
-function fetalSection(){const open=W5.fetal.filter(f=>f.status==='open');if(!W5.fetal.length)return '';
- return `<section class="section"><div class="section-h"><div class="t-title-m">${t('fn_fetalT')}</div></div><div class="list">${W5.fetal.map(f=>`<div class="li"><span class="lead sq ${f.status==='open'?'md':'lo'}">${ms('child_care')}</span><span class="grow"><div class="t-body-l">${esc(f.parentName)}</div><div class="t-body-m muted">${esc([t('fn_weeksN',{n:f.weeks}),fDay(new Date(f.deliveredOn+'T12:00')),t('fn_disp_'+f.disposition),f.facility].filter(Boolean).join(' · '))}</div></span>${f.status==='open'?`<button class="btn text st" data-act="fn_fetalClose" data-id="${f.id}">${t('fn_fetalClose')}</button>`:`<span class="tag neutral">${t('fn_fDone')}</span>`}</div>`).join('')}</div>${open.length?'':''}</section>`}
-function fetalDlg(err={},v={disp:'undecided',on:isoDay(nowD())}){const r1=RULE('r_fet1'),r2=RULE('r_fet2');
- openDlg(head(t('fn_fetalNew'))+`<div class="dlg-body"><div class="phone-note">${ms('info')}<div class="t-body-m">${esc(L(r1.m))} ${esc(L(r2.m))}</div></div>${citeLinks(r1)}${citeLinks(r2)}<div class="form" style="margin-top:12px">
+const RITES=['ghusl','kafan','salah','burial'];
+function fetalSection(){if(!W5.fetal.length)return '';
+ return `<section class="section"><div class="section-h"><div class="t-title-m">${t('fn_fetalT')}</div></div><div class="list">${W5.fetal.map(f=>`<button class="li st" data-act="fn_fetalOpen" data-id="${f.id}"><span class="lead sq ${f.status==='open'?'md':'lo'}">${ms('child_care')}</span><span class="grow"><div class="t-body-l">${esc(f.parentName)}</div><div class="t-body-m muted">${esc([t('fn_weeksN',{n:f.weeks}),t(f.weeks>=20?'fn_fetal20':'fn_fetalU20'),fDay(new Date(f.deliveredOn+'T12:00')),f.facility].filter(Boolean).join(' · '))}</div></span>${f.status==='open'?`<span class="tag warn">${t('fn_open2')}</span>`:`<span class="tag neutral">${t('fn_fDone')}</span>`}</button>`).join('')}</div></section>`}
+function fetalDlg(err={},v={disp:'undecided',on:isoDay(nowD())}){
+ openDlg(head(t('fn_fetalNew'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_fetalHelp')}</p><div class="form">
   ${F({id:'fn_ftName',label:t('fn_fetalParent'),value:v.name,err:err.name,autofocus:true})}${F({id:'fn_ftPhone',label:t('fn_phone'),kind:'tel',value:v.phone,err:err.phone,dir:'ltr'})}
-  <div class="row2">${F({id:'fn_ftWeeks',label:t('fn_fetalWeeks'),kind:'number',value:v.weeks,err:err.weeks,attrs:'min="1" max="19" inputmode="numeric"'})}${F({id:'fn_ftOn',label:t('fn_fetalOn'),kind:'date',value:v.on,err:err.on,attrs:`max="${isoDay(nowD())}"`})}</div>
-  ${F({id:'fn_ftFac',label:t('fn_facName'),kind:'select',options:[['',t('fn_choose')],...W5.fac.map(f=>[f.name,f.name])],value:v.fac,optional:true})}
-  ${F({id:'fn_ftDisp',label:t('fn_fetalDisp'),kind:'select',options:['burial','hospital','undecided'].map(k=>[k,t('fn_disp_'+k)]),value:v.disp})}
+  <div class="row2">${F({id:'fn_ftWeeks',label:t('fn_fetalWeeks'),kind:'number',value:v.weeks,err:err.weeks,help:t('fn_fetalWeeksHelp'),attrs:'min="1" max="44" inputmode="numeric"'})}${F({id:'fn_ftOn',label:t('fn_fetalOn'),kind:'date',value:v.on,err:err.on,attrs:`max="${isoDay(nowD())}"`})}</div>
+  ${F({id:'fn_ftFac',label:t('fn_facName'),kind:'select',options:[['',t('fn_choose')],...facByUse().map(f=>[f.name,f.name])],value:v.fac,optional:true})}
+  ${F({id:'fn_ftDisp',label:t('fn_fetalDisp'),kind:'select',options:['family','hospital','undecided'].map(k=>[k,t('fn_disp_'+k)]),value:v.disp})}
   ${F({id:'fn_ftNotes',label:t('fn_noteOpt'),kind:'textarea',value:v.notes,optional:true})}</div></div>${foot(`<button class="btn filled st" data-act="fn_fetalSave">${t('fn_save')}</button>`)}`)}
-
+function fetalCaseDlg(id){const f=W5.fetal.find(x=>x.id===id);if(!f)return;const big=f.weeks>=20,r=f.rites&&typeof f.rites==='object'?f.rites:{};st.fz={id,weeks:f.weeks,rites:{...r},doc:!!f.cfdDoctor,reg:!!f.cfdRegistered,perm:!!f.cfdPermit,disp:f.disposition};const R=k=>RULE(k);
+ const step=(k,on,label,help)=>`<div class="switch-row"><div><div class="t-body-l">${label}</div><div class="t-body-s muted">${help}</div></div><button type="button" id="fn_fz_${k}" class="switch ${on?'on':''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-act="fn_sw"></button></div>`;
+ openDlg(head(t('fn_fetalT')+' · '+esc(f.parentName))+`<div class="dlg-body"><div class="form">
+  <div class="phone-note">${ms('info')}<div class="t-body-m">${esc(big?L(R('r_fet3').m)+' '+L(R('r_fet1').m):t('fn_fetalU20Note'))}</div></div>${big?citeLinks(R('r_fet3'))+citeLinks(R('r_fet1')):citeLinks(R('r_fet1'))}
+  ${big?`<div class="t-title-s">${t('fn_cfdT')}</div><div class="t-body-s muted">${t('fn_cfdFamily')}</div>${step('doc',st.fz.doc,t('fn_cfdDoc'),t('fn_cfdDocH'))}${step('reg',st.fz.reg,t('fn_cfdReg'),t('fn_cfdRegH'))}${step('perm',st.fz.perm,t('fn_cfdPerm'),t('fn_cfdPermH'))}`
+   :`${F({id:'fn_fzDisp',label:t('fn_fetalDisp'),kind:'select',options:['family','hospital','undecided'].map(k=>[k,t('fn_disp_'+k)]),value:f.disposition==='burial'?'family':f.disposition})}${MH.files.attach({module:'funeral',entity:'fetal',entityId:f.id,title:t('fn_fetalLetter'),sensitive:true})}`}
+  <div class="t-title-s">${t('fn_ritesT')}</div><div class="t-body-s muted">${t('fn_ritesHelp')}</div>${RITES.map(k=>step('r_'+k,!!r[k],t('fn_rite_'+k),'')).join('')}</div></div>
+  ${foot(`${f.status==='open'?`<button class="btn outlined st" data-act="fn_fetalClose" data-id="${f.id}">${t('fn_fetalClose')}</button>`:''}<button class="btn filled st" data-act="fn_fetalSave2">${t('fn_save')}</button>`)}`)}
 /* ---- targets next to legal deadlines ---- */
 const tgLine=k=>{const n=k==='reg'?W5.tg.reg:k==='ret'?W5.tg.ret:k==='med'?W5.tg.med:0;return n?`<div class="t-body-s fn-target">${ms('flag','sm')}${esc(t(k==='med'?'fn_tgHours':'fn_tgDays',{n}))}</div>`:''};
-function targetsCard(){const g=W5.tg;return `<div class="card outlined fn-card"><div class="section-h" style="margin:0"><div class="t-title-m">${t('fn_tgT')}</div>${canM()?tbtn('fn_targets',t('fn_edit')):''}</div><div class="t-body-m muted">${t('fn_tgHelp')}</div>
+function targetsCard(){const g=W5.tg;return `<div class="card outlined fn-card"><div class="section-h" style="margin:0"><div class="t-title-m">${t('fn_polT')}</div>${canM()?tbtn('fn_pol',t('fn_edit')):''}</div><div class="t-body-m ${W5.pol?'':'muted'}" style="white-space:pre-wrap">${esc(W5.pol||t('fn_polNone'))}</div><div class="t-body-s muted">${t('fn_polHelp')}</div></div><div class="card outlined fn-card"><div class="section-h" style="margin:0"><div class="t-title-m">${t('fn_tgT')}</div>${canM()?tbtn('fn_targets',t('fn_edit')):''}</div><div class="t-body-m muted">${t('fn_tgHelp')}</div>
  ${kv('description',t('fn_due_reg'),esc(g.reg?t('fn_tgDays',{n:g.reg}):t('fn_tgNone')))}${kv('stethoscope',t('fn_due_med'),esc(g.med?t('fn_tgHours',{n:g.med}):t('fn_tgNone')))}${kv('assignment_return',t('fn_due_ret'),esc(g.ret?t('fn_tgDays',{n:g.ret}):t('fn_tgNone')))}</div>`}
 function targetsDlg(err={}){const g=W5.tg;openDlg(head(t('fn_tgT'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_tgHelp')}</p><div class="form">
  ${F({id:'fn_tgReg',label:t('fn_tgRegL'),kind:'number',value:g.reg||'',err:err.reg,help:t('fn_tgRegH'),optional:true,attrs:'min="0" max="8"'})}${F({id:'fn_tgMed',label:t('fn_tgMedL'),kind:'number',value:g.med||'',err:err.med,help:t('fn_tgMedH'),optional:true,attrs:'min="0" max="15"'})}${F({id:'fn_tgRet',label:t('fn_tgRetL'),kind:'number',value:g.ret||'',err:err.ret,help:t('fn_tgRetH'),optional:true,attrs:'min="0" max="10"'})}</div></div>${foot(`<button class="btn filled st" data-act="fn_tgSave">${t('fn_save')}</button>`)}`)}
@@ -1561,10 +1577,11 @@ function deliveryCard(c){const x=X(c),guide=x.guideAt||(c.arr&&c.arr.guideAt);
 
 /* ---- secure family link (staff) ---- */
 const linkState=l=>l.revoked?['neutral','fn_ls_revoked']:new Date(l.expiresAt)<nowD()?['neutral','fn_ls_expired']:l.locked?['info','fn_ls_locked']:l.confirmedAt?(l.appliedAt?['ok','fn_ls_applied']:['ok','fn_ls_confirmed']):l.lastOpenedAt?['warn','fn_ls_opened']:['warn','fn_ls_sent'];
-function famCard(c){const ls=W5.links[c.id]||[];const l=ls[0];
+const famChanged=(c,l)=>{if(!l||!l.confirmedAt)return [];const a=famAnswers(l);return FAMK.filter(k=>a[k]&&String(fval(c,k)||'')!==a[k])};
+function famCard(c){const ls=W5.links[c.id]||[];const l=ls[0];const chg=l&&l.appliedAt?famChanged(c,l):[];
  const body=l?`<div class="fn-tags"><span class="tag ${linkState(l)[0]}">${t(linkState(l)[1])}</span></div><div class="t-body-m muted">${esc(t('fn_linkExp',{d:dt(new Date(l.expiresAt))}))}</div>${l.confirmedAt?`<div class="t-body-m">${esc(t('fn_linkConf',{n:l.signName||'',d:dt(new Date(l.confirmedAt))}))}</div>`:''}
   <div class="btn-row">${l.answers?tbtn('fn_famReview',t('fn_famReview'),'rate_review'):''}${!l.revoked?tbtn('fn_famLock',t(l.locked?'fn_famUnlock':'fn_famLockB'),l.locked?'lock_open':'lock'):''}${!l.revoked?`<button class="btn text has-icon st" data-act="fn_famRevoke" data-id="${l.id}">${ms('link_off')}${t('fn_famRevoke')}</button>`:''}</div>`:`<div class="t-body-m muted">${t('fn_famNone')}</div>`;
- return sideCard('family_restroom',t('fn_famT'),body,tbtn('fn_famNew',t('fn_famNew'),'add_link'))}
+ return sideCard('family_restroom',t('fn_famT'),(chg.length?`<div class="fn-warn" role="status">${ms('sync_problem')}<span>${esc(t('fn_famChg',{n:chg.length}))} <button class="btn text st" data-act="fn_famReconf">${t('fn_famReconf')}</button></span></div>`:'')+body,tbtn('fn_famNew',t('fn_famNew'),'add_link'))}
 function famNewDlg(){openDlg(head(t('fn_famNew'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_famNewHelp')}</p><div class="form">${F({id:'fn_flDays',label:t('fn_famDays'),kind:'select',options:[[1,t('fn_daysN',{n:1})],[3,t('fn_daysN',{n:3})],[7,t('fn_daysN',{n:7})],[14,t('fn_daysN',{n:14})]],value:3})}</div></div>${foot(`<button class="btn filled st" data-act="fn_famCreate">${t('fn_famCreate')}</button>`)}`)}
 function famLinkShown(url){openDlg(head(t('fn_famReadyT'))+`<div class="dlg-body"><div class="form">${F({id:'fn_flUrl',label:t('fn_famUrl'),value:url,dir:'ltr',attrs:'readonly'})}</div><div class="fn-warn" role="note">${ms('info')}<span>${t('fn_famSendNote')}</span></div><div class="t-body-s muted">${t('fn_famOnce')}</div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('fn_close')}</button><button class="btn filled has-icon st" data-act="fn_famCopy">${ms('content_copy')}${t('fn_famCopy')}</button></div>`)}
 const FAMK=['f1','f2','f3','f4','f9','f11','f12','f13','f14','f16','f17','f18','f19','f20','f21','f22','f23','f24','f25','f26','f27','f28','f31','f34','f35','f38'];
@@ -1588,11 +1605,12 @@ async function famPdf(c,l,a,sg){try{const text=famDocText(a,c.name.en);if(!await
 const PS={token:null,h:'',status:'idle',d:null,ans:{},mode:'form',attest:false,sign:'',err:'',busy:false};
 async function psLoad(token){Object.assign(PS,{token,status:'loading',d:null,ans:{},mode:'form',attest:false,sign:'',err:''});
  try{PS.h=await MH.pub.hash(token);const r=await MH.db.q('FnFamilyGet',{h:PS.h},{org:false});const l=r.fnFamilyLinks[0];
-  if(!l){PS.status='gone'}else{PS.d=l;PS.ans=famAnswers(l);PS.sign=l.signName||'';PS.status='ok';MH.db.m('FnFamilyOpened',{orgId:l.org.id,h:PS.h},{org:false}).catch(()=>{})}}
+  if(!l){PS.status='gone'}else{PS.d=l;PS.ans=famAnswers(l);try{PS.chg=JSON.parse(l.changedKeys||'[]')}catch(e){PS.chg=[]}PS.sign=l.signName||'';PS.status='ok';MH.db.m('FnFamilyOpened',{orgId:l.org.id,h:PS.h},{org:false}).catch(()=>{})}}
  catch(e){PS.status='err';PS.err=e.message||''}render()}
 const PF=[['about',['f1','f2','f3','f4','f9','f11','f12','f13','f14','f16','f17','f18','f19']],['home',['f20','f21','f22','f23','f24','f25']],['family',['f28','f31','f34','f35','f38']],['you',['f26','f27']]];
 const pLbl=k=>{const r=VS11.find(y=>y[1]===k);return MH.lang==='ar'?r[3]:r[2]};
-function pField(k){const v=PS.ans[k]||'',ro=PS.d&&PS.d.locked;const id='fnp_'+k;
+function pField(k){if((PS.chg||[]).includes(k))return `<div class="fn-chg"><span class="tag warn">${ms('edit','sm')}${t('fn_pChanged')}</span>${pField0(k)}</div>`;return pField0(k)}
+function pField0(k){const v=PS.ans[k]||'',ro=PS.d&&PS.d.locked;const id='fnp_'+k;
  if(k==='f12')return F({id,label:pLbl(k),kind:'select',options:[['',t('fn_choose')],...['Never married','Married','Divorced','Widowed','Unknown'].map(x=>[x,x])],value:v,attrs:ro?'disabled':''});
  if(k==='f11'||k==='f14')return F({id,label:pLbl(k),kind:'select',options:[['',t('fn_choose')],['Yes','Yes'],['No','No'],['Unknown','Unknown']],value:v,attrs:ro?'disabled':''});
  if(k==='f4')return F({id,label:pLbl(k),value:v,help:'MM/DD/YYYY',dir:'ltr',attrs:'inputmode="numeric"'+(ro?' disabled':'')});
@@ -1637,10 +1655,16 @@ const A5={
   await mut('FnSetHold',{caseId:cur().id,holdCoroner:!!V('fn_xHold'),holdWaitFor:V('fn_xWait')||'',flags},{btn:el,close:'own',success:t('fn_excSaved')})},
  fn_fetalNew:()=>fetalDlg(),
  fn_fetalSave:async(d,el)=>{const v={name:V('fn_ftName'),phone:V('fn_ftPhone'),weeks:V('fn_ftWeeks'),on:V('fn_ftOn'),fac:V('fn_ftFac'),disp:V('fn_ftDisp'),notes:V('fn_ftNotes')},e={};
-  if(v.name.length<2)e.name=t('fn_err_name');if(digits(v.phone)<10)e.phone=t('fn_err_phone');if(!(Number.isInteger(+v.weeks)&&+v.weeks>=1&&+v.weeks<20))e.weeks=t('fn_e_weeks');if(!v.on||v.on>isoDay(nowD()))e.on=t('fn_err_date');
+  if(v.name.length<2)e.name=t('fn_err_name');if(digits(v.phone)<10)e.phone=t('fn_err_phone');if(!(Number.isInteger(+v.weeks)&&+v.weeks>=1&&+v.weeks<=44))e.weeks=t('fn_e_weeks');if(!v.on||v.on>isoDay(nowD()))e.on=t('fn_err_date');
   if(Object.keys(e).length)return fetalDlg(e,v);
   await mut('FnAddFetal',{parentName:v.name,phone:v.phone,weeks:+v.weeks,deliveredOn:v.on,facility:v.fac||'',disposition:v.disp,notes:v.notes||''},{btn:el,close:'own',success:t('fn_fetalSaved'),icon:'child_care'})},
- fn_fetalClose:async(d,el)=>{const f=W5.fetal.find(x=>x.id===d.id);if(f)await mut('FnCloseFetal',{id:f.id,disposition:f.disposition},{btn:el,success:t('fn_fetalClosed')})},
+ fn_fetalOpen:d=>fetalCaseDlg(d.id),
+ fn_fetalSave2:async(d,el)=>{const z=st.fz,big=z.weeks>=20,on=k=>!!V('fn_fz_'+k);const rites={};for(const k of RITES)rites[k]=on('r_'+k);
+  const doc=big&&on('doc'),reg=big&&on('reg'),perm=big&&on('perm');if(reg&&!doc||perm&&!reg)return snack(t('fn_e_cfdOrder'),'error');
+  await mut('FnSaveFetal',{id:z.id,weeks:z.weeks,rites,cfdDoctor:doc,cfdRegistered:reg,cfdPermit:perm,disposition:big?z.disp:(V('fn_fzDisp')||z.disp)},{btn:el,close:'own',success:t('fn_fetalSaved')})},
+ fn_pol:()=>{if(!canM())return snack(t('fn_needManage'),'lock');openDlg(head(t('fn_polT'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 12px">${t('fn_polHelp')}</p>${F({id:'fn_polTxt',label:t('fn_polT'),kind:'textarea',value:W5.pol,optional:true,attrs:'maxlength="2000" style="height:120px"'})}</div>${foot(`<button class="btn filled st" data-act="fn_polSave">${t('fn_save')}</button>`)}`)},
+ fn_polSave:async(d,el)=>{await mut('FnSaveGhuslPolicy',{ghuslPolicy:V('fn_polTxt')||''},{btn:el,close:'own',success:t('fn_polSaved')})},
+ fn_fetalClose:async(d,el)=>{const f=W5.fetal.find(x=>x.id===d.id);if(f)await mut('FnCloseFetal',{id:f.id,disposition:f.disposition},{btn:el,close:'own',success:t('fn_fetalClosed')})},
  fn_targets:()=>{if(!canM())return snack(t('fn_needManage'),'lock');targetsDlg()},
  fn_tgSave:async(d,el)=>{const n=(id,max)=>{const v=V(id);return v===''?0:+v},v={reg:n('fn_tgReg'),med:n('fn_tgMed'),ret:n('fn_tgRet')},e={};
   if(!(Number.isInteger(v.reg)&&v.reg>=0&&v.reg<=8))e.reg=t('fn_e_tgReg');if(!(Number.isInteger(v.med)&&v.med>=0&&v.med<=15))e.med=t('fn_e_tgMed');if(!(Number.isInteger(v.ret)&&v.ret>=0&&v.ret<=10))e.ret=t('fn_e_tgRet');if(Object.keys(e).length)return targetsDlg(e);
@@ -1648,10 +1672,11 @@ const A5={
  fn_deliver:async(d,el)=>{const c=cur(),x=X(c),guide=x.guideAt||(c.arr&&c.arr.guideAt)||null;const now=nowD().toISOString();
   const g=d.k==='guide'?(guide?null:now):(guide?new Date(guide).toISOString():null),dc=d.k==='decl'?(x.declAt?null:now):(x.declAt||null);
   await mut('FnSetDeliveries',{caseId:c.id,guideAt:g,declAt:dc},{btn:el,success:t('fn_dlSaved')})},
- fn_famNew:()=>famNewDlg(),
+ fn_famNew:()=>{st.famChg=[];famNewDlg()},
+ fn_famReconf:()=>{const c=cur();st.famChg=famChanged(c,(W5.links[c.id]||[])[0]);famNewDlg()},
  fn_famCreate:async(d,el)=>{const c=cur(),days=+V('fn_flDays')||3,token=MH.pub.newToken('fn'),h=await MH.pub.hash(token);
   const pre={};for(const k of FAMK){const v=String(fval(c,k)||'').trim();if(v&&v!=='—')pre[k]=v}if(c.rtc.name){pre.rn=c.rtc.name;pre.rr=c.rtc.rel;pre.rc=String(c.rtc.cat||'')}
-  const r=await mut('FnCreateFamilyLink',{caseId:c.id,h,days,answers:JSON.stringify(pre)},{btn:el,success:t('fn_famCreated'),icon:'add_link'});if(r){st.famUrl=MH.pub.url(token);famLinkShown(st.famUrl)}},
+  const r=await mut('FnCreateFamilyLink',{caseId:c.id,h,days,answers:JSON.stringify(pre),changed:JSON.stringify(st.famChg||[])},{btn:el,success:t('fn_famCreated'),icon:'add_link'});if(r){st.famUrl=MH.pub.url(token);famLinkShown(st.famUrl)}},
  fn_famCopy:async()=>{try{await navigator.clipboard.writeText(st.famUrl||V('fn_flUrl'));snack(t('fn_famCopied'),'content_copy')}catch(e){const i=document.getElementById('fn_flUrl');if(i){i.select();snack(t('fn_famCopyManual'),'content_copy')}}},
  fn_famLock:async(d,el)=>{const c=cur(),l=(W5.links[c.id]||[])[0];if(l)await mut('FnLockFamilyLink',{caseId:c.id,id:l.id,locked:!l.locked},{btn:el,success:t(l.locked?'fn_famUnlocked':'fn_famLocked')})},
  fn_famRevoke:async(d,el)=>{const c=cur();await mut('FnRevokeFamilyLink',{caseId:c.id,id:d.id},{btn:el,success:t('fn_famRevoked'),icon:'link_off'})},
@@ -1672,6 +1697,23 @@ const A5={
    onDone:async res=>{let ok=false;await psCall('FnFamilyConfirm',{answers:ans,signName:res.name,attest:true,sigData:JSON.stringify(res)},null,()=>{ok=true;PS.d={...PS.d,confirmedAt:new Date().toISOString(),signName:res.name};PS.mode='form';snack(t('fn_pThanks'),'verified')});return ok}})}
 };
 const S5={
+fn_fetalT:['Unborn baby','جنين'],fn_fetalNew:['Unborn baby','جنين'],fn_fetalHelp:['Start with the weeks of pregnancy: under 20 weeks there are no state steps; from 20 weeks the Certificate of Fetal Death applies.','ابدأ بأسابيع الحمل: قبل 20 أسبوعًا لا توجد إجراءات رسمية، ومن 20 أسبوعًا تُطلب شهادة وفاة الجنين.'],
+fn_fetalWeeksHelp:['Completed weeks of pregnancy','أسابيع الحمل المكتملة'],fn_fetal20:['20 weeks or later','20 أسبوعًا أو أكثر'],fn_fetalU20:['Under 20 weeks','أقل من 20 أسبوعًا'],fn_open2:['Open','مفتوح'],
+fn_fetalU20Note:['Under 20 weeks there is no certificate and no burial permit. Keep the hospital\'s or doctor\'s signed letter for the cemetery here.','قبل 20 أسبوعًا لا توجد شهادة ولا تصريح دفن. احفظ هنا خطاب المستشفى أو الطبيب الموقّع للمقبرة.'],fn_fetalLetter:['Hospital or doctor letter','خطاب المستشفى أو الطبيب'],
+fn_disp_family:['Remains go with the family','يُسلَّم للعائلة'],fn_disp_hospital:['Stays with the hospital (pathology or disposal)','يبقى لدى المستشفى (الفحص أو التخلّص)'],
+fn_cfdT:['Certificate of Fetal Death','شهادة وفاة الجنين'],fn_cfdFamily:['The parents give and sign their own details. The funeral home only passes them on and never enters data itself. No worksheet and no SSN step.','يقدّم الوالدان بياناتهما ويوقّعانها، وتنقلها دار الجنائز فقط دون إدخال أي بيانات بنفسها. لا ورقة عمل ولا خطوة رقم ضمان اجتماعي.'],
+fn_cfdDoc:['Doctor completed the medical part','أكمل الطبيب الجزء الطبي'],fn_cfdDocH:['Within 15 hours of delivery (HSC §102975)','خلال 15 ساعة من الولادة (المادة 102975)'],fn_cfdReg:['Registered with the local registrar','سُجّلت لدى المسجّل المحلي'],fn_cfdRegH:['Within 8 days and before disposition (HSC §102950)','خلال 8 أيام وقبل التصرّف (المادة 102950)'],
+fn_cfdPerm:['Disposition permit received','استُلم تصريح التصرّف'],fn_cfdPermH:['Needed before burial','مطلوب قبل الدفن'],fn_e_cfdOrder:['Do the steps in order: doctor, then registration, then permit.','نفّذ الخطوات بالترتيب: الطبيب، ثم التسجيل، ثم التصريح.'],
+fn_ritesT:['Rites the family chose','الشعائر التي اختارتها العائلة'],fn_ritesHelp:['The family decides; the masjid accommodates either choice.','القرار للعائلة، ويستوعب المسجد أي اختيار.'],fn_rite_ghusl:['Ghusl','الغُسل'],fn_rite_kafan:['Kafan','التكفين'],fn_rite_salah:['Janazah prayer','صلاة الجنازة'],fn_rite_burial:['Burial','الدفن'],
+fn_ghT:['Ghusl team and wishes','فريق الغُسل والرغبات'],fn_wishT:['Family wishes','رغبات العائلة'],fn_wish_zamzam:['Zamzam water','ماء زمزم'],fn_wish_kafur:['Camphor (kafur)','الكافور'],fn_wish_perfume:['Perfume','الطيب'],fn_wish_other:['Other (see notes)','أخرى (انظر الملاحظات)'],fn_wishNotes:['Notes on wishes','ملاحظات على الرغبات'],
+fn_ownW:['Family has its own washers','للعائلة مغسّلون من طرفها'],fn_ownWHelp:['Only one masjid lead is sent','يُرسل قائد واحد فقط من المسجد'],fn_ghLead:['Lead','القائد'],fn_ghLeadHelp:['Only the lead is contacted. He brings his own helpers. Never message all volunteers.','يُتواصل مع القائد فقط، وهو يحضر مساعديه. لا تُراسل جميع المتطوعين أبدًا.'],
+fn_ghHelpers:['Helpers (up to 2)','المساعدون (حتى 2)'],fn_ghHelpersHelp:['Optional: record the helpers the lead brings.','اختياري: سجّل المساعدين الذين يحضرهم القائد.'],fn_ghSave:['Save and contact the lead','الحفظ والتواصل مع القائد'],fn_ghSaved:['Saved. Contact {n} yourself: messaging is not connected, and no one else was messaged.','حُفظ. تواصل مع {n} بنفسك؛ المراسلة غير متصلة، ولم تُرسل رسالة لأي شخص آخر.'],
+fn_err_lead:['Assign a ghusl lead first.','عيّن قائد الغُسل أولًا.'],fn_err_team3:['A team is at most 3: the lead and up to 2 helpers.','الفريق 3 أشخاص كحد أقصى: القائد ومساعدان.'],
+fn_polT:['Masjid ghusl policy','سياسة الغُسل في المسجد'],fn_polNone:['Not written yet.','لم تُكتب بعد.'],fn_polHelp:['Written once and shown to staff at intake. Never record anyone\'s sect or school of thought.','تُكتب مرة واحدة وتظهر للموظفين عند الاستقبال. لا تُسجّل مذهب أي شخص أو طائفته أبدًا.'],fn_polSaved:['Policy saved','حُفظت السياسة'],
+fn_naOk:['N/A or Unknown is accepted here','يُقبل هنا N/A أو Unknown'],fn_ssaWarn:['The passport name and the Social Security card name can differ (for example Ahmad and Al Ahmad). A mismatch fails the Social Security match, so use the spelling the family confirms.','قد يختلف الاسم في جواز السفر عنه في بطاقة الضمان الاجتماعي (مثل Ahmad وAl Ahmad). وعدم التطابق يُفشل مطابقة الضمان الاجتماعي، فاستخدم التهجئة التي تؤكّدها العائلة.'],
+fn_nameSrc:['Spelling confirmed from','التهجئة مؤكَّدة من'],fn_src_both:['Passport and SSN card match','الجواز وبطاقة الضمان متطابقان'],fn_src_ssn:['Social Security card','بطاقة الضمان الاجتماعي'],fn_src_passport:['Passport (no SSN card)','جواز السفر (لا توجد بطاقة ضمان)'],fn_e_src:['Say which document the spelling comes from.','حدّد الوثيقة التي أُخذت منها التهجئة.'],
+fn_certHome:['Died at home: the doctor\'s details are required.','وفاة في المنزل: بيانات الطبيب مطلوبة.'],fn_e_certName:['Enter the certifying doctor for a death at home.','أدخل الطبيب المصدِّق للوفاة في المنزل.'],
+fn_famChg:['Staff changed {n} answers the family gave. The family must confirm the change.','غيّر الموظفون {n} من إجابات العائلة، ويجب أن تؤكّد العائلة التغيير.'],fn_famReconf:['Send for confirmation','إرسال للتأكيد'],fn_pChanged:['Changed by the masjid. Please check and confirm.','غيّره المسجد. يُرجى المراجعة والتأكيد.'],
 fn_kin_spouse:['Spouse','الزوج أو الزوجة'],fn_kin_son:['Son','الابن'],fn_kin_daughter:['Daughter','الابنة'],fn_kin_father:['Father','الأب'],fn_kin_mother:['Mother','الأم'],fn_kin_brother:['Brother','الأخ'],fn_kin_sister:['Sister','الأخت'],fn_kin_relative:['Other relative','قريب آخر'],fn_kin_friend:['Friend','صديق'],fn_kin_staff:['Hospital or facility staff','موظف في المستشفى أو المنشأة'],
 fn_wsKin:['Next of kin','أقرب الأقارب'],fn_dobAge:['Age is worked out from the dates','يُحسب العمر من التاريخين'],fn_wFac:['Hospital or facility','المستشفى أو المنشأة'],fn_wFacHelp:['Choosing one fills the place of death. Add places on the Facilities tab.','اختيار منشأة يملأ مكان الوفاة. أضف المنشآت في تبويب المنشآت.'],
 fn_fac:['Facilities','المنشآت'],fn_facAdd:['Add facility','إضافة منشأة'],fn_facEmpty:['No facilities yet','لا توجد منشآت بعد'],fn_facEmptySub:['Add the hospitals, care homes and hospices you work with. Intake and the certifier address use them.','أضف المستشفيات ودور الرعاية ومراكز الرعاية التلطيفية التي تتعاملون معها، ويستخدمها الاستقبال وعنوان المصدِّق.'],
@@ -1696,8 +1738,8 @@ fn_excT:['Exceptions','الحالات الاستثنائية'],fn_excBtn:['Excep
 fn_holdTag:['Coroner hold','احتجاز لدى الطب الشرعي'],fn_holdFor:['waiting for {w}','بانتظار {w}'],fn_flagsT:['Other exceptions','استثناءات أخرى'],fn_flagNote:['Note','ملاحظة'],fn_excSaved:['Exceptions saved','حُفظت الاستثناءات'],
 fn_fl_docWait:['Waiting for doctor\'s signature','بانتظار توقيع الطبيب'],fn_fl_rtcDispute:['Family disagrees on who decides','خلاف عائلي حول صاحب القرار'],fn_fl_outArea:['Death outside our county','وفاة خارج مقاطعتنا'],fn_fl_indigent:['Family cannot pay','العائلة لا تستطيع الدفع'],fn_fl_noKin:['No next of kin found','لم يُعثر على أقارب'],
 fn_err_hold:['The coroner has not released the body yet. Clear the hold under Exceptions first.','لم يسلّم الطبيب الشرعي الجثمان بعد. أزل الاحتجاز من الاستثناءات أولًا.'],
-fn_fetalT:['Under 20 weeks','أقل من 20 أسبوعًا'],fn_fetalNew:['Fetal loss under 20 weeks','فقدان جنين قبل 20 أسبوعًا'],fn_fetalParent:['Parent\'s name','اسم الوالد أو الوالدة'],fn_fetalWeeks:['Weeks of pregnancy','أسابيع الحمل'],fn_fetalOn:['Date','التاريخ'],fn_fetalDisp:['Disposition','التصرّف'],
-fn_disp_burial:['Burial','الدفن'],fn_disp_hospital:['Left with the hospital','تُرك للمستشفى'],fn_disp_undecided:['Not decided','لم يُقرَّر'],fn_e_weeks:['Enter 1 to 19 weeks. From 20 weeks open a full case.','أدخل من 1 إلى 19 أسبوعًا. من 20 أسبوعًا افتح حالة كاملة.'],
+fn_fetalParent:['Parent\'s name','اسم الوالد أو الوالدة'],fn_fetalWeeks:['Weeks of pregnancy','أسابيع الحمل'],fn_fetalOn:['Date','التاريخ'],fn_fetalDisp:['Disposition','التصرّف'],
+fn_disp_burial:['Burial','الدفن'],fn_disp_undecided:['Not decided','لم يُقرَّر'],fn_e_weeks:['Enter the completed weeks of pregnancy (1 to 44).','أدخل أسابيع الحمل المكتملة (من 1 إلى 44).'],
 fn_fetalSaved:['Record saved','حُفظ السجل'],fn_fetalClose:['Close','إغلاق'],fn_fetalClosed:['Record closed','أُغلق السجل'],fn_weeksN:['{n} weeks','{n} أسابيع'],
 fn_tgT:['Our targets','أهدافنا'],fn_tgHelp:['Optional. Shown next to the legal deadline; the law still decides.','اختياري. يظهر بجانب الموعد القانوني، والقانون هو الحاكم.'],fn_tgDays:['Our target: {n} days','هدفنا: {n} أيام'],fn_tgHours:['Our target: {n} hours','هدفنا: {n} ساعات'],fn_tgNone:['No target','لا هدف'],
 fn_tgRegL:['Register the death within (days)','تسجيل الوفاة خلال (أيام)'],fn_tgRegH:['Legal limit 8 days (HSC §102775)','الحد القانوني 8 أيام (المادة 102775)'],fn_tgMedL:['Medical certification within (hours)','التصديق الطبي خلال (ساعات)'],fn_tgMedH:['Legal limit 15 hours (HSC §102800)','الحد القانوني 15 ساعة (المادة 102800)'],
@@ -1821,11 +1863,15 @@ body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing
    const op=k==='permit'?'FnPermitDone':k==='burial'?'FnBurialDone':'FnStepDone';const vars={caseId:c.id,responsible:by};if(op==='FnStepDone')vars.step=k;
    await mut(op,vars,{btn:el,close:'own',success:t('fn_stepDoneSnack',{s:t('fn_s_'+k)})})},
   fn_stepUndo:async(d,el)=>{await mut('FnStepUndo',{caseId:cur().id,step:d.k},{btn:el,close:'own',success:t('fn_stepUndone',{s:t('fn_s_'+d.k)}),icon:'undo'})},
-  fn_team:()=>{st.sel=[...cur().team];teamDlg()},
-  fn_tsel:d=>{const i=st.sel.indexOf(d.id);i<0?st.sel.push(d.id):st.sel.splice(i,1);teamDlg()},
-  fn_teamSave:async(d,el)=>{if(st.sel.length<2)return teamDlg(t('fn_err_team2'));const c=cur();const add=st.sel.filter(x=>!c.team.includes(x)),rem=c.team.filter(x=>!st.sel.includes(x));
-   const g=MH.dlgGen();el.disabled=true;try{for(const id of add)await MH.db.m('FnAssignTeamMember',{caseId:c.id,memberId:id});for(const id of rem)await MH.db.m('FnUnassignTeamMember',{caseId:c.id,memberId:id});
-    MH.refresh('funeral.');if(MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg();snack(t('fn_teamSaved',{t:teamName(c.g),n:st.sel.length}),'volunteer_activism');render()}catch(e){snack(e.message,'error');el.disabled=false}},
+  fn_team:()=>{const c=cur(),x=X(c);const lead=x.ghuslLead&&c.team.includes(x.ghuslLead)?x.ghuslLead:'';st.gh={lead,help:c.team.filter(id=>id!==lead),own:!!x.ownWashers,w:{...(x.wishes||{})},notes:x.wishNotes||''};teamDlg()},
+  fn_tsel:d=>{ghKeep();const h=st.gh.help,i=h.indexOf(d.id);if(i<0){if(h.length>=2)return teamDlg(t('fn_err_team3'));h.push(d.id)}else h.splice(i,1);teamDlg()},
+  fn_ghW:d=>{ghKeep();st.gh.w[d.k]=!st.gh.w[d.k];teamDlg()},
+  fn_ghOwn:()=>{ghKeep();st.gh.own=!st.gh.own;if(st.gh.own)st.gh.help=[];teamDlg()},
+  fn_teamSave:async(d,el)=>{ghKeep();const c=cur(),g=st.gh;if(!g.lead)return teamDlg(t('fn_err_lead'));const want=[g.lead,...(g.own?[]:g.help.filter(x=>x!==g.lead))].slice(0,3);
+   const add=want.filter(x=>!c.team.includes(x)),rem=c.team.filter(x=>!want.includes(x));const gen=MH.dlgGen();el.disabled=true;
+   try{for(const id of rem)await MH.db.m('FnUnassignTeamMember',{caseId:c.id,memberId:id});for(const id of add)await MH.db.m('FnAssignTeamMember',{caseId:c.id,memberId:id});
+    await MH.db.m('FnSaveGhusl',{caseId:c.id,ghuslLead:g.lead,wishes:g.w,wishNotes:g.notes,ownWashers:!!g.own});
+    MH.refresh('funeral.');if(MH.dlgIsOpen()&&MH.dlgGen()===gen)closeDlg();const m=mOf(g.lead);snack(t('fn_ghSaved',{n:m?L(m.n):''}),'volunteer_activism');render()}catch(e){snack(e.message,'error');el.disabled=false}},
   fn_onc:async(d,el)=>{const m=mOf(d.id);await mut('FnSetOnCall',{memberId:m.id,onCall:!m.on},{btn:el,success:t(!m.on?'fn_onSnack':'fn_offSnack',{n:L(m.n)})})},
   fn_jan:()=>openJan(),
   fn_jPr:d=>{janVals();st.jd.pr=d.v;janDlg()},

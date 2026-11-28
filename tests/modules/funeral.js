@@ -270,7 +270,7 @@ module.exports = async function (t) {
     const p2 = (n) => String(n).padStart(2, '0'), now = new Date(), today = `${p2(now.getMonth() + 1)}/${p2(now.getDate())}/${now.getFullYear()}`;
     const age = now.getFullYear() - 1950 - 0; // born 01/01/1950
     const vals = { f1: 'Amina', f2: '', f3: 'Yusuf', f4: '01/01/1950', f5: String(age), f6: 'Female', f7: today, f9: 'Syria', f11: 'No', f12: 'Widowed', f13: 'High school', f14: 'No', f16: 'Arab', f17: 'Teacher', f18: 'Education', f19: '30',
-      f20: '1 Test St', f21: 'Santa Clara', f22: 'Santa Clara', f23: '95050', f24: '20', f25: 'California', f26: 'Omar Yusuf, Son', f27: '1 Test St, Santa Clara, CA', f28: '', f31: 'Ahmad Haddad', f34: 'Syria', f35: 'Fatima Saleh', f38: 'Syria',
+      f20: '1 Test St', f21: 'Santa Clara', f22: 'Santa Clara', f23: '95050', f24: '20', f25: 'California', f26: 'Omar Yusuf, Son', f27: '1 Test St, Santa Clara, CA', f28: '', f31: 'Unknown', f34: 'Syria', f35: 'Fatima Saleh', f38: 'Syria',
       f40: 'Test Cemetery', f41: 'Burial', f44: 'Test Funeral Services', f45: 'FD 1234', f101: 'Hospital', f104: 'Santa Clara', f105: 'Test Hospital', f106: 'Santa Clara' };
     const bad = { ...vals, f4: '1950-01-01' };
     must(await t.m('FnSaveCertWorksheet', { orgId: t.orgId, caseId, status: 'ip', values: bad }), 'FnSaveCertWorksheet');
@@ -289,6 +289,7 @@ module.exports = async function (t) {
     await waitDlg(/Spell the names/);
     await click('#dlg [data-act="wzNext"]');
     await waitDlg(/Read back and confirm every name/);
+    await page.selectOption('#fn_eSrc', 'both');
     for (const sw of await page.$$('#dlg [id^="fn_nk_"]')) await sw.click();
     await click('#dlg [data-act="wzNext"]');
     await waitDlg(/wrong number stops survivors/);
@@ -347,16 +348,27 @@ module.exports = async function (t) {
     await t.waitText(/Our target: 10 days/);
     await page.evaluate(() => { MH.state.funeral.caseId = null; MH.state.funeral.tab = 'cases'; MH.go('funeral'); });
     await click('#main [data-act="fn_fetalNew"]');
-    await waitDlg(/Under 20 weeks this registration does not apply/);
+    await waitDlg(/Start with the weeks of pregnancy/);
     await page.fill('#fn_ftName', 'Test Parent');
     await page.fill('#fn_ftPhone', '4085550111');
-    await page.fill('#fn_ftWeeks', '22');
+    await page.fill('#fn_ftWeeks', '45');
     await click('[data-act="fn_fetalSave"]');
-    await waitDlg(/From 20 weeks open a full case/);
+    await waitDlg(/completed weeks of pregnancy \(1 to 44\)/);
     await page.fill('#fn_ftWeeks', '12');
     await click('[data-act="fn_fetalSave"]');
-    await t.waitText(/Under 20 weeks.*Test Parent.*12 weeks/);
-    deny(await t.m('FnAddFetal', { orgId: t.orgId, parentName: 'X Y', phone: '4085550100', weeks: 20, deliveredOn: '2026-01-01', facility: '', disposition: 'burial', notes: '' }), 'fetal record at 20 weeks');
+    await t.waitText(/Unborn baby.*Test Parent.*12 weeks.*Under 20 weeks/);
+    await click('#main [data-act="fn_fetalOpen"]');
+    await waitDlg(/no certificate and no burial permit.*Hospital or doctor letter.*Rites the family chose/);
+    await page.keyboard.press('Escape');
+    deny(await t.m('FnAddFetal', { orgId: t.orgId, parentName: 'X Y', phone: '4085550100', weeks: 45, deliveredOn: '2026-01-01', facility: '', disposition: 'family', notes: '' }), 'unborn baby at 45 weeks');
+    let fz = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5').fnFetals;
+    const u20 = fz.find((f) => f.weeks === 12);
+    deny(await t.m('FnSaveFetal', { orgId: t.orgId, id: u20.id, weeks: 12, rites: {}, cfdDoctor: true, cfdRegistered: false, cfdPermit: false, disposition: 'family' }), 'state steps under 20 weeks');
+    deny(await t.m('FnSaveFetal', { orgId: t.orgId, id: u20.id, weeks: 24, rites: {}, cfdDoctor: true, cfdRegistered: false, cfdPermit: false, disposition: 'family' }), 'lying about the weeks', /not found/);
+    const big = must(await t.m('FnAddFetal', { orgId: t.orgId, parentName: 'Second Parent', phone: '4085550112', weeks: 24, deliveredOn: '2026-01-01', facility: '', disposition: 'undecided', notes: '' }), 'FnAddFetal 24').fnFetal_insert.id;
+    deny(await t.m('FnSaveFetal', { orgId: t.orgId, id: big, weeks: 24, rites: {}, cfdDoctor: false, cfdRegistered: true, cfdPermit: false, disposition: 'family' }), 'registration before the doctor');
+    must(await t.m('FnSaveFetal', { orgId: t.orgId, id: big, weeks: 24, rites: { ghusl: true, salah: true }, cfdDoctor: true, cfdRegistered: true, cfdPermit: false, disposition: 'family' }), 'FnSaveFetal in order');
+    deny(await t.m('FnSaveFetal', { orgId: t.otherOrgId, id: big, weeks: 24, rites: {}, cfdDoctor: false, cfdRegistered: false, cfdPermit: false, disposition: 'family' }), 'cross-org unborn baby', /not found/);
     const d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
     const x = d.fnCaseExtras.find((r) => r.funeralCase.id === caseId);
     if (!x.declAt || !x.flags || x.flags.docWait == null) throw new Error('exceptions or delivery not stored: ' + JSON.stringify(x));
@@ -467,6 +479,30 @@ module.exports = async function (t) {
     await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
   });
 
+  await t.step('ghusl: one assigned lead plus up to 2 helpers, family wishes, own washers; policy shown to staff', async () => {
+    const ids = [];
+    for (const n of ['Sister Lead', 'Sister Two', 'Sister Three', 'Sister Four']) ids.push(must(await t.m('FnAddTeamMember', { orgId: t.orgId, name: n, gender: 'f', phone: '4085550170' }), 'FnAddTeamMember').fnTeamMember_insert.id);
+    deny(await t.m('FnSaveGhuslPolicy', { orgId: t.orgId, ghuslPolicy: 'x'.repeat(2001) }), 'oversize policy');
+    must(await t.m('FnSaveGhuslPolicy', { orgId: t.orgId, ghuslPolicy: 'Ghusl follows the family\'s wishes; the lead decides on the day.' }), 'FnSaveGhuslPolicy');
+    await page.evaluate((id) => { MH.invalidate('funeral.'); MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'over'; MH.go('funeral'); }, caseId);
+    await click('#main [data-act="fn_team"]');
+    await waitDlg(/Masjid ghusl policy.*the lead decides on the day.*Family wishes/);
+    await click('[data-act="fn_teamSave"]');
+    await waitDlg(/Assign a ghusl lead first/);
+    await page.selectOption('#fn_ghLead', ids[0]);
+    await click('[data-act="fn_ghW"][data-k="zamzam"]');
+    for (const id of ids.slice(1)) await click(`[data-act="fn_tsel"][data-id="${id}"]`);
+    await waitDlg(/at most 3: the lead and up to 2 helpers/);
+    await click('[data-act="fn_teamSave"]');
+    await until(async () => /Contact Sister Lead yourself.*no one else was messaged/.test(await t.snackText()), 'lead-only snack');
+    deny(await t.m('FnAssignTeamMember', { orgId: t.orgId, caseId, memberId: ids[3] }), 'fourth team member', /at most 3/);
+    const d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
+    const x = d.fnCaseExtras.find((r) => r.funeralCase.id === caseId);
+    if (x.ghuslLead !== ids[0] || !x.wishes || !x.wishes.zamzam) throw new Error('ghusl lead or wishes not stored: ' + JSON.stringify(x));
+    const w = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace').fnCaseTeams.filter((r) => r.funeralCase.id === caseId);
+    if (w.length !== 3) throw new Error('team should be 3, is ' + w.length);
+  });
+
   await t.step('family link: staff create it, the family fills and confirms signed out, staff apply; lock, revoke, scope and expiry rules', async () => {
     let d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
     const hid = d.fnCases.find((x) => x.name === 'Hassan Karim').id;
@@ -564,6 +600,16 @@ module.exports = async function (t) {
     const g2 = await page.evaluate((hh) => MH.db.q('FnFamilyGet', { h: hh }, { org: false }), h);
     if (g2.fnFamilyLinks.length) throw new Error('revoked link still readable');
     deny(await t.m('FnFamilyOpened', { orgId: t.orgId, h }), 'open after revoke');
+    must(await t.m('FnSaveCertWorksheet', { orgId: t.orgId, caseId: hid, status: 'ip', values: { ...ws.values, f9: 'Palestine' } }), 'staff change');
+    await page.evaluate(() => { MH.invalidate('funeral.'); MH.go('funeral'); });
+    await t.waitText(/Staff changed \d+ answers the family gave/);
+    await click('#main [data-act="fn_famReconf"]');
+    await click('[data-act="fn_famCreate"]');
+    await waitDlg(/nothing was sent/);
+    const tk2 = (await page.inputValue('#fn_flUrl')).split('#f/')[1];
+    const g3 = await page.evaluate(async (tk) => MH.db.q('FnFamilyGet', { h: await MH.pub.hash(tk) }, { org: false }), tk2);
+    if (!JSON.parse(g3.fnFamilyLinks[0].changedKeys || '[]').includes('f9')) throw new Error('changed value not highlighted for the family');
+    await page.keyboard.press('Escape');
     const ar = await t.q('AuditLog', { orgId: t.orgId, limit: 500 }); const au = ar.ok ? (ar.data.auditEvents || []) : [];
     if (au.length && !['family.link.open', 'family.form.confirm', 'family.link.revoke'].every((a) => au.some((e) => e.action === a))) throw new Error('family link access not audited');
   });

@@ -411,6 +411,10 @@ type FnCaseExtra @table(key: ["funeralCase"], plural: "fnCaseExtras") {
   edrsReadyAt: Timestamp
   edrsSignedAt: Timestamp
   edrsSignedBy: String
+  ghuslLead: String
+  wishes: Any
+  wishNotes: String
+  ownWashers: Boolean! @default(value: false)
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -444,8 +448,9 @@ type FnFacility @table(plural: "fnFacilities") {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
-# Fetal death under 20 weeks: a light record, not a full case (no fetal death registration under HSC §102950;
-# HSC §7054.3 governs disposition). disposition: burial | hospital | undecided. status: open | closed.
+# Unborn baby (fetal death). Under 20 weeks: no state steps (HSC §102950 applies from 20 weeks); a hospital letter is kept as a file.
+# 20 weeks or later: Certificate of Fetal Death steps (cfd*). disposition: family | hospital | undecided (older rows may say burial).
+# rites: the family's own choices {ghusl, kafan, salah, burial}. status: open | closed.
 type FnFetal @table(plural: "fnFetals") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
@@ -457,6 +462,10 @@ type FnFetal @table(plural: "fnFetals") {
   disposition: String!
   notes: String
   status: String!
+  rites: Any
+  cfdDoctor: Boolean! @default(value: false)
+  cfdRegistered: Boolean! @default(value: false)
+  cfdPermit: Boolean! @default(value: false)
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -469,6 +478,7 @@ type FnSetting @table(key: ["org"], plural: "fnSettings") {
   targetRegDays: Int! @default(value: 0)
   targetRetDays: Int! @default(value: 0)
   targetMedHours: Int! @default(value: 0)
+  ghuslPolicy: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -490,6 +500,7 @@ type FnFamilyLink @table(plural: "fnFamilyLinks") {
   signMethod: String
   signRef: String
   sigData: String
+  changedKeys: String
   confirmedAt: Timestamp
   appliedAt: Timestamp
   lastOpenedAt: Timestamp
