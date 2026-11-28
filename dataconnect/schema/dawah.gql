@@ -199,3 +199,16 @@ type DwPartnerContact @table {
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
 }
+
+# Literature planned for an outreach event (the "kit" to take). Planning does not move stock;
+# copies given out are recorded as DwStockMove rows (reason "distributed") when results are recorded.
+type DwCampaignItem @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  campaign: DwCampaign!
+  item: DwItem!
+  planned: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}

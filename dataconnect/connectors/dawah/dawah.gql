@@ -1,5 +1,5 @@
 # ───────────────────────── Dawah and outreach operations (prefix Dw) ─────────────────────────
-# view:   DwData (team, visit schedule without contact details, outreach, literature, partners)
+# view:   DwData (team, visit schedule without contact details, outreach and literature plans, literature, partners)
 # edit:   DwPrivate (visit contact details, new Muslim care records and follow-ups) and all writes
 # manage: DwDeleteConvert (remove a new Muslim's record on request); DwSeedDemo needs admin manage + a demo org
 # Public: DwPublicRequestVisit (insert only, status "new", validated vars, returns only the new id).
@@ -14,6 +14,7 @@ query DwData($orgId: UUID!) @auth(level: USER) {
   dwCampaigns(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: DESC}], limit: 5000) { id name kind startsAt location status conversations contacts shahadas notes lead { id } }
   dwItems(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind language lowAt active }
   dwStockMoves(where: {orgId: {eq: $orgId}}, orderBy: [{movedAt: DESC}], limit: 5000) { id qty reason movedAt note item { id } campaign { id } }
+  dwCampaignItems(where: {orgId: {eq: $orgId}}, limit: 5000) { id planned campaign { id } item { id } }
   dwPartners(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind contactName email phone website city notes status }
   dwPartnerContacts(where: {orgId: {eq: $orgId}}, orderBy: [{contactedAt: DESC}], limit: 5000) { id contactedAt method summary nextStep nextAt nextDone partner { id } }
 }
@@ -368,6 +369,71 @@ mutation DwMoveStock($orgId: UUID!, $itemId: UUID!, $qty: Int!, $reason: String!
   auditEvent_insert(data: {orgId: $orgId, module: "dawah", action: "stock.move", entity: "item", entityId_expr: "string(vars.itemId)", summary: $reason, actorEmail_expr: "auth.token.email"})
 }
 
+# ---------- Guided flows (wave 3 wizards) ----------
+# New Muslim intake wizard: consent, shahada record, privacy, optional same-gender mentor, needs, basics class and the
+# follow-up plan in ONE transaction. s1..s5 let check-ins whose date has already passed start as "skipped".
+mutation DwIntakeConvert($orgId: UUID!, $name: String!, $preferredName: String!, $gender: String!, $email: String!, $phone: String!, $contactPref: String!, $privacy: String!, $consent: Boolean!, $shahadaAt: Timestamp!, $witness1: String!, $witness2: String!, $source: String!, $notes: String!, $mentorId: UUID, $needs: [String!]!, $classStartedAt: Timestamp, $d1: Timestamp!, $d2: Timestamp!, $d3: Timestamp!, $d4: Timestamp!, $d5: Timestamp!, $s1: String!, $s2: String!, $s3: String!, $s4: String!, $s5: String!) @auth(expr: "vars.consent == true && vars.gender in ['b', 's'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.preferredName) <= 100 && size(vars.email) <= 200 && size(vars.phone) <= 40 && vars.contactPref in ['any', 'text', 'call', 'email', 'inperson'] && vars.privacy in ['open', 'discreet', 'private'] && (vars.privacy != 'private' || vars.contactPref != 'any') && vars.source in ['visit', 'booth', 'hotline', 'walkin', 'online', 'friend', 'other'] && size(vars.witness1) <= 100 && size(vars.witness2) <= 100 && size(vars.notes) <= 2000 && vars.needs.all(x, x in ['quran', 'clothes', 'rug', 'books', 'teacher', 'community', 'counsel', 'practical']) && [vars.s1, vars.s2, vars.s3, vars.s4, vars.s5].all(x, x in ['due', 'skipped'])") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "dawah"})
+      @check(expr: "this != null", message: "You do not have access to Dawah and outreach") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Dawah and outreach")
+    }
+    dwMembers(where: {id: {eq: $mentorId}, orgId: {eq: $orgId}, gender: {eq: $gender}, canMentor: {eq: true}, active: {eq: true}}, limit: 5000) @check(expr: "!has(vars.mentorId) || this.size() > 0", message: "Choose an active mentor of the same gender, or match one later") { id }
+  }
+  dwConvert_insert(data: {orgId: $orgId, name: $name, preferredName: $preferredName, gender: $gender, email: $email, phone: $phone, contactPref: $contactPref, privacy: $privacy,
+    consent: $consent, consentAt_expr: "request.time", shahadaAt: $shahadaAt, witness1: $witness1, witness2: $witness2, source: $source, status: "active", mentorId: $mentorId,
+    classStartedAt: $classStartedAt, lessonsDone: [], needs: $needs, needsMet: [], notes: $notes})
+  t1: dwTouch_insert(data: {orgId: $orgId, convertId_expr: "response.dwConvert_insert.id", step: "w1", dueAt: $d1, status: $s1, method: "", connected: "", note: ""})
+  t2: dwTouch_insert(data: {orgId: $orgId, convertId_expr: "response.dwConvert_insert.id", step: "m1", dueAt: $d2, status: $s2, method: "", connected: "", note: ""})
+  t3: dwTouch_insert(data: {orgId: $orgId, convertId_expr: "response.dwConvert_insert.id", step: "m3", dueAt: $d3, status: $s3, method: "", connected: "", note: ""})
+  t4: dwTouch_insert(data: {orgId: $orgId, convertId_expr: "response.dwConvert_insert.id", step: "m6", dueAt: $d4, status: $s4, method: "", connected: "", note: ""})
+  t5: dwTouch_insert(data: {orgId: $orgId, convertId_expr: "response.dwConvert_insert.id", step: "m12", dueAt: $d5, status: $s5, method: "", connected: "", note: ""})
+  auditEvent_insert(data: {orgId: $orgId, module: "dawah", action: "convert.create", entity: "convert", entityId_expr: "string(response.dwConvert_insert.id)", summary: "New Muslim record (intake)", actorEmail_expr: "auth.token.email"})
+}
+
+# Book a visit wizard (staff taking a call or email): saves the request and, when a guide and time are chosen,
+# schedules it in the same transaction. status "new" = keep as a request; "scheduled" needs a host and a time.
+mutation DwBookVisit($orgId: UUID!, $kind: String!, $groupName: String!, $groupSize: Int!, $ageGroup: String!, $preferredAt: Timestamp!,
+  $language: String!, $accessNeeds: String!, $message: String!, $contactName: String!, $email: String!, $phone: String!, $status: String!, $scheduledAt: Timestamp, $hostId: UUID)
+  @auth(expr: "vars.kind in ['school', 'interfaith', 'media', 'individual', 'group', 'other'] && vars.ageGroup in ['children', 'teens', 'adults', 'mixed'] && vars.groupSize >= 1 && vars.groupSize <= 500 && size(vars.contactName) >= 2 && size(vars.contactName) <= 100 && size(vars.email) <= 200 && size(vars.phone) <= 40 && (size(vars.email) > 0 || size(vars.phone) > 0) && size(vars.groupName) <= 120 && size(vars.language) <= 40 && size(vars.accessNeeds) <= 500 && size(vars.message) <= 1000 && ((vars.status == 'scheduled' && has(vars.hostId) && has(vars.scheduledAt)) || (vars.status == 'new' && !has(vars.hostId)))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "dawah"})
+      @check(expr: "this != null", message: "You do not have access to Dawah and outreach") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Dawah and outreach")
+    }
+    dwMembers(where: {id: {eq: $hostId}, orgId: {eq: $orgId}, active: {eq: true}, canGuide: {eq: true}}, limit: 5000) @check(expr: "!has(vars.hostId) || this.size() > 0", message: "Choose an active guide from your outreach team") { id }
+  }
+  dwVisit_insert(data: {orgId: $orgId, kind: $kind, groupName: $groupName, groupSize: $groupSize, ageGroup: $ageGroup, preferredAt: $preferredAt,
+    language: $language, accessNeeds: $accessNeeds, message: $message, contactName: $contactName, email: $email, phone: $phone, status: $status, scheduledAt: $scheduledAt, hostId: $hostId})
+  auditEvent_insert(data: {orgId: $orgId, module: "dawah", action: "visit.book", entity: "visit", entityId_expr: "string(response.dwVisit_insert.id)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+# Literature plan for an outreach event (plan an event wizard, and "Change literature").
+mutation DwAddPlanItem($orgId: UUID!, $campaignId: UUID!, $itemId: UUID!, $planned: Int!) @auth(expr: "vars.planned >= 1 && vars.planned <= 100000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "dawah"})
+      @check(expr: "this != null", message: "You do not have access to Dawah and outreach") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Dawah and outreach")
+    }
+    dwCampaigns(where: {id: {eq: $campaignId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This outreach event was not found in your organization") { id }
+    dwItems(where: {id: {eq: $itemId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This item was not found in your organization") { id }
+  }
+  dwCampaignItem_insert(data: {orgId: $orgId, campaignId: $campaignId, itemId: $itemId, planned: $planned})
+  auditEvent_insert(data: {orgId: $orgId, module: "dawah", action: "campaign.plan.add", entity: "campaign", entityId_expr: "string(vars.campaignId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation DwClearPlan($orgId: UUID!, $campaignId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "dawah"})
+      @check(expr: "this != null", message: "You do not have access to Dawah and outreach") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Dawah and outreach")
+    }
+    dwCampaigns(where: {id: {eq: $campaignId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This outreach event was not found in your organization") { id }
+  }
+  dwCampaignItem_deleteMany(where: {campaignId: {eq: $campaignId}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "dawah", action: "campaign.plan.clear", entity: "campaign", entityId_expr: "string(vars.campaignId)", actorEmail_expr: "auth.token.email"})
+}
+
 # ---------- Interfaith and community partners ----------
 mutation DwCreatePartner($orgId: UUID!, $name: String!, $kind: String!, $contactName: String!, $email: String!, $phone: String!, $website: String!, $city: String!, $notes: String!) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 160 && vars.kind in ['church', 'synagogue', 'temple', 'interfaith', 'school', 'university', 'civic', 'media', 'nonprofit', 'other'] && size(vars.contactName) <= 100 && size(vars.email) <= 200 && size(vars.phone) <= 40 && size(vars.website) <= 300 && size(vars.city) <= 100 && size(vars.notes) <= 2000") @transaction {
   query @redact {
@@ -467,6 +533,8 @@ mutation DwSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   s7: dwStockMove_insert(data: {orgId: $orgId, itemId_expr: "response.i3.id", qty: -180, reason: "distributed", movedAt_expr: "request.time - duration('720h')", note: "", campaignId_expr: "response.k1.id"})
   s8: dwStockMove_insert(data: {orgId: $orgId, itemId_expr: "response.i4.id", qty: 10, reason: "received", movedAt_expr: "request.time - duration('2400h')", note: ""})
   s9: dwStockMove_insert(data: {orgId: $orgId, itemId_expr: "response.i4.id", qty: -8, reason: "given", movedAt_expr: "request.time - duration('480h')", note: ""})
+  q1: dwCampaignItem_insert(data: {orgId: $orgId, campaignId_expr: "response.k2.id", itemId_expr: "response.i3.id", planned: 100})
+  q2: dwCampaignItem_insert(data: {orgId: $orgId, campaignId_expr: "response.k2.id", itemId_expr: "response.i2.id", planned: 5})
   p1: dwPartner_insert(data: {orgId: $orgId, name: "St. Mark Parish", kind: "church", contactName: "Rev. Paul Adams", email: "paul.adams@example.org", phone: "(408) 555-0181", website: "", city: "San Jose", notes: "Hosts a yearly interfaith Thanksgiving service.", status: "active"})
   p2: dwPartner_insert(data: {orgId: $orgId, name: "Temple Beth Shalom", kind: "synagogue", contactName: "Rabbi Sarah Klein", email: "sarah.klein@example.org", phone: "(408) 555-0182", website: "", city: "San Jose", notes: "", status: "active"})
   p3: dwPartner_insert(data: {orgId: $orgId, name: "County Interfaith Council", kind: "interfaith", contactName: "Maria Lopez", email: "maria.lopez@example.org", phone: "(408) 555-0183", website: "", city: "San Jose", notes: "Monthly council meeting, first Tuesday.", status: "active"})

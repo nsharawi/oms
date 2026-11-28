@@ -33,14 +33,16 @@ const SRC=['visit','booth','hotline','walkin','online','friend','other'];
 const CST=['active','paused','moved','lost'];
 
 /* ---------- state and data ---------- */
-const st=MH.state.dawah={tab:'visits',page:'main',cvId:null,vchip:'new',cchip:'due',ochip:'upcoming',rseg:'year',pq:'',f:{},redraw:null};
+const st=MH.state.dawah={tab:'visits',page:'main',cvId:null,vchip:'new',cchip:'due',ochip:'upcoming',rseg:'year',pq:'',f:{},redraw:null,last:{}};
 let cache=null;
-MH.onOrgChange(()=>{Object.assign(st,{tab:'visits',page:'main',cvId:null,vchip:'new',cchip:'due',ochip:'upcoming',pq:'',f:{},redraw:null});cache=null});
+/* st.last remembers the last choice in this session (host, event type and place, source, stock reason); cleared on organization switch */
+MH.onOrgChange(()=>{Object.assign(st,{tab:'visits',page:'main',cvId:null,vchip:'new',cchip:'due',ochip:'upcoming',pq:'',f:{},redraw:null,last:{}});cache=null;W_=null});
 const canE=()=>MH.can('dawah','edit');
 const canM=()=>MH.can('dawah','manage');
 const LD=()=>MH.loader('dawah.data',()=>MH.db.q('DwData',{}));
 const LP=()=>canE()?MH.loader('dawah.private',()=>MH.db.q('DwPrivate',{})):null;
-const EMPTY={members:[],visits:[],camps:[],items:[],moves:[],partners:[],pcs:[],cv:[],touches:[],priv:false};
+const EMPTY={members:[],visits:[],camps:[],items:[],moves:[],plan:[],partners:[],pcs:[],cv:[],touches:[],priv:false};
+let W_=null;/* the wizard currently open (its own controls act on it) */
 let M=EMPTY;
 function sync(){const a=LD(),p=LP();if(!a.data){M=cache?cache.m:EMPTY;return null}const pd=p&&p.data;
  if(cache&&cache.a===a.data&&cache.p===pd){M=cache.m;return M}
@@ -52,6 +54,7 @@ function sync(){const a=LD(),p=LP();if(!a.data){M=cache?cache.m:EMPTY;return nul
  m.camps=d.dwCampaigns.map(c=>({id:c.id,name:c.name,kind:c.kind,at:TS(c.startsAt),loc:c.location||'',status:c.status,conv:c.conversations,cont:c.contacts,shah:c.shahadas,notes:c.notes||'',lead:c.lead?c.lead.id:''}));
  m.moves=d.dwStockMoves.map(x=>({id:x.id,item:x.item.id,qty:x.qty,reason:x.reason,at:TS(x.movedAt),note:x.note||'',camp:x.campaign?x.campaign.id:''}));
  const oh={};m.moves.forEach(x=>oh[x.item]=(oh[x.item]||0)+x.qty);
+ m.plan=(d.dwCampaignItems||[]).map(x=>({id:x.id,camp:x.campaign.id,item:x.item.id,qty:x.planned}));
  m.items=d.dwItems.map(i=>({id:i.id,name:i.name,kind:i.kind,lang:i.language||'',low:i.lowAt,active:!!i.active,onHand:oh[i.id]||0}));
  m.partners=d.dwPartners.map(x=>({id:x.id,name:x.name,kind:x.kind,contact:x.contactName||'',email:x.email||'',ph:x.phone||'',web:x.website||'',city:x.city||'',notes:x.notes||'',status:x.status}));
  m.pcs=d.dwPartnerContacts.map(x=>({id:x.id,partner:x.partner.id,at:TS(x.contactedAt),method:x.method,summary:x.summary,next:x.nextStep||'',nextAt:TS(x.nextAt),nextDone:!!x.nextDone}));
@@ -95,6 +98,8 @@ const SEG=(cur,keys,act,pre)=>`<div class="seg">${keys.map(k=>`<button class="st
 const MINI=a=>`<div class="mini-stats dw_mini">${a.map(([v,l])=>`<div><b class="num">${v}</b><span>${esc(l)}</span></div>`).join('')}</div>`;
 const bar=(a,b)=>`<div class="bar"><i style="width:${b?Math.min(100,a/b*100):0}%"></i></div>`;
 const EV=(icon,tk,sk,btn='')=>MH.emptyView(icon,t(tk),sk?t(sk):'',btn?`<div style="margin-top:12px">${btn}</div>`:'');
+/* empty states also show the Get started checklist (it hides itself when done or dismissed) */
+const EVO=(...a)=>(canE()?MH.onboardingCard('dawah'):'')+EV(...a);
 const BTN=(act,ic,lk,data,cls='filled')=>`<button class="btn ${cls} has-icon st" data-act="${act}" ${dataAttrs(data||{})}>${ms(ic)}${t(lk)}</button>`;
 const NOTE=(ic,txt,cls='')=>`<div class="phone-note dw_note ${cls}">${ms(ic)}<div class="t-body-m">${txt}</div></div>`;
 const TAG=(tone,txt,ic)=>`<span class="tag ${tone}">${ic?ms(ic):''}${esc(txt)}</span>`;
@@ -119,9 +124,9 @@ const mOpts=(list,blank)=>[...(blank?[['',blank]]:[]),...list.map(x=>[x.id,x.n])
 
 /* ---------- views ---------- */
 const TABS=()=>['visits',...(canE()?['care']:[]),'outreach','lit','partners','team','reports'];
-const DESK={care:['person_add','dw_cv_new','dw_cvnew',1],outreach:['add','dw_c_new','dw_campnew',1],lit:['add','dw_i_new','dw_itemnew',1],partners:['add_business','dw_p_new','dw_partnew',1],team:['person_add','dw_m_new','dw_memnew',1]};
+const DESK={visits:['event_available','dw_wz_visit_t','dw_visitnew',1],care:['person_add','dw_cv_new','dw_cvnew',1],outreach:['add','dw_c_new','dw_campnew',1],lit:['add','dw_i_new','dw_itemnew',1],partners:['add_business','dw_p_new','dw_partnew',1],team:['person_add','dw_m_new','dw_memnew',1]};
 const deskAct=k=>{const d=DESK[k];return d&&(!d[3]||canE())?d:null};
-function view(){const a=LD(),p=LP();
+function view(){const a=LD(),p=LP();setTimeout(repaintWf,0);
  if(a.status==='error'&&!a.data)return'<div class="dw_root">'+deptHead(H1(t('mod_dawah')),'go','departments')+MH.errorView(a.error,'dw_retry')+'</div>';
  if(!a.data||(p&&!p.data&&p.status==='loading'))return'<div class="dw_root">'+deptHead(H1(t('mod_dawah')),'go','departments')+MH.loadingView()+'</div>';
  sync();
@@ -136,7 +141,7 @@ function view(){const a=LD(),p=LP();
 
 /* Visits */
 function visitsTab(){const portal=`<div class="card dw_portal"><span class="lead sq pri">${ms('public')}</span><div class="grow"><div class="t-title-m">${t('dw_portal_t')}</div><div class="t-body-m muted">${t('dw_portal_s')}</div></div><button class="btn tonal has-icon st" data-act="dw_req">${ms('edit_note')}${t('dw_req_open')}</button></div>`;
- if(!M.visits.length)return portal+EV('tour','dw_e_visits','dw_e_visits_s');
+ if(!M.visits.length)return portal+EVO('tour','dw_e_visits','dw_e_visits_s',canE()?BTN('dw_visitnew','event_available','dw_wz_visit_t'):'');
  const F={new:v=>v.status==='new',scheduled:v=>v.status==='scheduled',done:v=>v.status==='done',closed:v=>['declined','cancelled'].includes(v.status)};
  const cnt={new:M.visits.filter(F.new).length,scheduled:M.visits.filter(F.scheduled).length};
  let list=M.visits.filter(F[st.vchip]||F.new);
@@ -151,7 +156,7 @@ function visitRow(v){const w=vWhen(v),ed=canE();const late=v.status==='new'&&v.p
 
 /* New Muslim care */
 function careTab(){const banner=NOTE('lock',t('dw_care_priv'));
- if(!M.cv.length)return banner+EV('volunteer_activism','dw_e_cv','dw_e_cv_s',BTN('dw_cvnew','person_add','dw_cv_new'));
+ if(!M.cv.length)return banner+EVO('volunteer_activism','dw_e_cv','dw_e_cv_s',BTN('dw_cvnew','person_add','dw_cv_new'));
  const F={due:null,active:c=>c.status==='active',nomentor:c=>c.status==='active'&&!c.mentor,all:()=>true};
  const due=dueTouches();const cnt={due:due.length,nomentor:M.cv.filter(F.nomentor).length};
  let body;
@@ -195,10 +200,11 @@ function personPage(){const c=cv(st.cvId);const m=mem(c.mentor);const ed=canE();
   ${ed?`<div class="btn-row dw_mt">${BTN('dw_needs','checklist','dw_update_needs',{id:c.id},'tonal')}</div>`:''}</section></div>
  <section class="section"><div class="section-h"><h2 class="t-title-m dw_h">${t('dw_sec_follow')}</h2>${ed?BTN('dw_addtouch','add','dw_add_touch',{id:c.id},'text'):''}</div>
   <p class="t-body-m muted">${t('dw_follow_h')}</p><div class="list">${c.touches.slice().sort((a,b)=>a.due-b.due).map(x=>touchRow(x,false)).join('')}</div></section>
+ <section class="section">${recCards('convert',c.id,cvLabel(c),{title:t('dw_files_cv'),sensitive:true})}</section>
  ${canM()?`<section class="section"><div class="card outlined"><div class="t-title-s">${t('dw_remove_t')}</div><p class="t-body-m muted">${t('dw_remove_s')}</p>${BTN('dw_cvdel','delete','dw_remove_btn',{id:c.id},'outlined')}</div></section>`:''}</div>`}
 
 /* Outreach events */
-function outreachTab(){if(!M.camps.length)return EV('campaign','dw_e_camps','dw_e_camps_s',canE()?BTN('dw_campnew','add','dw_c_new'):'');
+function outreachTab(){if(!M.camps.length)return EVO('campaign','dw_e_camps','dw_e_camps_s',canE()?BTN('dw_campnew','add','dw_c_new'):'');
  const F={upcoming:c=>c.status==='planned',past:c=>c.status!=='planned',all:()=>true};
  const list=M.camps.filter(F[st.ochip]||F.all).sort((a,b)=>st.ochip==='upcoming'?a.at-b.at:b.at-a.at);
  return`<div class="chips" role="group" aria-label="${t('dw_filter')}">${CHIPS(st.ochip,Object.keys(F),'dw_ochip','dw_oc_')}</div><div class="dw_grid" style="margin-top:12px">${list.map(campCard).join('')||`<div class="empty">${t('dw_none_here')}</div>`}</div>`}
@@ -209,20 +215,20 @@ function campCard(c){const out=M.moves.filter(x=>x.camp===c.id&&OUT_R.includes(x
  <div class="dw_tags">${past?TAG('warn',t('dw_add_results')):TAG(c.status==='done'?'ok':c.status==='planned'?'info':'neutral',t('dw_os_'+c.status))}</div></button>`}
 
 /* Literature */
-function litTab(){if(!M.items.length)return EV('menu_book','dw_e_items','dw_e_items_s',canE()?BTN('dw_itemnew','add','dw_i_new'):'');
+function litTab(){if(!M.items.length)return EVO('menu_book','dw_e_items','dw_e_items_s',canE()?BTN('dw_itemnew','add','dw_i_new'):'');
  const lows=M.items.filter(low);const ed=canE();const act=M.items.filter(i=>i.active);
- return(lows.length?NOTE('warning',esc(t('dw_low_banner',{n:lows.length})),'dw_warn'):'')+`<div class="list">${act.concat(M.items.filter(i=>!i.active)).map(i=>`<div class="li dw_mrow"><button class="dw_rowbtn st" data-act="dw_item" data-id="${i.id}"><span class="lead sq ter">${ms(IK[i.kind][0])}</span><span class="grow"><div class="t-body-l">${esc(i.name)}</div><div class="t-body-m muted">${esc([L(IK[i.kind][1]),i.lang].filter(Boolean).join(' · '))}</div></span></button>
+ return(lows.length?NOTE('warning',esc(t('dw_low_banner',{n:lows.length})),'dw_warn'):'')+(ed&&act.length>1?`<div class="btn-row dw_bar">${BTN('dw_recv','local_shipping','dw_recv_t',{},'tonal')}</div>`:'')+`<div class="list">${act.concat(M.items.filter(i=>!i.active)).map(i=>`<div class="li dw_mrow"><button class="dw_rowbtn st" data-act="dw_item" data-id="${i.id}"><span class="lead sq ter">${ms(IK[i.kind][0])}</span><span class="grow"><div class="t-body-l">${esc(i.name)}</div><div class="t-body-m muted">${esc([L(IK[i.kind][1]),i.lang].filter(Boolean).join(' · '))}</div></span></button>
  <span class="dw_act"><span class="dw_qty num ${low(i)?'bad':''}">${num(i.onHand)}</span>${!i.active?TAG('neutral',t('dw_inactive')):low(i)?TAG('bad',t('dw_low')):''}${ed&&i.active?IB('dw_move','remove',t('dw_stock_out'),{id:i.id,dir:'out'})+IB('dw_move','add',t('dw_stock_in'),{id:i.id,dir:'in'}):''}</span></div>`).join('')}</div>
  <section class="section"><div class="section-h"><h2 class="t-title-m dw_h">${t('dw_recent_moves')}</h2></div>${M.moves.length?`<div class="list">${M.moves.slice(0,15).map(x=>{const i=item(x.item)||{name:''};const c=camp(x.camp);return`<div class="li"><span class="lead ${x.qty>0?'pri':'lo'}">${ms(x.qty>0?'south_west':'north_east')}</span><span class="grow"><div class="t-body-l">${esc(i.name)}</div><div class="t-body-m muted num">${esc([t('dw_r_'+x.reason),fDay(x.at),c?c.name:'',x.note].filter(Boolean).join(' · '))}</div></span><span class="t-label-l num">${x.qty>0?'+':'−'}${num(Math.abs(x.qty))}</span></div>`}).join('')}</div>`:`<div class="empty">${t('dw_no_moves')}</div>`}</section>`}
 
 /* Partners */
-function partnersTab(){if(!M.partners.length)return EV('handshake','dw_e_partners','dw_e_partners_s',canE()?BTN('dw_partnew','add_business','dw_p_new'):'');
+function partnersTab(){if(!M.partners.length)return EVO('handshake','dw_e_partners','dw_e_partners_s',canE()?BTN('dw_partnew','add_business','dw_p_new'):'');
  const ns=nextSteps();
  return(ns.length?`<section><div class="section-h"><h2 class="t-title-m dw_h">${t('dw_next_steps')}</h2></div><div class="list">${ns.map(c=>{const p=partner(c.partner)||{name:''};const od=c.nextAt<today();return`<div class="li dw_mrow"><button class="dw_rowbtn st" data-act="dw_partner" data-id="${c.partner}"><span class="lead sq md">${ms('flag')}</span><span class="grow"><div class="t-body-l">${esc(c.next)}</div><div class="t-body-m muted">${esc(p.name)}</div></span></button><span class="dw_act">${TAG(od?'bad':'warn',od?t('dw_overdue'):t('dw_due_d',{d:fDay(c.nextAt)}))}${canE()?`<button class="btn text st" data-act="dw_nsdone" data-id="${c.id}">${t('dw_mark_done')}</button>`:''}</span></div>`}).join('')}</div></section>`:'')+
  `<section class="${ns.length?'section':''}"><div class="list">${M.partners.slice().sort((a,b)=>(a.status>b.status)-(a.status<b.status)||a.name.localeCompare(b.name)).map(p=>{const last=M.pcs.find(c=>c.partner===p.id);return`<button class="li st" data-act="dw_partner" data-id="${p.id}"><span class="lead sq ter">${ms(PK[p.kind][0])}</span><span class="grow"><div class="t-body-l">${esc(p.name)}</div><div class="t-body-m muted">${esc([L(PK[p.kind][1]),p.contact,last?t('dw_last_contact',{d:fDay(last.at)}):t('dw_never_contacted')].filter(Boolean).join(' · '))}</div></span>${p.status==='inactive'?TAG('neutral',t('dw_inactive')):''}</button>`}).join('')}</div></section>`}
 
 /* Team */
-function teamTab(){if(!M.members.length)return EV('badge','dw_e_team','dw_e_team_s',canE()?BTN('dw_memnew','person_add','dw_m_new'):'');
+function teamTab(){if(!M.members.length)return EVO('badge','dw_e_team','dw_e_team_s',canE()?BTN('dw_memnew','person_add','dw_m_new'):'');
  return`<p class="t-body-m muted" style="margin-top:0">${t('dw_team_h')}</p><div class="list">${M.members.slice().sort((a,b)=>(b.active-a.active)||a.n.localeCompare(b.n)).map(x=>`<button class="li st" data-act="dw_mem" data-id="${x.id}">${AV(x.n)}<span class="grow"><div class="t-body-l">${esc(x.n)}</div><div class="t-body-m muted">${esc([x.lang,x.ph].filter(Boolean).join(' · ')||'—')}</div><div class="skills">${TAG('neutral',t(x.g==='b'?'dw_brother':'dw_sister'))}${x.guide?TAG('info',t('dw_guide')):''}${x.mentor?TAG('info',t('dw_mentor')):''}${x.active?'':TAG('neutral',t('dw_inactive'))}</div></span>${M.priv&&x.mentor?`<span class="t-label-m muted num">${t('dw_mentees_n',{n:menteeN(x.id)})}</span>`:''}</button>`).join('')}</div>`}
 
 /* Reports */
@@ -241,7 +247,7 @@ function reportsTab(){const p=st.rseg;const done=M.visits.filter(v=>v.status==='
  <p class="t-body-s muted">${t('dw_rp_def')}</p>`}
 
 /* ---------- dialogs ---------- */
-function confirmDlg(title,body,btn,act,data){st.redraw=null;openDlg(head(esc(title))+`<div class="dlg-body dw_db"><p class="t-body-l" style="margin:0">${esc(body)}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('dw_keep')}</button><button class="btn filled st" data-act="${act}" ${dataAttrs(data)}>${esc(btn)}</button></div>`)}
+function confirmDlg(title,body,btn,act,data,cancel){st.redraw=null;openDlg(head(esc(title))+`<div class="dlg-body dw_db"><p class="t-body-l" style="margin:0">${esc(body)}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${esc(cancel||t('dw_keep'))}</button><button class="btn filled st" data-act="${act}" ${dataAttrs(data)}>${esc(btn)}</button></div>`)}
 
 /* Public visit request form: the same insert-only operation the masjid's public link uses */
 function reqDlg(e={}){st.redraw=()=>reqDlg(e);const f=st.f;
@@ -270,7 +276,7 @@ function visitDlg(id){const v=visit(id);if(!v)return closeDlg();st.redraw=null;c
  ${M.priv?kv('contact_mail',t('dw_contact'),esc([v.contact,v.email,v.ph].filter(Boolean).join(' · ')))+(v.access?kv('accessible',t('dw_access'),esc(v.access)):'')+(v.msg?kv('chat',t('dw_message'),esc(v.msg)):'')+(v.outcome?kv('summarize',t('dw_outcome'),esc(v.outcome)):'')
   +(v.fuDone?kv('mark_chat_read',t('dw_followup'),esc(fDay(v.fuDone)+(v.fuNote?' · '+v.fuNote:''))):v.fuOk&&v.fuOn?kv('schedule',t('dw_followup'),esc(t('dw_due_d',{d:fDay(v.fuOn)}))):'')
   :NOTE('lock',esc(t('dw_contact_locked')))}
- <div class="t-body-s muted dw_mt">${esc(t('dw_received_on',{d:fDay(v.created)}))}</div></div>
+ <div class="t-body-s muted dw_mt">${esc(t('dw_received_on',{d:fDay(v.created)}))}</div>${recCards('visit',v.id,(v.group||L(VK[v.kind][1]))+' · '+fDay(w),{title:t('dw_files_visit'),sensitive:true})}</div>
  <div class="dlg-foot">${acts||`<button class="btn filled st" data-act="closeDlg">${t('dw_done')}</button>`}</div>`)}
 function schedDlg(id,e={}){const v=visit(id);st.redraw=()=>schedDlg(id,e);const guides=M.members.filter(x=>x.active&&x.guide);
  openDlg(head(t('dw_schedule_t'))+`<div class="dlg-body dw_db"><div class="phone-note"><span class="ms">${VK[v.kind][0]}</span><div><div class="t-title-s">${esc(vTitle(v))}</div><div class="t-body-m muted num">${esc(t('dw_people_n',{n:v.size}))} · ${esc(t('dw_asked_for',{d:fFull(v.pref)+' · '+fTime(v.pref)}))}</div></div></div>
@@ -367,7 +373,7 @@ function partnerDlg(id){const p=partner(id);if(!p)return closeDlg();st.redraw=nu
  openDlg(head(esc(p.name))+`<div class="dlg-body dw_db"><div class="dw_tags" style="margin-bottom:8px">${TAG('neutral',L(PK[p.kind][1]))}${p.status==='inactive'?TAG('neutral',t('dw_inactive')):''}</div>
  ${kv('person',t('dw_contact_person'),esc(p.contact||'—'))}${kv('call',t('dw_phone'),esc(p.ph||'—'))}${kv('mail',t('dw_email'),esc(p.email||'—'))}${p.web?kv('language',t('dw_website'),esc(p.web)):''}${p.city?kv('location_on',t('dw_city'),esc(p.city)):''}${p.notes?kv('notes',t('dw_notes'),esc(p.notes)):''}
  <div class="section-h dw_mt2"><h3 class="t-title-s dw_h">${t('dw_contact_log')}</h3></div>
- <div class="list">${log.map(c=>`<div class="li"><span class="lead sq lo">${ms('history')}</span><span class="grow"><div class="t-body-l">${esc(c.summary)}</div><div class="t-body-m muted num">${esc([L(PM[c.method]),fDay(c.at),c.next?t('dw_next_x',{s:c.next})+(c.nextAt?' · '+fDay(c.nextAt):''):''].filter(Boolean).join(' · '))}</div></span>${c.next?TAG(c.nextDone?'ok':'warn',t(c.nextDone?'dw_done_tag':'dw_open_tag')):''}</div>`).join('')||`<div class="empty">${t('dw_never_contacted')}</div>`}</div></div>
+ <div class="list">${log.map(c=>`<div class="li"><span class="lead sq lo">${ms('history')}</span><span class="grow"><div class="t-body-l">${esc(c.summary)}</div><div class="t-body-m muted num">${esc([L(PM[c.method]),fDay(c.at),c.next?t('dw_next_x',{s:c.next})+(c.nextAt?' · '+fDay(c.nextAt):''):''].filter(Boolean).join(' · '))}</div></span>${c.next?TAG(c.nextDone?'ok':'warn',t(c.nextDone?'dw_done_tag':'dw_open_tag')):''}</div>`).join('')||`<div class="empty">${t('dw_never_contacted')}</div>`}</div>${recCards('partner',id,p.name,{title:t('dw_files_partner')})}</div>
  <div class="dlg-foot">${ed?`<button class="btn text st" data-act="dw_partedit" data-id="${id}">${t('dw_edit')}</button><button class="btn filled has-icon st" data-act="dw_log" data-id="${id}">${ms('add_comment')}${t('dw_log_contact')}</button>`:`<button class="btn filled st" data-act="closeDlg">${t('dw_done')}</button>`}</div>`)}
 function partEditDlg(id,e={}){st.redraw=()=>partEditDlg(id,e);
  openDlg(head(t(id?'dw_p_edit':'dw_p_new'))+`<div class="dlg-body dw_db"><div class="form">${tf('name',t('dw_p_name'),{err:e.name,a:'data-autofocus'})}${sel('kind',t('dw_kind'),Object.keys(PK).map(k=>[k,L(PK[k][1])]))}
@@ -389,10 +395,194 @@ function memView(id){const x=mem(id);st.redraw=null;const ms_=M.priv?M.cv.filter
  ${M.priv&&x.mentor?kv('volunteer_activism',t('dw_mentees'),esc(ms_.map(cvName).join(' · ')||t('dw_none_yet'))):''}</div>
  <div class="dlg-foot">${canE()?`<button class="btn filled st" data-act="dw_memedit" data-id="${id}">${t('dw_edit')}</button>`:`<button class="btn filled st" data-act="closeDlg">${t('dw_done')}</button>`}</div>`)}
 
+/* ---------- guided flows (MH.wizard) ----------
+   New Muslim intake follows the order convert-care programs use (ICNA WhyIslam / New Muslim Care, the Embrace and
+   GainPeace mentoring guides): ask consent first, record the shahada, agree privacy and contact, match a same-gender
+   mentor, then set the follow-up plan. Book a visit follows tour-booking flows (who, group, time and guide, review).
+   Plan an outreach event and Record results follow event-kit check-out and check-in (plan what to take, then
+   reconcile what was given). */
+const WF_=(id,lbl,o={})=>MH.field({id:'dw_w_'+id,label:lbl,...o});
+const wv=id=>MH.val('dw_w_'+id);
+const wErr=e=>e?`<div class="t-body-s dw_errt" role="alert">${esc(e)}</div>`:'';
+const segW=(g,items,lbl,v,err)=>`<div><div class="t-label-l dw_flbl">${esc(lbl)}</div><div class="seg full" role="radiogroup" aria-label="${esc(lbl)}">${items.map(([k,l])=>`<button type="button" class="st ${v[g]===k?'on':''}" role="radio" aria-checked="${v[g]===k}" data-act="dw_wseg" data-g="${g}" data-k="${k}">${v[g]===k?ms('check'):''}${esc(l)}</button>`).join('')}</div>${wErr(err)}</div>`;
+const chipW=(g,items,lbl,v)=>`<div><div class="t-label-l dw_flbl">${esc(lbl)}</div><div class="chips dw_wrap">${items.map(([k,l])=>{const on=(v[g]||[]).includes(k);return`<button type="button" class="chip st ${on?'on':''}" data-act="dw_wtog" data-g="${g}" data-k="${k}" aria-pressed="${on}">${on?ms('check'):''}${esc(l)}</button>`}).join('')}</div></div>`;
+const swW=(g,lbl,sub,v)=>`<div class="switch-row"><div><div class="t-body-l">${esc(lbl)}</div>${sub?`<div class="t-body-s muted">${esc(sub)}</div>`:''}</div><button type="button" class="switch ${v[g]?'on':''}" role="switch" aria-checked="${!!v[g]}" data-act="dw_wsw" data-g="${g}" aria-label="${esc(lbl)}"></button></div>`;
+const openW=w=>{W_=w;w.open();return w};
+const guidesByLoad=()=>M.members.filter(x=>x.active&&x.guide).map(x=>({x,n:M.visits.filter(y=>y.host===x.id&&y.status==='scheduled'&&y.sched>=today()).length})).sort((a,b)=>a.n-b.n||a.x.n.localeCompare(b.x.n));
+const planDates=sh=>CADENCE.map(([k,fn])=>({k,d:fn(sh)}));
+
+/* 1. New Muslim intake */
+function intakeWizard(){const sid=st.last.src||'visit';
+ return MH.wizard({id:'dawah.intake',title:t('dw_cv_new'),finishLabel:t('dw_cv_save'),
+  initial:{consent:false,name:'',pn:'',g:'',sh:iso(today()),w1:'',w2:'',src:sid,priv:'discreet',pref:'any',ph:'',email:'',notes:'',mentor:'',needs:[],cls:false,clsAt:iso(today()),skipPast:true},
+  steps:[
+   {id:'consent',title:t('dw_wz_consent'),sub:t('dw_cv_intro'),
+    render:(v,e)=>`${NOTE('lock',esc(t('dw_wz_consent_h')))}<div class="dw_consent ${e.consent?'err':''}"><button type="button" class="check-row st" data-act="dw_wsw" data-g="consent" role="checkbox" aria-checked="${!!v.consent}" data-autofocus><span class="cb ${v.consent?'on':''}">${v.consent?ms('check'):''}</span><span class="t-body-m">${t('dw_consent_ok')}</span></button>${wErr(e.consent)}</div>`,
+    validate:v=>v.consent?null:{consent:t('dw_e_consent')},
+    summary:v=>[[t('dw_consent'),esc(t('dw_wz_consent_yes'))],[t('dw_wz_consent_note'),esc(t('dw_wz_consent_note_v'))]]},
+   {id:'record',title:t('dw_sec_record'),
+    render:(v,e)=>WF_('name',t('dw_full_name'),{value:v.name,err:e.name,autofocus:true,attrs:'autocomplete="off" maxlength="100"'})+
+     WF_('pn',t('dw_pref_name_opt'),{value:v.pn,help:t('dw_pref_name_h'),attrs:'maxlength="100"'})+
+     segW('g',[['b',t('dw_brother')],['s',t('dw_sister')]],t('dw_gender'),v,e.g)+
+     WF_('sh',t('dw_shahada_date'),{kind:'date',value:v.sh,err:e.sh,attrs:`max="${iso(today())}"`})+
+     `<div class="row2">${WF_('w1',t('dw_witness1'),{value:v.w1,attrs:'maxlength="100"'})}${WF_('w2',t('dw_witness2'),{value:v.w2,attrs:'maxlength="100"'})}</div><div class="t-body-s muted">${t('dw_witness_h')}</div>`+
+     WF_('src',t('dw_source'),{kind:'select',value:v.src,options:SRC.map(k=>[k,t('dw_src_'+k)])}),
+    read:()=>({name:wv('name'),pn:wv('pn'),sh:wv('sh'),w1:wv('w1'),w2:wv('w2'),src:wv('src')}),
+    validate:v=>{const e={};const sh=pISO(v.sh);if((v.name||'').length<2)e.name=t('dw_e_name');if(!['b','s'].includes(v.g))e.g=t('dw_e_gender');if(!sh)e.sh=t('dw_e_date');else if(sh>new Date(+today()+DAYMS))e.sh=t('dw_e_past');return e},
+    summary:v=>[[t('dw_full_name'),esc(v.name)+(v.pn?' · '+esc(v.pn):'')],[t('dw_gender'),esc(t(v.g==='b'?'dw_brother':v.g==='s'?'dw_sister':'dw_none_yet'))],[t('dw_shahada_date'),esc(pISO(v.sh)?fFull(pISO(v.sh)):'')],[t('dw_witnesses'),esc([v.w1,v.w2].filter(Boolean).join(' · '))],[t('dw_source'),esc(t('dw_src_'+v.src))]]},
+   {id:'privacy',title:t('dw_wz_privacy'),sub:t('dw_wz_privacy_s'),
+    render:(v,e)=>segW('priv',PRIV.map(k=>[k,t('dw_priv_'+k)]),t('dw_privacy'),v)+`<div class="t-body-s muted">${esc(t('dw_priv_'+v.priv+'_h'))}</div>`+
+     WF_('pref',t('dw_contact_pref'),{kind:'select',value:v.pref,err:e.pref,options:PREF.map(k=>[k,t('dw_pref_'+k)]),help:v.priv==='private'?t('dw_wz_pref_private'):''})+
+     `<div class="row2">${WF_('ph',t('dw_phone_opt'),{kind:'tel',value:v.ph,err:e.ph,attrs:'autocomplete="off"'})}${WF_('email',t('dw_email_opt'),{kind:'email',value:v.email,err:e.email,attrs:'autocomplete="off"'})}</div>`+
+     WF_('notes',t('dw_notes_opt'),{kind:'textarea',value:v.notes,help:t('dw_notes_h'),attrs:'maxlength="2000"'}),
+    read:()=>({pref:wv('pref'),ph:wv('ph'),email:wv('email'),notes:wv('notes')}),
+    validate:v=>{const e={};if(v.priv==='private'&&v.pref==='any')e.pref=t('dw_e_pref_private');if(v.email&&!emailOk(v.email))e.email=t('dw_e_email');if(!phoneOk(v.ph))e.ph=t('dw_e_phone');
+     if(v.pref==='text'||v.pref==='call'){if(!v.ph)e.ph=t('dw_e_need_phone')}if(v.pref==='email'&&!v.email)e.email=t('dw_e_need_email');return e},
+    summary:v=>[[t('dw_privacy'),esc(t('dw_priv_'+v.priv))],[t('dw_contact_pref'),esc(t('dw_pref_'+v.pref))],[t('dw_contact'),esc([v.ph,v.email].filter(Boolean).join(' · '))],[t('dw_notes'),esc(v.notes)]]},
+   {id:'mentor',title:t('dw_sec_mentor'),sub:t('dw_wz_mentor_s'),
+    render:(v,e)=>{const cand=M.members.filter(x=>x.active&&x.mentor&&x.g===v.g).map(x=>({x,n:menteeN(x.id)})).sort((a,b)=>a.n-b.n||a.x.n.localeCompare(b.x.n));
+     const opt=(id,title,sub,av)=>`<button type="button" class="li st dw_pick ${v.mentor===id?'on':''}" role="radio" aria-checked="${v.mentor===id}" data-act="dw_wpick" data-k="${id}">${av}<span class="grow"><div class="t-body-l">${esc(title)}</div><div class="t-body-m muted">${esc(sub)}</div></span>${v.mentor===id?ms('check_circle','fill dw_pickic'):''}</button>`;
+     return NOTE('wc',esc(t(v.g==='b'?'dw_match_rule_b':'dw_match_rule_s')))+`<div class="list" role="radiogroup" aria-label="${esc(t('dw_sec_mentor'))}">${cand.map(({x,n})=>opt(x.id,x.n,[x.lang,t('dw_mentees_n',{n})].filter(Boolean).join(' · '),AV(x.n))).join('')}${opt('',t('dw_wz_later'),cand.length?t('dw_wz_later_s'):t(v.g==='b'?'dw_no_mentor_b':'dw_no_mentor_s2'),`<span class="lead sq lo">${ms('schedule')}</span>`)}</div>${wErr(e.mentor)}`},
+    validate:v=>{if(!v.mentor)return null;const x=mem(v.mentor);return x&&x.g===v.g&&x.active&&x.mentor?null:{mentor:t('dw_e_mentor')}},
+    summary:v=>[[t('dw_wz_matched'),esc(v.mentor?mn(v.mentor):t('dw_wz_later'))]]},
+   {id:'plan',title:t('dw_sec_follow'),sub:t('dw_follow_h'),
+    render:(v,e)=>{const sh=pISO(v.sh)||today();const ds=planDates(sh);const past=ds.filter(x=>x.d<today()).length;
+     return`<div class="list dw_plan">${ds.map(x=>{const p=x.d<today();return`<div class="li dw_flat">${DB(x.d)}<span class="grow"><div class="t-body-l">${E(STEPS[x.k])}</div><div class="t-body-m muted">${esc(p?(v.skipPast?t('dw_wz_will_skip'):t('dw_overdue')):v.mentor?t('dw_mentor_x',{n:mn(v.mentor)}):t('dw_no_mentor'))}</div></span></div>`}).join('')}</div>`+
+      (past?swW('skipPast',t('dw_wz_skip_past',{n:past}),t('dw_wz_skip_past_h'),v):'')+
+      chipW('needs',Object.keys(NEEDS).map(k=>[k,L(NEEDS[k])]),t('dw_needs_has'),v)+
+      swW('cls',t('dw_enrolled'),t('dw_enrolled_h'),v)+(v.cls?WF_('clsAt',t('dw_class_start'),{kind:'date',value:v.clsAt,err:e.clsAt}):'')},
+    read:v=>({clsAt:v.cls?(wv('clsAt')??v.clsAt):v.clsAt}),
+    validate:v=>v.cls&&!pISO(v.clsAt)?{clsAt:t('dw_e_date')}:null,
+    summary:v=>{const sh=pISO(v.sh)||today();const ds=planDates(sh);const nx=ds.find(x=>x.d>=today());const past=ds.filter(x=>x.d<today()).length;
+     return[[t('dw_wz_checkins'),esc(t('dw_wz_checkins_n',{n:5-(v.skipPast?past:0)})+(nx?' · '+t('dw_wz_next',{d:fFull(nx.d)}):''))],[t('dw_needs_has'),esc((v.needs||[]).map(k=>L(NEEDS[k])).join(' · '))],[t('dw_sec_class'),esc(v.cls?t('dw_wz_class_from',{d:fFull(pISO(v.clsAt)||today())}):t('dw_class_not'))]]}}],
+  review:{render:v=>v.priv!=='open'?NOTE('lock',`<b>${esc(t('dw_priv_'+v.priv))}.</b> ${esc(t('dw_priv_'+v.priv+'_h'))}`,'dw_warn'):''},
+  onFinish:async(v,btn)=>{const sh=pISO(v.sh);const ds=planDates(sh);const vars={name:v.name,preferredName:v.pn||'',gender:v.g,email:v.email||'',phone:v.ph||'',contactPref:v.pref,privacy:v.priv,consent:true,shahadaAt:sh.toISOString(),witness1:v.w1||'',witness2:v.w2||'',source:v.src,notes:v.notes||'',needs:(v.needs||[]).filter(k=>NEEDS[k]),classStartedAt:v.cls?(pISO(v.clsAt)||today()).toISOString():null};
+   if(v.mentor)vars.mentorId=v.mentor;ds.forEach((x,i)=>{vars['d'+(i+1)]=x.d.toISOString();vars['s'+(i+1)]=v.skipPast&&x.d<today()?'skipped':'due'});
+   const r=await MH.mutate('DwIntakeConvert',vars,{btn,success:t('dw_cv_saved'),icon:'volunteer_activism'});
+   if(r&&r.dwConvert_insert){st.last.src=v.src;await fresh();sync();st.tab='care';st.page='person';st.cvId=r.dwConvert_insert.id;if(MH.view!=='dawah')go('dawah');else render();window.scrollTo(0,0)}
+   return r}})}
+
+/* 2. Book a visit (a call or email from a school, group or family) */
+function visitWizard(){const g=guidesByLoad();const host=st.last.host&&g.some(y=>y.x.id===st.last.host)?st.last.host:(g[0]?g[0].x.id:'');
+ return MH.wizard({id:'dawah.visit',title:t('dw_wz_visit_t'),finishLabel:t('dw_wz_visit_save'),
+  initial:{kind:'school',group:'',contact:'',email:'',ph:'',size:'',age:'adults',lang:'',access:'',msg:'',date:iso(addD(today(),7)),time:'10:00',host},
+  steps:[
+   {id:'who',title:t('dw_wz_who'),
+    render:(v,e)=>WF_('kind',t('dw_who'),{kind:'select',value:v.kind,options:Object.keys(VK).map(k=>[k,L(VK[k][1])])})+
+     WF_('group',t('dw_group_name'),{value:v.group,err:e.group,help:t('dw_wz_group_h'),autofocus:true,attrs:'maxlength="120"'})+
+     WF_('contact',t('dw_your_name'),{value:v.contact,err:e.contact,attrs:'maxlength="100" autocomplete="off"'})+
+     `<div class="row2">${WF_('ph',t('dw_phone_opt'),{kind:'tel',value:v.ph,err:e.ph,attrs:'autocomplete="off"'})}${WF_('email',t('dw_email_opt'),{kind:'email',value:v.email,err:e.email,attrs:'autocomplete="off"'})}</div><div class="t-body-s muted">${t('dw_wz_reach_h')}</div>`,
+    read:()=>({kind:wv('kind'),group:wv('group'),contact:wv('contact'),ph:wv('ph'),email:wv('email')}),
+    validate:v=>{const e={};if(v.kind!=='individual'&&(v.group||'').length<2)e.group=t('dw_e_group');if((v.contact||'').length<2)e.contact=t('dw_e_name');if(v.email&&!emailOk(v.email))e.email=t('dw_e_email');if(!phoneOk(v.ph))e.ph=t('dw_e_phone');if(!v.email&&!v.ph)e.ph=t('dw_e_reach');return e},
+    summary:v=>[[t('dw_who'),esc(L(VK[v.kind][1]))],[t('dw_group_name'),esc(v.group)],[t('dw_contact'),esc([v.contact,v.ph,v.email].filter(Boolean).join(' · '))]]},
+   {id:'group',title:t('dw_wz_group'),
+    render:(v,e)=>`<div class="row2">${WF_('size',t('dw_group_size'),{kind:'number',value:v.size,err:e.size,autofocus:true,attrs:'min="1" max="500" inputmode="numeric"'})}${WF_('age',t('dw_ages'),{kind:'select',value:v.age,options:Object.keys(AGE).map(k=>[k,L(AGE[k])])})}</div>`+
+     WF_('lang',t('dw_language_opt'),{value:v.lang,help:t('dw_language_h'),attrs:'maxlength="40"'})+WF_('access',t('dw_access_opt'),{kind:'textarea',value:v.access,help:t('dw_access_h'),attrs:'maxlength="500"'})+WF_('msg',t('dw_msg_opt'),{kind:'textarea',value:v.msg,help:t('dw_msg_h'),attrs:'maxlength="1000"'}),
+    read:()=>({size:wv('size'),age:wv('age'),lang:wv('lang'),access:wv('access'),msg:wv('msg')}),
+    validate:v=>{const n=/^\d+$/.test(v.size||'')?+v.size:0;return n>=1&&n<=500?null:{size:t('dw_e_size')}},
+    summary:v=>[[t('dw_group_size'),esc(t('dw_people_n',{n:v.size})+' · '+L(AGE[v.age]))],[t('dw_language'),esc(v.lang)],[t('dw_access'),esc(v.access)],[t('dw_message'),esc(v.msg)]]},
+   {id:'when',title:t('dw_wz_when'),sub:t('dw_wz_when_s'),
+    render:(v,e)=>{const gl=guidesByLoad();return`<div class="row2">${WF_('date',t('dw_date'),{kind:'date',value:v.date,err:e.date,attrs:`min="${iso(today())}"`})}${WF_('time',t('dw_time'),{kind:'time',value:v.time,err:e.time})}</div>`+
+     WF_('host',t('dw_host'),{kind:'select',value:v.host,err:e.host,options:[...gl.map(({x,n})=>[x.id,x.n+' · '+t('dw_wz_upcoming_n',{n})]),['',t('dw_wz_host_later')]],help:gl.length?t('dw_wz_host_h'):t('dw_no_guides')})},
+    read:()=>({date:wv('date'),time:wv('time'),host:wv('host')}),
+    validate:v=>{const e={};const d=pISO(v.date);if(!d)e.date=t('dw_e_date');else if(d<today())e.date=t('dw_e_today');else if(!atTime(v.date,v.time))e.time=t('dw_e_time');if(v.host&&!mem(v.host))e.host=t('dw_e_host');return e},
+    summary:v=>{const w=atTime(v.date,v.time);return[[t(v.host?'dw_scheduled_for':'dw_pref_date'),esc(w?fFull(w)+' · '+fTime(w):'')],[t('dw_host'),esc(v.host?mn(v.host):t('dw_wz_host_later'))]]}}],
+  review:{render:v=>NOTE('info',esc(t('dw_confirm_manual',{c:[v.contact,v.ph,v.email].filter(Boolean).join(' · ')})))},
+  onFinish:async(v,btn)=>{const w=atTime(v.date,v.time);const vars={kind:v.kind,groupName:v.kind==='individual'&&!v.group?'':v.group||'',groupSize:+v.size,ageGroup:v.age,preferredAt:w.toISOString(),language:v.lang||'',accessNeeds:v.access||'',message:v.msg||'',contactName:v.contact,email:v.email||'',phone:v.ph||'',status:v.host?'scheduled':'new'};
+   if(v.host){vars.hostId=v.host;vars.scheduledAt=w.toISOString()}
+   const r=await MH.mutate('DwBookVisit',vars,{btn,refresh:INV,success:v.host?t('dw_sched_ok',{d:fDay(w)}):t('dw_wz_visit_kept'),icon:'event_available'});
+   if(r){if(v.host)st.last.host=v.host;st.tab='visits';st.page='main';st.vchip=v.host?'scheduled':'new';if(MH.view!=='dawah')go('dawah');else render()}return r}})}
+
+/* 3. Plan an outreach event, with the literature to take */
+function campWizard(){
+ return MH.wizard({id:'dawah.camp',title:t('dw_c_new'),finishLabel:t('dw_create'),
+  initial:{name:'',kind:st.last.kind||'booth',date:iso(addD(today(),7)),time:'10:00',loc:st.last.loc||'',lead:'',notes:'',plan:{}},
+  steps:[
+   {id:'basics',title:t('dw_wz_basics'),
+    render:(v,e)=>WF_('name',t('dw_c_name'),{value:v.name,err:e.name,help:t('dw_c_name_h'),autofocus:true,attrs:'maxlength="120"'})+
+     WF_('kind',t('dw_kind'),{kind:'select',value:v.kind,options:Object.keys(CK).map(k=>[k,L(CK[k][1])])})+
+     `<div class="row2">${WF_('date',t('dw_date'),{kind:'date',value:v.date,err:e.date})}${WF_('time',t('dw_time'),{kind:'time',value:v.time,err:e.time})}</div>`+WF_('loc',t('dw_where_opt'),{value:v.loc,attrs:'maxlength="200"'}),
+    read:()=>({name:wv('name'),kind:wv('kind'),date:wv('date'),time:wv('time'),loc:wv('loc')}),
+    validate:v=>{const e={};if((v.name||'').length<3)e.name=t('dw_e_cname');if(!pISO(v.date))e.date=t('dw_e_date');else if(!atTime(v.date,v.time))e.time=t('dw_e_time');return e},
+    summary:v=>{const w=atTime(v.date,v.time);return[[t('dw_c_name'),esc(v.name)],[t('dw_kind'),esc(L(CK[v.kind][1]))],[t('dw_date'),esc(w?fFull(w)+' · '+fTime(w):'')],[t('dw_where'),esc(v.loc)]]}},
+   {id:'team',title:t('dw_wz_team'),sub:t('dw_wz_team_s'),
+    render:v=>(M.members.length?WF_('lead',t('dw_lead'),{kind:'select',value:v.lead,options:mOpts(M.members.filter(x=>x.active),t('dw_none_yet'))}):NOTE('info',esc(t('dw_wz_no_team'))))+
+     WF_('notes',t('dw_wz_goal'),{kind:'textarea',value:v.notes,help:t('dw_wz_goal_h'),attrs:'maxlength="2000"'})+(v.kind==='openhouse'?NOTE('door_open',esc(t('dw_wz_openhouse_h'))):''),
+    read:()=>({lead:wv('lead')??'',notes:wv('notes')}),
+    summary:v=>[[t('dw_lead'),esc(v.lead?mn(v.lead):t('dw_none_yet'))],[t('dw_wz_goal'),esc(v.notes)]]},
+   {id:'lit',title:t('dw_wz_lit'),sub:t('dw_wz_lit_s'),skip:()=>!M.items.some(i=>i.active),
+    render:(v,e)=>`<div class="list">${M.items.filter(i=>i.active).map(i=>`<div class="li dw_flat dw_qrow"><span class="lead sq ter">${ms(IK[i.kind][0])}</span><span class="grow"><div class="t-body-l">${esc(i.name)}</div><div class="t-body-m muted num ${low(i)?'dw_bad':''}">${esc(t('dw_on_hand_n',{n:num(i.onHand)}))}${low(i)?' · '+esc(t('dw_low')):''}</div>${wErr(e['q'+i.id])}</span><span class="dw_qin">${MH.field({id:'dw_w_q_'+i.id,label:t('dw_quantity'),kind:'number',value:v.plan[i.id]||'',attrs:`min="0" max="${i.onHand}" inputmode="numeric" aria-label="${esc(t('dw_wz_take',{n:i.name}))}"`})}</span></div>`).join('')}</div>`,
+    read:v=>{const plan={};M.items.filter(i=>i.active).forEach(i=>{const x=wv('q_'+i.id);if(x)plan[i.id]=x});return{plan}},
+    validate:v=>{const e={};for(const [id,q] of Object.entries(v.plan||{})){const i=item(id);if(!/^\d+$/.test(q))e['q'+id]=t('dw_e_count');else if(i&&+q>i.onHand)e['q'+id]=t('dw_e_not_enough',{n:num(i.onHand)})}return e},
+    summary:v=>{const l=Object.entries(v.plan||{}).filter(([,q])=>+q>0);return[[t('dw_wz_titles'),l.length?esc(l.map(([id,q])=>(item(id)||{name:''}).name+' × '+num(q)).join(' · ')):'']]}}],
+  onFinish:async(v,btn)=>{const w=atTime(v.date,v.time);const vars={name:v.name,kind:v.kind,startsAt:w.toISOString(),location:v.loc||'',notes:v.notes||''};if(v.lead)vars.leadId=v.lead;
+   const r=await MH.mutate('DwCreateCampaign',vars,{btn});if(!r||!r.dwCampaign_insert)return null;const id=r.dwCampaign_insert.id;
+   const fails=[];for(const [iid,q] of Object.entries(v.plan||{})){if(+q>0)try{await MH.db.m('DwAddPlanItem',{campaignId:id,itemId:iid,planned:+q})}catch(e){fails.push((item(iid)||{name:''}).name)}}
+   st.last.kind=v.kind;st.last.loc=v.loc||'';await fresh();
+   if(fails.length)snack(t('dw_wz_plan_fail',{n:fails.join(', ')}),'error');else snack(t('dw_c_created'),'campaign');
+   st.tab='outreach';st.page='main';st.ochip='upcoming';if(MH.view!=='dawah')go('dawah');else render();return r}})}
+
+/* 4. Record the results of an outreach event: counts, then literature given out (stock check-in) */
+const givenAt=id=>M.moves.filter(x=>x.camp===id&&OUT_R.includes(x.reason)).reduce((a,x)=>a-x.qty,0);
+const givenItem=(id,iid)=>M.moves.filter(x=>x.camp===id&&x.item===iid&&OUT_R.includes(x.reason)).reduce((a,x)=>a-x.qty,0);
+function resItems(c){const pl=M.plan.filter(x=>x.camp===c.id);return pl.length?pl.map(x=>({i:item(x.item),qty:x.qty})).filter(x=>x.i):M.items.filter(i=>i.active).map(i=>({i,qty:0}))}
+function resultsWizard(id){const c=camp(id);const give={};resItems(c).forEach(({i,qty})=>{const left=Math.max(0,qty-givenItem(id,i.id));give[i.id]=left?String(Math.min(left,i.onHand)):''});
+ return MH.wizard({id:'dawah.res.'+id,title:t('dw_wz_res_t',{n:c.name}),finishLabel:t('dw_wz_res_save'),
+  initial:{held:'yes',conv:'',cont:'',shah:'0',notes:c.notes,give},
+  steps:[
+   {id:'held',title:t('dw_wz_held'),
+    render:(v,e)=>segW('held',[['yes',t('dw_wz_held_yes')],['cancelled',t('dw_wz_held_no')]],t('dw_wz_held_q'),v)+
+     (v.held==='yes'?`<div><div class="t-title-s">${t('dw_results')}</div><div class="t-body-s muted">${t('dw_results_h')}</div></div><div class="dw_three">${WF_('conv',t('dw_conversations'),{kind:'number',value:v.conv,err:e.conv,autofocus:true,attrs:'min="0" inputmode="numeric"'})}${WF_('cont',t('dw_contacts'),{kind:'number',value:v.cont,err:e.cont,attrs:'min="0" inputmode="numeric"'})}${WF_('shah',t('dw_shahadas'),{kind:'number',value:v.shah,err:e.shah,attrs:'min="0" inputmode="numeric"'})}</div>`:'')+
+     WF_('notes',t('dw_notes_opt'),{kind:'textarea',value:v.notes,help:t('dw_wz_res_notes_h'),attrs:'maxlength="2000"'}),
+    read:v=>v.held==='yes'?{conv:wv('conv'),cont:wv('cont'),shah:wv('shah'),notes:wv('notes')}:{notes:wv('notes')},
+    validate:v=>{if(v.held!=='yes')return null;const e={};const ok=(x,hi)=>/^\d+$/.test(x||'')&&+x<=hi;if(!ok(v.conv,100000))e.conv=t('dw_e_count');if(!ok(v.cont,100000))e.cont=t('dw_e_count');if(!ok(v.shah,1000))e.shah=t('dw_e_count');return e},
+    summary:v=>v.held==='yes'?[[t('dw_results'),esc([t('dw_conv_n',{n:num(v.conv)}),t('dw_cont_n',{n:num(v.cont)}),t('dw_shah_n',{n:num(v.shah)})].join(' · '))],[t('dw_notes'),esc(v.notes)]]:[[t('dw_status'),esc(t('dw_os_cancelled'))],[t('dw_notes'),esc(v.notes)]]},
+   {id:'lit',title:t('dw_wz_given'),sub:t('dw_wz_given_s'),skip:v=>v.held!=='yes'||!resItems(c).length,
+    render:(v,e)=>`<div class="list">${resItems(c).map(({i,qty})=>{const g=givenItem(id,i.id);return`<div class="li dw_flat dw_qrow"><span class="lead sq ter">${ms(IK[i.kind][0])}</span><span class="grow"><div class="t-body-l">${esc(i.name)}</div><div class="t-body-m muted num">${esc([qty?t('dw_wz_planned_n',{n:num(qty)}):'',g?t('dw_wz_already_n',{n:num(g)}):'',t('dw_on_hand_n',{n:num(i.onHand)})].filter(Boolean).join(' · '))}</div>${wErr(e['g'+i.id])}</span><span class="dw_qin">${MH.field({id:'dw_w_g_'+i.id,label:t('dw_wz_given_lbl'),kind:'number',value:v.give[i.id]||'',attrs:`min="0" max="${i.onHand}" inputmode="numeric" aria-label="${esc(t('dw_wz_given_of',{n:i.name}))}"`})}</span></div>`}).join('')}</div>`,
+    read:v=>{const give={};resItems(c).forEach(({i})=>{const x=wv('g_'+i.id);if(x)give[i.id]=x});return{give}},
+    validate:v=>{const e={};for(const [iid,q] of Object.entries(v.give||{})){const i=item(iid);if(!/^\d+$/.test(q))e['g'+iid]=t('dw_e_count');else if(i&&+q>i.onHand)e['g'+iid]=t('dw_e_not_enough',{n:num(i.onHand)})}return e},
+    summary:v=>{const l=Object.entries(v.give||{}).filter(([,q])=>+q>0);return[[t('dw_wz_titles'),l.length?esc(l.map(([iid,q])=>(item(iid)||{name:''}).name+' × '+num(q)).join(' · ')):'']]}}],
+  onFinish:async(v,btn)=>{const c=camp(id);const yes=v.held==='yes';
+   const r=await MH.mutate('DwUpdateCampaign',{id,name:c.name,kind:c.kind,startsAt:c.at.toISOString(),location:c.loc,notes:v.notes||'',status:yes?'done':'cancelled',conversations:yes?+v.conv:0,contacts:yes?+v.cont:0,shahadas:yes?+v.shah:0},{btn});
+   if(!r)return null;const at=(c.at<new Date()?c.at:new Date()).toISOString();const fails=[];
+   if(yes)for(const [iid,q] of Object.entries(v.give||{})){if(+q>0)try{await MH.db.m('DwMoveStock',{itemId:iid,qty:-(+q),reason:'distributed',campaignId:id,movedAt:at,note:''})}catch(e){fails.push((item(iid)||{name:''}).name)}}
+   await fresh();render();
+   if(fails.length)snack(t('dw_wz_give_fail',{n:fails.join(', ')}),'error');else snack(yes?t('dw_wz_res_ok'):t('dw_wz_res_cancel'),yes?'task_alt':'event_busy');
+   if(yes&&+v.shah>0&&canE())setTimeout(()=>confirmDlg(t('dw_wz_shah_q',{n:num(v.shah)}),t('dw_wz_shah_b'),t('dw_cv_new'),'dw_cvnew',{src:c.kind==='openhouse'?'visit':'booth'},t('dw_later')),50);
+   return r}})}
+
+/* ---------- record views with workflows and files ---------- */
+/* The workflow card sits in a box that repaints when workflow data arrives, also inside a dialog (see repaintWf) */
+const wfSpec=el=>({module:'dawah',entity:el.dataset.we,entityId:el.dataset.wi,entityLabel:el.dataset.wl});
+const recCards=(entity,id,label,files)=>{const wf=MH.workflowCard({module:'dawah',entity,entityId:id,entityLabel:label});const fl=files?MH.files.attach({module:'dawah',entity,entityId:id,...files}):'';return`<div class="dw_rec"><div class="dw_wf" ${dataAttrs({we:entity,wi:id,wl:label})}>${wf}</div>${fl}</div>`};
+function repaintWf(){document.querySelectorAll('#dlg .dw_wf').forEach(el=>{const h=MH.workflowCard(wfSpec(el));if(el.__h!==h){el.__h=h;el.innerHTML=h}})}
+/* a workflow item is visible to everyone with View on Dawah, so a new Muslim's record is never labeled with their name */
+const cvLabel=c=>t('dw_wf_cv',{n:String(c.id).slice(0,4).toUpperCase()});
+function campView(id){const c=camp(id);if(!c)return closeDlg();st.redraw=null;const ed=canE();const lead=mem(c.lead);
+ const pl=M.plan.filter(x=>x.camp===id);const due=c.status==='planned'&&c.at<new Date(+today()+DAYMS);
+ const rows=pl.map(x=>{const i=item(x.item)||{name:'',kind:'other'};const g=givenItem(id,x.item);return`<div class="li dw_flat"><span class="lead sq ter">${ms(IK[i.kind][0])}</span><span class="grow"><div class="t-body-l">${esc(i.name)}</div><div class="t-body-m muted num">${esc([t('dw_wz_planned_n',{n:num(x.qty)}),g?t('dw_lit_n',{n:num(g)}):''].filter(Boolean).join(' · '))}</div></span></div>`}).join('');
+ openDlg(head(esc(c.name))+`<div class="dlg-body dw_db"><div class="dw_tags" style="margin-bottom:8px">${TAG(c.status==='done'?'ok':c.status==='planned'?(due?'warn':'info'):'neutral',due?t('dw_add_results'):t('dw_os_'+c.status))}${TAG('neutral',L(CK[c.kind][1]))}</div>
+ ${kv('event',t('dw_date'),esc(fFull(c.at)+' · '+fTime(c.at)))}${c.loc?kv('location_on',t('dw_where'),esc(c.loc)):''}${lead?kv('person',t('dw_lead'),esc(lead.n)):''}${c.notes?kv('notes',t('dw_notes'),esc(c.notes)):''}
+ ${c.status==='done'?`<div class="mini-stats dw_mt"><div><b class="num">${num(c.conv)}</b><span>${t('dw_conversations')}</span></div><div><b class="num">${num(c.cont)}</b><span>${t('dw_contacts')}</span></div><div><b class="num">${num(givenAt(id))}</b><span>${t('dw_wz_given')}</span></div><div><b class="num">${num(c.shah)}</b><span>${t('dw_shahadas')}</span></div></div>`:''}
+ <div class="section-h dw_mt2"><h3 class="t-title-s dw_h">${t('dw_wz_lit')}</h3>${ed&&c.status==='planned'&&M.items.some(i=>i.active)?`<button class="btn text st" data-act="dw_plan" data-id="${id}">${t('dw_change_lit')}</button>`:''}</div>
+ ${rows?`<div class="list">${rows}</div>`:`<div class="t-body-m muted">${t('dw_no_plan')}</div>`}
+ ${recCards('campaign',id,c.name,{title:t('dw_files_camp')})}</div>
+ <div class="dlg-foot">${ed?`<button class="btn text st" data-act="dw_campedit" data-id="${id}">${t('dw_edit')}</button>${c.status==='planned'?`<button class="btn ${due?'filled':'tonal'} has-icon st" data-act="dw_results" data-id="${id}">${ms('fact_check')}${t('dw_record_results')}</button>`:''}${c.status!=='planned'||!due?`<button class="btn filled st" data-act="closeDlg">${t('dw_done')}</button>`:''}`:`<button class="btn filled st" data-act="closeDlg">${t('dw_done')}</button>`}</div>`)}
+function planDlg(id,e={}){st.redraw=()=>planDlg(id,e);const c=camp(id);
+ openDlg(head(t('dw_change_lit'))+`<div class="dlg-body dw_db"><div class="t-title-s">${esc(c.name)}</div><p class="t-body-m muted">${t('dw_wz_lit_s')}</p><div class="list">${M.items.filter(i=>i.active).map(i=>`<div class="li dw_flat dw_qrow"><span class="grow"><div class="t-body-l">${esc(i.name)}</div><div class="t-body-m muted num">${esc(t('dw_on_hand_n',{n:num(i.onHand)}))}</div>${e['q'+i.id]?`<div class="t-body-s dw_errt">${esc(e['q'+i.id])}</div>`:''}</span><span class="dw_qin">${tf('q_'+i.id,t('dw_quantity'),{type:'number',a:`min="0" inputmode="numeric" aria-label="${esc(t('dw_wz_take',{n:i.name}))}"`})}</span></div>`).join('')}</div></div>${foot(t('dw_save'),'dw_planok',{id})}`)}
+/* Bulk: receive a shipment of several titles in one step */
+function recvDlg(e={}){st.redraw=()=>recvDlg(e);
+ openDlg(head(t('dw_recv_t'))+`<div class="dlg-body dw_db"><p class="t-body-m muted" style="margin-top:0">${t('dw_recv_s')}</p><div class="list">${M.items.filter(i=>i.active).map(i=>`<div class="li dw_flat dw_qrow"><span class="grow"><div class="t-body-l">${esc(i.name)}</div><div class="t-body-m muted num">${esc(t('dw_on_hand_n',{n:num(i.onHand)}))}</div>${e['r_'+i.id]?`<div class="t-body-s dw_errt">${esc(e['r_'+i.id])}</div>`:''}</span><span class="dw_qin">${tf('r_'+i.id,t('dw_wz_received'),{type:'number',a:`min="0" inputmode="numeric" aria-label="${esc(t('dw_recv_of',{n:i.name}))}"`})}</span></div>`).join('')}</div>
+ <div class="form dw_mt"><div class="row2">${tf('date',t('dw_date'),{type:'date',err:e.date,a:`max="${iso(today())}"`})}${tf('note',t('dw_notes_opt'),{help:t('dw_recv_note_h')})}</div>${e.none?`<div class="t-body-s dw_errt" role="alert">${esc(e.none)}</div>`:''}</div></div>${foot(t('dw_recv_save'),'dw_recvok')}`)}
+
 /* ---------- actions ---------- */
 const INV=['dawah.'];
-const run=(op,vars,el,success,icon,close=true)=>MH.mutate(op,vars,{btn:el,success,icon,invalidate:INV,close});
-const busy=async(el,fn)=>{if(el)el.disabled=true;try{await fn();return true}catch(e){snack(e.message||t('dw_err'),'error');return false}finally{MH.invalidate('dawah.');render();if(el&&el.isConnected)el.disabled=false}};
+/* Saves: close only the dialog the save started from, and reload without blanking the page */
+const run=(op,vars,el,success,icon,close='own')=>MH.mutate(op,vars,{btn:el,success,icon,refresh:INV,close});
+const fresh=()=>MH.refresh('dawah.');
+const owner=()=>{const g=MH.dlgGen(),open=MH.dlgIsOpen();return()=>{if(open&&MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg()}};
+const busy=async(el,fn)=>{if(el)el.disabled=true;try{await fn();return true}catch(e){snack(e.message||t('dw_err'),'error');return false}finally{await fresh();render();if(el&&el.isConnected)el.disabled=false}};
+/* wait for the first load (e.g. a Create shortcut used from Home), then run fn */
 const afterLoad=fn=>{const t0=Date.now();const tick=()=>{const a=LD(),p=LP();if(a.data&&(!p||p.data)){sync();fn()}else if(Date.now()-t0<15000)setTimeout(tick,120)};tick()};
 const dueVars=sh=>Object.fromEntries(CADENCE.map(([k,fn],i)=>['d'+(i+1),fn(sh).toISOString()]));
 const A={
@@ -403,6 +593,25 @@ const A={
  dw_ftog:d=>{const a=st.f[d.g]=st.f[d.g]||[];const i=a.indexOf(d.k);i<0?a.push(d.k):a.splice(i,1);if(d.g==='needs')st.f.met=(st.f.met||[]).filter(k=>a.includes(k));st.redraw&&st.redraw()},
  dw_fseg:d=>{st.f[d.g]=d.k;st.redraw&&st.redraw()},
  dw_fsw:d=>{st.f[d.g]=!st.f[d.g];st.redraw&&st.redraw()},
+ /* controls inside a wizard step: read what was typed, change the value, redraw the step */
+ dw_wseg:d=>{const w=W_;if(!w)return;w.read();w.v[d.g]=d.k;if(d.g==='g'&&w.v.mentor&&(mem(w.v.mentor)||{}).g!==d.k)w.v.mentor='';delete w.errs[d.g];w.draw()},
+ dw_wtog:d=>{const w=W_;if(!w)return;w.read();const a=w.v[d.g]=(w.v[d.g]||[]).slice();const i=a.indexOf(d.k);i<0?a.push(d.k):a.splice(i,1);w.draw()},
+ dw_wsw:d=>{const w=W_;if(!w)return;w.read();w.v[d.g]=!w.v[d.g];delete w.errs[d.g];w.draw()},
+ dw_wpick:d=>{const w=W_;if(!w)return;w.v.mentor=d.k;delete w.errs.mentor;w.draw()},
+ dw_visitnew:()=>{if(!canE())return A.dw_req();st.tab='visits';st.page='main';if(MH.view!=='dawah')go('dawah');afterLoad(()=>openW(visitWizard()))},
+ dw_results:d=>{if(!canE())return;afterLoad(()=>{if(camp(d.id))openW(resultsWizard(d.id))})},
+ dw_campedit:d=>{const c=camp(d.id);st.f={name:c.name,kind:c.kind,date:iso(c.at),time:hhmm(c.at),loc:c.loc,lead:c.lead,notes:c.notes,status:c.status==='planned'&&c.at<new Date()?'done':c.status,conv:String(c.conv),cont:String(c.cont),shah:String(c.shah)};campDlg(d.id)},
+ dw_plan:d=>{st.f={};M.plan.filter(x=>x.camp===d.id).forEach(x=>st.f['q_'+x.item]=String(x.qty));planDlg(d.id)},
+ dw_planok:async(d,el)=>{const e={};const rows=[];M.items.filter(i=>i.active).forEach(i=>{const q=S('q_'+i.id);if(!q)return;if(!/^\d+$/.test(q))e['q'+i.id]=t('dw_e_count');else if(+q>i.onHand)e['q'+i.id]=t('dw_e_not_enough',{n:num(i.onHand)});else if(+q>0)rows.push([i.id,+q])});
+  if(Object.keys(e).length)return planDlg(d.id,e);const g=MH.dlgGen();
+  const ok=await busy(el,async()=>{await MH.db.m('DwClearPlan',{campaignId:d.id});for(const [itemId,planned] of rows)await MH.db.m('DwAddPlanItem',{campaignId:d.id,itemId,planned})});
+  if(ok){snack(t('dw_saved'),'menu_book');sync();if(MH.dlgIsOpen()&&MH.dlgGen()===g)campView(d.id)}},
+ dw_recv:()=>{st.f={date:iso(today()),note:''};recvDlg()},
+ dw_recvok:async(d,el)=>{const e={};const rows=[];const dt=pISO(S('date'));if(!dt)e.date=t('dw_e_date');
+  M.items.filter(i=>i.active).forEach(i=>{const q=S('r_'+i.id);if(!q)return;if(!/^\d+$/.test(q)||+q>100000)e['r_'+i.id]=t('dw_e_count');else if(+q>0)rows.push([i.id,+q])});
+  if(!rows.length&&!Object.keys(e).length)e.none=t('dw_e_recv_none');if(Object.keys(e).length)return recvDlg(e);const close=owner();let n=0;
+  const ok=await busy(el,async()=>{for(const [itemId,qty] of rows){await MH.db.m('DwMoveStock',{itemId,qty,reason:'received',movedAt:dt.toISOString(),note:S('note')});n++}});
+  if(ok){close();snack(t('dw_recv_ok',{n:rows.length}),'inventory_2')}else if(n)snack(t('dw_recv_part',{n}),'error')},
  /* visits */
  dw_req:()=>{st.f={kind:'school',group:'',contact:'',email:'',ph:'',date:'',time:'10:00',size:'',age:'adults',lang:'',access:'',msg:''};reqDlg()},
  dw_reqok:async(d,el)=>{const f=st.f,e={};const when=atTime(S('date'),S('time'));const size=intIn('size',1,500);
@@ -413,10 +622,10 @@ const A={
   if(ok){st.vchip='new';reqDoneDlg()}},
  dw_visit:d=>visitDlg(d.id),
  dw_vsched:d=>{const v=visit(d.id);const w=v.sched||v.pref;const guides=M.members.filter(x=>x.active&&x.guide).sort((a,b)=>M.visits.filter(y=>y.host===a.id&&y.status==='scheduled').length-M.visits.filter(y=>y.host===b.id&&y.status==='scheduled').length);
-  st.f={date:iso(w),time:hhmm(w),host:v.host||(guides[0]||{}).id||''};schedDlg(d.id)},
+  st.f={date:iso(w),time:hhmm(w),host:v.host||(st.last.host&&guides.some(x=>x.id===st.last.host)?st.last.host:(guides[0]||{}).id||'')};schedDlg(d.id)},
  dw_vschedok:async(d,el)=>{const e={};const when=atTime(S('date'),S('time'));if(!pISO(S('date')))e.date=t('dw_e_date');else if(!when)e.time=t('dw_e_time');if(!mem(S('host')))e.host=t('dw_e_host');
   if(Object.keys(e).length)return schedDlg(d.id,e);
-  await run('DwScheduleVisit',{id:d.id,scheduledAt:when.toISOString(),hostId:S('host')},el,t('dw_sched_ok',{d:fDay(when)}),'event_available')},
+  const r=await run('DwScheduleVisit',{id:d.id,scheduledAt:when.toISOString(),hostId:S('host')},el,t('dw_sched_ok',{d:fDay(when)}),'event_available');if(r)st.last.host=S('host')},
  dw_vstat:async(d,el)=>{await run('DwSetVisitStatus',{id:d.id,status:d.v},el,t('dw_vs_ok_'+d.v),d.v==='new'?'undo':'event_busy')},
  dw_vdone:d=>{const v=visit(d.id);st.f={att:String(v.size),outcome:'',fuOk:true,fuOn:iso(addD(today(),7))};doneDlg(d.id)},
  dw_vdoneok:async(d,el)=>{const e={};const att=intIn('att',0,1000);if(att==null)e.att=t('dw_e_att');const fu=st.f.fuOk?pISO(S('fuOn')):null;if(st.f.fuOk&&!fu)e.fuOn=t('dw_e_date');
@@ -427,25 +636,25 @@ const A={
  dw_vfuok:async(d,el)=>{if(!S('note'))return fuDlg(d.id,{note:t('dw_e_fu_note')});await run('DwVisitFollowUp',{id:d.id,note:S('note')},el,t('dw_fu_ok_saved'),'mark_chat_read')},
  /* new Muslim care */
  dw_cv:d=>{closeDlg();if(!canE())return;st.page='person';st.cvId=d.id;if(MH.view!=='dawah')go('dawah');else render();window.scrollTo(0,0)},
- dw_cvnew:()=>{st.f={name:'',pn:'',g:'',sh:iso(today()),w1:'',w2:'',ph:'',email:'',pref:'any',priv:'discreet',src:'visit',notes:'',consent:false};cvDlg('')},
+ dw_cvnew:d=>{if(!canE())return;if(d&&d.src)st.last.src=d.src;afterLoad(()=>openW(intakeWizard()))},
  dw_cvedit:d=>{const c=cv(d.id);st.f={name:c.name,pn:c.pn,g:c.g,g0:c.g,sh:iso(c.shahada),w1:c.w1,w2:c.w2,ph:c.ph,email:c.email,pref:c.pref,priv:c.priv,src:c.src,notes:c.notes};cvDlg(d.id)},
- dw_cvok:async(d,el)=>{const f=st.f,e={};const sh=pISO(S('sh'));
+ dw_cvok:async(d,el)=>{const f=st.f,e={};const sh=pISO(S('sh'));const close=owner();
   if(S('name').length<2)e.name=t('dw_e_name');if(!['b','s'].includes(f.g))e.g=t('dw_e_gender');if(!sh)e.sh=t('dw_e_date');else if(sh>new Date(+today()+DAYMS))e.sh=t('dw_e_past');
   if(S('email')&&!emailOk(S('email')))e.email=t('dw_e_email');if(!phoneOk(S('ph')))e.ph=t('dw_e_phone');if(!d.id&&!f.consent)e.consent=t('dw_e_consent');
   if(Object.keys(e).length)return cvDlg(d.id,e);
   const base={name:S('name'),preferredName:S('pn'),email:S('email'),phone:S('ph'),contactPref:f.pref,privacy:f.priv,shahadaAt:sh.toISOString(),witness1:S('w1'),witness2:S('w2'),source:f.src,notes:S('notes'),...dueVars(sh)};
   if(!d.id){const r=await run('DwCreateConvert',{...base,gender:f.g,consent:true},el,t('dw_cv_saved'),'volunteer_activism');if(r&&r.dwConvert_insert){st.tab='care';st.page='person';st.cvId=r.dwConvert_insert.id;render()}return}
   const ok=await busy(el,async()=>{await MH.db.m('DwUpdateConvert',{id:d.id,...base});if(f.g!==f.g0)await MH.db.m('DwSetConvertGender',{id:d.id,gender:f.g})});
-  if(ok){closeDlg();snack(t('dw_saved'))}},
+  if(ok){close();snack(t('dw_saved'))}},
  dw_cvstatus:d=>{st.f={cst:cv(d.id).status};statusDlg(d.id)},
  dw_cvstatusok:async(d,el)=>{await run('DwSetConvertStatus',{id:d.id,status:st.f.cst},el,t('dw_saved'))},
  dw_match:d=>matchDlg(d.id),
  dw_matchok:async(d,el)=>{const c=cv(d.id);await run('DwAssignMentor',{id:d.id,mentorId:d.v,gender:c.g},el,t('dw_matched',{n:mn(d.v)}),'handshake')},
  dw_unmatch:d=>confirmDlg(t('dw_unmatch_q'),t('dw_unmatch_body',{n:mn(cv(d.id).mentor)}),t('dw_unmatch'),'dw_unmatchok',{id:d.id}),
  dw_unmatchok:async(d,el)=>{await run('DwClearMentor',{id:d.id},el,t('dw_unmatched'),'person_remove')},
- dw_touch:d=>{st.f={method:'',conn:'',note:''};touchDlg(d.id)},
+ dw_touch:d=>{st.f={method:st.last.method||'',conn:'',note:''};touchDlg(d.id)},
  dw_touchok:async(d,el)=>{if(!st.f.method)return touchDlg(d.id,{method:t('dw_e_method')});
-  await run('DwCompleteTouch',{id:d.id,status:'done',method:st.f.method,connected:st.f.conn||'',note:S('note')},el,t('dw_touch_saved'),'task_alt')},
+  st.last.method=st.f.method;await run('DwCompleteTouch',{id:d.id,status:'done',method:st.f.method,connected:st.f.conn||'',note:S('note')},el,t('dw_touch_saved'),'task_alt')},
  dw_touchskip:async(d,el)=>{await run('DwCompleteTouch',{id:d.id,status:'skipped',method:st.f.method||'',connected:st.f.conn||'',note:S('note')},el,t('dw_touch_skipped'),'redo')},
  dw_addtouch:d=>{st.f={due:iso(addD(today(),7)),note:''};addTouchDlg(d.id)},
  dw_addtouchok:async(d,el)=>{const due=pISO(S('due'));if(!due)return addTouchDlg(d.id,{due:t('dw_e_date')});await run('DwAddTouch',{convertId:d.id,dueAt:due.toISOString(),note:S('note')},el,t('dw_touch_added',{d:fDay(due)}),'event')},
@@ -459,9 +668,9 @@ const A={
  dw_cvdel:d=>confirmDlg(t('dw_remove_q'),t('dw_remove_body'),t('dw_remove_btn'),'dw_cvdelok',{id:d.id}),
  dw_cvdelok:async(d,el)=>{const r=await run('DwDeleteConvert',{id:d.id},el,t('dw_removed'),'delete');if(r){st.page='main';st.tab='care';render()}},
  /* outreach events */
- dw_campnew:()=>{st.f={name:'',kind:'booth',date:iso(addD(today(),7)),time:'10:00',loc:'',lead:'',notes:''};if(MH.view!=='dawah'){st.tab='outreach';go('dawah')}campDlg('')},
- dw_camp:d=>{const c=camp(d.id);st.f={name:c.name,kind:c.kind,date:iso(c.at),time:hhmm(c.at),loc:c.loc,lead:c.lead,notes:c.notes,status:c.status==='planned'&&c.at<new Date()?'done':c.status,conv:String(c.conv),cont:String(c.cont),shah:String(c.shah)};campDlg(d.id)},
- dw_campok:async(d,el)=>{const e={};const when=atTime(S('date'),S('time'));if(S('name').length<3)e.name=t('dw_e_cname');if(!pISO(S('date')))e.date=t('dw_e_date');else if(!when)e.time=t('dw_e_time');
+ dw_campnew:()=>{if(!canE())return;if(MH.view!=='dawah'){st.tab='outreach';go('dawah')}afterLoad(()=>openW(campWizard()))},
+ dw_camp:d=>campView(d.id),
+ dw_campok:async(d,el)=>{const e={};const close=owner();const when=atTime(S('date'),S('time'));if(S('name').length<3)e.name=t('dw_e_cname');if(!pISO(S('date')))e.date=t('dw_e_date');else if(!when)e.time=t('dw_e_time');
   const res=d.id&&(st.f.status==='done'||(camp(d.id).at<new Date()));const conv=res?intIn('conv',0,100000):0,cont=res?intIn('cont',0,100000):0,shah=res?intIn('shah',0,1000):0;
   if(res){if(conv==null)e.conv=t('dw_e_count');if(cont==null)e.cont=t('dw_e_count');if(shah==null)e.shah=t('dw_e_count')}
   if(Object.keys(e).length)return campDlg(d.id,e);
@@ -470,19 +679,19 @@ const A={
   else{const c=camp(d.id);delete v.leadId;const lead=S('lead');
    const ok=await busy(el,async()=>{await MH.db.m('DwUpdateCampaign',{...v,id:d.id,status:st.f.status||c.status,conversations:conv??c.conv,contacts:cont??c.cont,shahadas:shah??c.shah});
     if(lead!==c.lead)await MH.db.m(lead?'DwSetCampaignLead':'DwClearCampaignLead',lead?{id:d.id,leadId:lead}:{id:d.id})});
-   if(ok){closeDlg();snack(t('dw_saved'),'campaign')}}},
+   if(ok){close();snack(t('dw_saved'),'campaign')}}},
  /* literature */
  dw_itemnew:()=>{st.f={name:'',kind:'quran',lang:'',qty:'0',low:'10'};if(MH.view!=='dawah'){st.tab='lit';go('dawah')}itemDlg('')},
  dw_item:d=>{const i=item(d.id);st.f={name:i.name,kind:i.kind,lang:i.lang,low:String(i.low),active:i.active};itemDlg(d.id)},
- dw_itemok:async(d,el)=>{const e={};const lowAt=intIn('low',0,100000);const qty=d.id?0:intIn('qty',0,100000);if(S('name').length<2)e.name=t('dw_e_iname');if(lowAt==null)e.low=t('dw_e_count');if(qty==null)e.qty=t('dw_e_count');
+ dw_itemok:async(d,el)=>{const e={};const close=owner();const lowAt=intIn('low',0,100000);const qty=d.id?0:intIn('qty',0,100000);if(S('name').length<2)e.name=t('dw_e_iname');if(lowAt==null)e.low=t('dw_e_count');if(qty==null)e.qty=t('dw_e_count');
   if(Object.keys(e).length)return itemDlg(d.id,e);const v={name:S('name'),kind:st.f.kind,language:S('lang'),lowAt};
   if(d.id)return run('DwUpdateItem',{...v,id:d.id,active:!!st.f.active},el,t('dw_saved'),'menu_book');
   const ok=await busy(el,async()=>{const r=await MH.db.m('DwCreateItem',v);if(qty>0)await MH.db.m('DwMoveStock',{itemId:r.dwItem_insert.id,qty,reason:'received',movedAt:new Date().toISOString(),note:t('dw_start_stock')})});
-  if(ok){closeDlg();snack(t('dw_i_created'),'menu_book')}},
- dw_move:d=>{st.f={qty:'',date:iso(today()),reason:d.dir==='out'?'distributed':'received',camp:'',note:''};moveDlg(d.id,d.dir)},
+  if(ok){close();snack(t('dw_i_created'),'menu_book')}},
+ dw_move:d=>{const out=d.dir==='out';const lr=st.last.reason;st.f={qty:'',date:iso(today()),reason:out?(['distributed','given','adjusted'].includes(lr)?lr:'distributed'):'received',camp:out?(st.last.camp||''):'',note:''};moveDlg(d.id,d.dir)},
  dw_moveok:async(d,el)=>{const i=item(d.id);const e={};const q=intIn('qty',1,100000);const dt=pISO(S('date'));if(q==null)e.qty=t('dw_e_qty');else if(d.dir==='out'&&q>i.onHand)e.qty=t('dw_e_not_enough',{n:num(i.onHand)});if(!dt)e.date=t('dw_e_date');
   if(Object.keys(e).length)return moveDlg(d.id,d.dir,e);const v={itemId:d.id,qty:d.dir==='out'?-q:q,reason:st.f.reason,movedAt:dt.toISOString(),note:S('note')};if(d.dir==='out'&&S('camp'))v.campaignId=S('camp');
-  const after=i.onHand+v.qty;await run('DwMoveStock',v,el,after<=i.low&&d.dir==='out'?t('dw_moved_low',{n:num(after)}):t('dw_moved',{n:num(after)}),after<=i.low&&d.dir==='out'?'warning':'inventory_2')},
+  st.last.reason=st.f.reason;if(d.dir==='out')st.last.camp=S('camp');const after=i.onHand+v.qty;await run('DwMoveStock',v,el,after<=i.low&&d.dir==='out'?t('dw_moved_low',{n:num(after)}):t('dw_moved',{n:num(after)}),after<=i.low&&d.dir==='out'?'warning':'inventory_2')},
  /* partners */
  dw_partnew:()=>{st.f={name:'',kind:'church',contact:'',ph:'',email:'',web:'',city:'',notes:''};if(MH.view!=='dawah'){st.tab='partners';go('dawah')}partEditDlg('')},
  dw_partner:d=>partnerDlg(d.id),
@@ -493,10 +702,10 @@ const A={
  dw_log:d=>{st.f={date:iso(today()),method:'meeting',summary:'',next:'',nextAt:''};logDlg(d.id)},
  dw_logok:async(d,el)=>{const e={};const dt=pISO(S('date'));const na=S('nextAt')?pISO(S('nextAt')):null;if(!dt)e.date=t('dw_e_date');if(S('summary').length<2)e.summary=t('dw_e_summary');if(S('nextAt')&&!na)e.nextAt=t('dw_e_date');
   if(Object.keys(e).length)return logDlg(d.id,e);const v={partnerId:d.id,contactedAt:dt.toISOString(),method:st.f.method,summary:S('summary'),nextStep:S('next')};if(na)v.nextAt=na.toISOString();
-  const r=await run('DwLogContact',v,el,t('dw_logged'),'add_comment',false);if(r)afterLoad(()=>partnerDlg(d.id))},
+  const g=MH.dlgGen();const r=await MH.mutate('DwLogContact',v,{btn:el,success:t('dw_logged'),icon:'add_comment'});if(r){await fresh();sync();if(MH.dlgIsOpen()&&MH.dlgGen()===g)partnerDlg(d.id)}},
  dw_nsdone:async(d,el)=>{await run('DwDoneNextStep',{id:d.id},el,t('dw_ns_done'),'flag',false)},
  /* team */
- dw_memnew:()=>{st.f={name:'',g:'',ph:'',email:'',lang:'',roles:['guide']};if(MH.view!=='dawah'){st.tab='team';go('dawah')}memDlg('')},
+ dw_memnew:d=>{st.f={name:'',g:'',ph:'',email:'',lang:'',roles:[d&&d.r==='mentor'?'mentor':'guide']};if(MH.view!=='dawah'){st.tab='team';go('dawah')}memDlg('')},
  dw_mem:d=>memView(d.id),
  dw_memedit:d=>{const x=mem(d.id);st.f={name:x.n,g:x.g,ph:x.ph,email:x.email,lang:x.lang,roles:[...(x.guide?['guide']:[]),...(x.mentor?['mentor']:[])],active:x.active};memDlg(d.id)},
  dw_memok:async(d,el)=>{const f=st.f,e={};if(S('name').length<2)e.name=t('dw_e_name');if(!['b','s'].includes(f.g))e.g=t('dw_e_gender');if(S('email')&&!emailOk(S('email')))e.email=t('dw_e_email');if(!phoneOk(S('ph')))e.ph=t('dw_e_phone');if(!(f.roles||[]).length)e.roles=t('dw_e_roles');
@@ -599,9 +808,48 @@ dw_e_cname:['Enter a name (at least 3 letters)','أدخل اسمًا (3 أحرف
 dw_e_pname:['Enter the organization name','أدخل اسم الجهة'],dw_e_summary:['Write what was discussed','اكتب ما الذي نوقش'],dw_e_roles:['Choose at least one role','اختر دورًا واحدًا على الأقل'],
 dw_att_visit:['Visit request: {n}','طلب زيارة: {n}'],dw_att_touch:['{s} due','{s} مستحقة'],dw_private_rec:['Private record · open New Muslims to see','سجل خاص · افتح تبويب المسلمين الجدد للاطلاع'],dw_att_fu:['Follow up with {n}','تابع مع {n}'],dw_att_low:['Low stock: {n}','مخزون منخفض: {n}'],dw_att_low_s:['{n} left','المتبقي {n}'],dw_att_ns:['Partner next step: {s}','خطوة تالية مع شريك: {s}'],
 dw_review:['Review','مراجعة'],dw_h_requests:['Visit requests','طلبات الزيارة'],dw_summary_line:['{v} visit requests · {e} planned outreach events','طلبات زيارة: {v} · أنشطة دعوية مخططة: {e}'],
+dw_files_cv:['Certificate and documents','الشهادة والمستندات'],dw_files_visit:['Letters and forms','الخطابات والنماذج'],dw_files_partner:['Letters and agreements','الخطابات والاتفاقيات'],dw_files_camp:['Photos, permits and flyers','الصور والتصاريح والإعلانات'],
+dw_wz_consent:['Ask first','الاستئذان أولًا'],dw_wz_consent_h:['Only people with Edit access to Dawah see these records. Nothing is announced or shared unless the person agrees.','لا يطّلع على هذه السجلات إلا أصحاب صلاحية التعديل في الدعوة. لا يُعلَن شيء ولا يُشارَك إلا بموافقة الشخص.'],
+dw_wz_consent_yes:['Agreed today','وافق اليوم'],dw_wz_consent_note:['Their rights','حقوقه'],dw_wz_consent_note_v:['They can ask to see or delete this record at any time.','له أن يطلب الاطلاع على السجل أو حذفه في أي وقت.'],
+dw_wz_privacy:['Privacy and contact','الخصوصية والتواصل'],dw_wz_privacy_s:['Agree together how open they want to be, and the one way the care team may contact them.','اتفقا معًا على مدى العلنية التي يريدها، وعلى طريقة التواصل التي يقبلها مع فريق الرعاية.'],
+dw_wz_pref_private:['For a private record, use only the way they agreed to. Never call a shared or home number.','في السجل السرّي استخدم الطريقة التي وافق عليها فقط، ولا تتصل برقم مشترك أو بهاتف المنزل.'],
+dw_e_pref_private:['For a private record, choose the one way they agreed to be contacted','في السجل السرّي اختر الطريقة الوحيدة التي وافق عليها للتواصل'],dw_e_need_phone:['Add their phone number, or choose another way to contact them','أضف رقم هاتفه، أو اختر طريقة تواصل أخرى'],dw_e_need_email:['Add their email, or choose another way to contact them','أضف بريده الإلكتروني، أو اختر طريقة تواصل أخرى'],
+dw_wz_mentor_s:['A mentor of the same gender checks in, helps with prayer and introduces them to the community.','يتابعه مرشد من الجنس نفسه، ويساعده في الصلاة، ويعرّفه على المجتمع.'],dw_wz_matched:['Matched with','المرشد المعيَّن'],
+dw_wz_later:['Match later','التعيين لاحقًا'],dw_wz_later_s:['You can match a mentor from the record at any time.','يمكنك تعيين مرشد من السجل في أي وقت.'],dw_e_mentor:['Choose an active mentor of the same gender, or match later','اختر مرشدًا نشطًا من الجنس نفسه، أو عيّنه لاحقًا'],
+dw_wz_will_skip:['Already passed · will be marked skipped','فات موعدها · ستُسجَّل متخطّاة'],dw_wz_skip_past:['Mark the {n} past check-ins as skipped','تسجيل المتابعات الفائتة ({n}) متخطّاة'],dw_wz_skip_past_h:['Use this when recording a shahada from some time ago, so old check-ins do not show as overdue.','استخدم هذا عند تسجيل شهادة مضى عليها وقت، كي لا تظهر المتابعات القديمة متأخرة.'],
+dw_wz_checkins:['Check-ins','المتابعات'],dw_wz_checkins_n:['{n} planned','المخطط لها: {n}'],dw_wz_next:['first on {d}','الأولى في {d}'],dw_wz_class_from:['Starting {d}','تبدأ في {d}'],
+dw_wz_visit_t:['Book a visit','حجز زيارة'],dw_wz_visit_save:['Save visit','حفظ الزيارة'],dw_wz_who:['Visitor','الزائر'],dw_wz_group_h:['Leave empty for an individual or family. Example: Lincoln Middle School, grade 7','اتركه فارغًا للفرد أو العائلة. مثال: مدرسة لينكولن المتوسطة، الصف السابع'],
+dw_wz_reach_h:['Add at least one way to reach them, so you can confirm the time.','أضف وسيلة تواصل واحدة على الأقل لتأكيد الموعد.'],dw_e_reach:['Add a phone number or an email','أضف رقم هاتف أو بريدًا إلكترونيًا'],
+dw_wz_group:['Group details','تفاصيل المجموعة'],dw_wz_when:['Time and guide','الموعد والمرشد'],dw_wz_when_s:['Pick the time you agreed on. If it is not settled yet, choose "Decide later" to keep it as a request.','اختر الموعد المتفق عليه. إن لم يُحسم بعد فاختر «لاحقًا» ليبقى طلبًا.'],
+dw_wz_upcoming_n:['{n} upcoming','القادمة: {n}'],dw_wz_host_later:['Decide later (keep as a request)','لاحقًا (يبقى طلبًا)'],dw_wz_host_h:['Guides with the fewest upcoming visits are listed first.','يظهر أولًا المرشدون الأقل زيارات قادمة.'],
+dw_e_today:['Pick today or a later date','اختر اليوم أو تاريخًا لاحقًا'],dw_wz_visit_kept:['Saved as a visit request','حُفظت كطلب زيارة'],
+dw_wz_basics:['Event details','تفاصيل النشاط'],dw_wz_team:['Lead and goal','المسؤول والهدف'],dw_wz_team_s:['Who runs it on the day, and what you hope to achieve.','من يتولاه يوم النشاط، وما الذي تأملون تحقيقه.'],dw_wz_no_team:['No outreach team yet. You can add a lead later from the Team tab.','لا يوجد فريق دعوة بعد. يمكنك إضافة مسؤول لاحقًا من تبويب الفريق.'],
+dw_wz_goal:['Goal and talking points (optional)','الهدف ونقاط الحديث (اختياري)'],dw_wz_goal_h:['For example: answer questions about Ramadan; invite people to the open house','مثال: الإجابة عن أسئلة رمضان؛ دعوة الناس إلى اليوم المفتوح'],
+dw_wz_openhouse_h:['For an open house, also make sure tour guides are free that day and the prayer hall is ready for guests.','لليوم المفتوح، تأكد أيضًا من تفرّغ مرشدي الجولات ذلك اليوم وتهيئة المصلى للضيوف.'],
+dw_wz_lit:['Literature to take','المطبوعات المأخوذة'],dw_wz_lit_s:['Enter how many copies of each title to take. Stock changes only when you record what was given out.','أدخل عدد النسخ من كل عنوان. لا يتغير المخزون إلا عند تسجيل ما وُزّع فعلًا.'],dw_wz_take:['Copies of {n} to take','عدد نسخ {n} المأخوذة'],dw_wz_titles:['Titles','العناوين'],
+dw_wz_plan_fail:['Event created, but some literature was not saved: {n}. Open the event and use Change literature.','أُنشئ النشاط، لكن لم تُحفظ بعض المطبوعات: {n}. افتح النشاط واستخدم «تغيير المطبوعات».'],
+dw_wz_res_t:['Results: {n}','النتائج: {n}'],dw_wz_res_save:['Save results','حفظ النتائج'],dw_wz_held:['How it went','كيف سار النشاط'],dw_wz_held_q:['Did the event take place?','هل أُقيم النشاط؟'],dw_wz_held_yes:['Yes, it took place','نعم، أُقيم'],dw_wz_held_no:['It was cancelled','أُلغي'],
+dw_wz_res_notes_h:['Anything to remember next time','ما يستحق التذكّر للمرة القادمة'],dw_wz_given:['Literature given out','المطبوعات الموزّعة'],dw_wz_given_s:['Count what came back and enter how many copies were given out. This updates your stock.','عُدّ ما رجع وأدخل عدد النسخ التي وُزّعت. يُحدِّث هذا المخزون.'],
+dw_wz_planned_n:['Planned {n}','المخطط: {n}'],dw_wz_already_n:['Already recorded {n}','المسجّل سابقًا: {n}'],dw_wz_given_lbl:['Given out','الموزّع'],dw_wz_given_of:['Copies of {n} given out','عدد نسخ {n} الموزّعة'],
+dw_wz_give_fail:['Results saved, but stock was not updated for: {n}. Record it in Literature with Stock out.','حُفظت النتائج، لكن لم يُحدَّث المخزون لـ: {n}. سجّله من المطبوعات بخيار الصرف من المخزون.'],
+dw_wz_res_ok:['Results saved and stock updated','حُفظت النتائج وحُدّث المخزون'],dw_wz_res_cancel:['Event marked as cancelled','سُجّل النشاط ملغى'],
+dw_wz_shah_q:['Record the {n} new Muslims now?','تسجيل المسلمين الجدد ({n}) الآن؟'],dw_wz_shah_b:['Each person needs their own record, with their consent, so a mentor and follow-ups can be planned.','يحتاج كل شخص إلى سجل خاص به وبموافقته، كي يُعيَّن له مرشد وتُخطَّط متابعته.'],dw_later:['Later','لاحقًا'],
+dw_wf_cv:['New Muslim record {n}','سجل مسلم جديد {n}'],dw_change_lit:['Change literature','تغيير المطبوعات'],dw_no_plan:['No literature planned.','لا مطبوعات مخطط لها.'],dw_record_results:['Record results','تسجيل النتائج'],
+dw_recv_t:['Receive a shipment','استلام شحنة'],dw_recv_s:['Enter the copies received for each title. Leave the rest empty.','أدخل النسخ المستلمة لكل عنوان، واترك الباقي فارغًا.'],dw_wz_received:['Received','المستلم'],dw_recv_of:['Copies of {n} received','عدد نسخ {n} المستلمة'],
+dw_recv_note_h:['For example: order number or donor','مثال: رقم الطلب أو اسم المتبرع'],dw_recv_save:['Add to stock','إضافة إلى المخزون'],dw_e_recv_none:['Enter a quantity for at least one title','أدخل كمية لعنوان واحد على الأقل'],
+dw_recv_ok:['Stock received for {n} titles','استُلم المخزون لعدد {n} من العناوين'],dw_recv_part:['Only {n} titles were added. Check the list and add the rest.','أُضيف {n} من العناوين فقط. راجع القائمة وأضف الباقي.'],
+dw_ob_team:['Add a tour guide','إضافة مرشد جولات'],dw_ob_team_s:['Guides host school groups, interfaith visitors and open houses.','يستضيف المرشدون المجموعات المدرسية وزوار الأديان الأخرى والأيام المفتوحة.'],
+dw_ob_mentors:['Add a brother and a sister mentor','إضافة مرشد من الإخوة ومرشدة من الأخوات'],dw_ob_mentors_s:['New Muslims are always matched with a mentor of the same gender.','يُعيَّن للمسلم الجديد دائمًا مرشد من الجنس نفسه.'],
+dw_ob_lit:['Add your literature stock','إضافة مخزون المطبوعات'],dw_ob_lit_s:['Qurans, books and pamphlets, with a low-stock alert.','المصاحف والكتب والكتيبات، مع تنبيه عند قرب النفاد.'],
+dw_ob_visit:['Book your first visit','حجز أول زيارة'],dw_ob_visit_s:['Record a school or group that called, or share the public request form.','سجّل مدرسة أو مجموعة اتصلت بكم، أو شارك نموذج الطلب العام.'],
+dw_ob_camp:['Plan an outreach event','التخطيط لنشاط دعوي'],dw_ob_camp_s:['A booth, campus table, open house or Quran distribution.','طاولة دعوية أو نشاط جامعي أو يوم مفتوح أو توزيع مصاحف.'],
 dw_s_visit:['Visit','زيارة'],dw_s_cv:['New Muslim care','رعاية المسلمين الجدد'],dw_s_camp:['Outreach event','نشاط دعوي'],dw_s_item:['Literature','مطبوعات'],dw_s_partner:['Partner','شريك'],dw_s_member:['Outreach team','فريق الدعوة']
 };
 const i18n={en:{},ar:{}};for(const k in W){i18n.en[k]=W[k][0];i18n.ar[k]=W[k][1]}
+
+/* Keyboard: Enter in a one-line field of a Dawah dialog presses its main button (wizards do this themselves) */
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing||e.shiftKey||!e.target.matches||!e.target.matches('#dlg .dw_db input:not([type=checkbox]):not([type=radio])'))return;if(e.target.closest('.wz-body'))return;
+ const b=MH.$('#dlg .dlg-foot .btn.filled:not([data-act="closeDlg"])');if(b&&!b.disabled){e.preventDefault();b.click()}});
 
 register({key:'dawah',icon:'diversity_1',core:false,defaultOn:true,order:75,i18n,seed:'DwSeedDemo',
  css:`.dw_root,.dw_db{font-variant-numeric:tabular-nums}.dw_h{margin:0}.dw_mini{margin:0 0 4px}.dw_mini span{display:block;line-height:16px}.dw_note{margin:0 0 12px}.dw_warn{background:var(--tertiary-container,var(--surface-c));color:var(--on-tertiary-container,var(--on-surface))}.dw_portal{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px;background:var(--surface-low);border:1px solid var(--outline-variant)}.dw_portal .grow{flex:1;min-width:200px}
@@ -610,8 +858,23 @@ register({key:'dawah',icon:'diversity_1',core:false,defaultOn:true,order:75,i18n
 .dw_cols{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));align-items:start}.dw_info{display:grid;gap:4px}.dw_mt{margin-top:8px}.dw_mt2{margin-top:20px}.dw_flat{padding:0;min-height:56px}.dw_flat:hover::before{display:none}
 .dw_qty{font-size:18px;font-weight:700;min-width:40px;text-align:end}.dw_qty.bad{color:var(--error)}.dw_flbl{margin-bottom:8px}.dw_wrap{flex-wrap:wrap;overflow:visible}.dw_errt{color:var(--error);margin-top:4px}.tf.err select,.tf.err textarea{border:2px solid var(--error)}.dw_consent{border:1px solid var(--outline-variant);border-radius:12px;padding:8px}.dw_consent.err{border:2px solid var(--error)}.dw_three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .dw_modebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 16px}.dw_stats{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));margin-bottom:12px}.dw_stat{display:grid;gap:2px}.dw_stat .t-display{font-size:36px;line-height:44px;color:var(--primary)}.dw_cert{border:2px solid var(--primary);border-radius:12px;padding:16px;display:grid;gap:8px}.dw_cert p{margin:0}
-@media(max-width:599px){.dw_three{grid-template-columns:1fr}.dw_act .btn{height:36px}}`,
+.dw_rec{display:grid;gap:12px;margin-top:16px;min-width:0}.dw_wf:empty{display:none}.dw_bar{margin:0 0 12px}.dw_pick.on{background:var(--secondary-container,var(--surface-c))}.dw_pickic{color:var(--primary)}.dw_bad{color:var(--error)}
+.li.dw_qrow{gap:12px;align-items:center;flex-wrap:wrap}.dw_qrow .grow{flex:1;min-width:160px}.dw_qin{width:120px;flex:none}.dw_qin .tf{margin:0}.dw_plan .li{min-height:56px}
+@media(max-width:599px){.dw_three{grid-template-columns:1fr}.dw_act .btn{height:36px}.dw_qin{width:100%}}`,
  view,
+ /* Get started: the first things a new masjid sets up for dawah, in the order the work depends on them */
+ onboarding:()=>{const a=LD();const R=f=>a.data?(sync(),f()):null;return[
+  {id:'team',title:t('dw_ob_team'),sub:t('dw_ob_team_s'),done:()=>R(()=>M.members.some(x=>x.active&&x.guide)),act:'dw_memnew'},
+  {id:'mentors',title:t('dw_ob_mentors'),sub:t('dw_ob_mentors_s'),done:()=>R(()=>['b','s'].every(g=>M.members.some(x=>x.active&&x.mentor&&x.g===g))),act:'dw_memnew',data:{r:'mentor'}},
+  {id:'lit',title:t('dw_ob_lit'),sub:t('dw_ob_lit_s'),done:()=>R(()=>M.items.length>0),act:'dw_itemnew'},
+  {id:'visit',title:t('dw_ob_visit'),sub:t('dw_ob_visit_s'),done:()=>R(()=>M.visits.length>0),act:'dw_visitnew'},
+  {id:'camp',title:t('dw_ob_camp'),sub:t('dw_ob_camp_s'),done:()=>R(()=>M.camps.length>0),act:'dw_campnew'}]},
+ /* the Workflows page opens a linked record here; new Muslim records only for people with Edit */
+ openRecord:(entity,id)=>{st.page='main';if(MH.view!=='dawah')go('dawah');afterLoad(()=>{
+  if(entity==='convert'){if(canE()&&cv(id)){closeDlg();st.tab='care';st.page='person';st.cvId=id;render();window.scrollTo(0,0)}}
+  else if(entity==='visit'&&visit(id)){st.tab='visits';render();visitDlg(id)}
+  else if(entity==='campaign'&&camp(id)){st.tab='outreach';render();campView(id)}
+  else if(entity==='partner'&&partner(id)){st.tab='partners';render();partnerDlg(id)}})},
  summary(){if(!sync())return'';return t('dw_summary_line',{v:M.visits.filter(v=>v.status==='new').length,e:M.camps.filter(c=>c.status==='planned').length})},
  home(){LD();LP();if(!sync())return{};const att=[];const ed=canE();
   if(ed){M.visits.filter(v=>v.status==='new').slice(0,3).forEach(v=>att.push({icon:VK[v.kind][0],tone:'pri',title:t('dw_att_visit',{n:vTitle(v)}),sub:t('dw_people_n',{n:v.size})+' · '+fDay(v.pref),tag:{tone:'warn',label:t('dw_vs_new')},act:'dw_visit',data:{id:v.id}}));
@@ -633,7 +896,7 @@ register({key:'dawah',icon:'diversity_1',core:false,defaultOn:true,order:75,i18n
   M.items.forEach(i=>{if(m(i.name))R.push({icon:IK[i.kind][0],title:i.name,sub:t('dw_s_item')+' · '+t('dw_on_hand_n',{n:num(i.onHand)}),act:'dw_tab',data:{v:'lit'}})});
   M.members.forEach(x=>{if(m(x.n))R.push({icon:'badge',title:x.n,sub:t('dw_s_member'),act:'dw_memgo',data:{id:x.id}})});
   return R.slice(0,6)},
- create(){const r=[{icon:'edit_note',label:t('dw_req_open'),act:'dw_reqgo'}];return canE()?[{icon:'volunteer_activism',label:t('dw_cv_new'),act:'dw_cvnewgo'},...r,{icon:'campaign',label:t('dw_c_new'),act:'dw_campnew'},{icon:'add_business',label:t('dw_p_new'),act:'dw_partnew'}]:r},
+ create(){const r=[{icon:'edit_note',label:t('dw_req_open'),act:'dw_reqgo'}];return canE()?[{icon:'volunteer_activism',label:t('dw_cv_new'),act:'dw_cvnewgo'},{icon:'event_available',label:t('dw_wz_visit_t'),act:'dw_visitnew'},{icon:'campaign',label:t('dw_c_new'),act:'dw_campnew'},{icon:'add_business',label:t('dw_p_new'),act:'dw_partnew'}]:r},
  fab(){if(st.page==='person')return null;const d=deskAct(st.tab);if(!d)return null;return{icon:d[0],label:t(d[1]),act:d[2]}},
  actions:Object.assign(A,{
   dw_reqgo:()=>{st.tab='visits';st.page='main';if(MH.view!=='dawah')go('dawah');A.dw_req()},
