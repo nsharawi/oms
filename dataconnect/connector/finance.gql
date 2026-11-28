@@ -290,7 +290,7 @@ mutation FiPostReversal($orgId: UUID!, $id: UUID!, $txnDate: Date!, $reversesId:
   }
   fiJournal_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "posted", postedAt_expr: "request.time", postedBy_expr: "auth.uid", updatedAt_expr: "request.time"})
   fiLine_updateMany(where: {journalId: {eq: $id}, orgId: {eq: $orgId}}, data: {posted: true, txnDate: $txnDate, updatedAt_expr: "request.time"})
-  fiJournal_update(first: {where: {id: {eq: $reversesId}, orgId: {eq: $orgId}}}, data: {reversedById: $id, updatedAt_expr: "request.time"})
+  orig: fiJournal_update(first: {where: {id: {eq: $reversesId}, orgId: {eq: $orgId}}}, data: {reversedById: $id, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.reverse", entity: "journal", entityId_expr: "string(vars.reversesId)", summary_expr: "string(vars.txnDate) + ' · ' + string(response.query.bal[0].debitTotal)", actorEmail_expr: "auth.token.email"})
 }
 
@@ -619,7 +619,6 @@ mutation FiSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
     org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
     fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Finance is already set up in this organization. Sample data is added only before setup.") { id }
   }
-  fiConfig_insert(data: {orgId: $orgId, fyStartMonth: 1, approvalThreshold: 100000, apAccountId_expr: "response.a2000.id"})
   a1000: fiAccount_insert(data: {orgId: $orgId, code: "1000", name: "Operating checking", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
   a1010: fiAccount_insert(data: {orgId: $orgId, code: "1010", name: "Savings", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
   a1050: fiAccount_insert(data: {orgId: $orgId, code: "1050", name: "Cash on hand and petty cash", acctType: "asset", subtype: "cash", functional: "", irs990Line: "", last4: "", active: true})
@@ -687,6 +686,7 @@ mutation FiSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   fsad: fiFund_insert(data: {orgId: $orgId, name: "Sadaqah for the needy", kind: "sadaqah", netAssetClass: "with", description: "Donations given for helping people in need", active: true})
   fbld: fiFund_insert(data: {orgId: $orgId, name: "Building fund", kind: "purpose", netAssetClass: "with", description: "Donations for construction and expansion", active: true})
   fwqf: fiFund_insert(data: {orgId: $orgId, name: "Waqf endowment", kind: "perpetual", netAssetClass: "with", description: "Principal kept in perpetuity; income is used", active: true})
+  fiConfig_insert(data: {orgId: $orgId, fyStartMonth: 1, approvalThreshold: 100000, apAccountId_expr: "response.a2000.id"})
   j1: fiJournal_insert(data: {orgId: $orgId, txnDate: "2026-01-01", memo: "Opening balances", source: "opening", status: "posted", method: "", checkNo: "", debitTotal: 78700000, creditTotal: 78700000, postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
   j1l0: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a1000.id", fundId_expr: "response.fgen.id", debit: 8500000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
   j1l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.j1.id", accountId_expr: "response.a1010.id", fundId_expr: "response.fres.id", debit: 4000000, credit: 0, functional: "", zakatCat: "", posted: true, txnDate: "2026-01-01"})
