@@ -1,0 +1,459 @@
+# ───────────────────────── Family Services operations (prefix Fm) ─────────────────────────
+# view   : FmInfo (the masjid's policy settings and safety resources). No case data.
+# edit   : read and write case files (FmCases and every case mutation).
+# manage : settings, confidential notes, lifting a safety pause, deleting a case.
+# Every mutation checks access, scopes rows to $orgId, verifies the case belongs to the organization,
+# and writes one audit event. Audit summaries never contain names or case details.
+# Confidential notes: FmUnlockNotes writes an audit row and opens a 15-minute read window for that
+# user and case; FmConfidentialNotes refuses to read outside that window.
+
+query FmInfo($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Family Services") { level }
+  fmConfig(key: {orgId: $orgId}) {
+    civilPolicy khulMode faskhMode referCouncil labelTalaq labelKhul labelFaskh iddahTalaq iddahKhul iddahFaskh
+    monthsCount witnessRule waliRule requireLicense localResources updatedAt
+  }
+}
+
+query FmCases($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Family Services") { level @check(expr: "this in ['edit', 'manage']", message: "Case files need Edit access to Family Services") }
+  fmCases(where: {orgId: {eq: $orgId}}, orderBy: [{openedOn: DESC}, {createdAt: DESC}]) {
+    id kind status openedOn coordinator partyA partyAPhone partyAEmail partyB partyBPhone partyBEmail
+    screenedAt screenedByEmail mediationPaused closedOn createdAt updatedAt
+  }
+  fmMarriages(where: {orgId: {eq: $orgId}}) {
+    fmCase { id } bothAdults waliName waliRelation waliPhone witness1 witness2 witness3
+    mahrPromptText mahrPromptCents mahrDeferredText mahrDeferredCents courseName courseDoneOn
+    licenseType licenseCounty licenseIssuedOn ceremonyOn ceremonyPlace officiant licenseReturnedOn licenseReturnedBy certNumber certIssuedOn
+  }
+  fmDivorces(where: {orgId: {eq: $orgId}}) {
+    fmCase { id } divType initiatedBy talaqNumber khulTerms marriedOn nikahRef civilStatus civilCounty civilFiledOn civilJudgmentOn civilCopySeen
+    hakamA hakamARelation hakamB hakamBRelation decisionOn iddahRule iddahStart iddahEnd certNumber certIssuedOn
+  }
+  fmChecks(where: {orgId: {eq: $orgId}}) { fmCase { id } item status updatedByEmail updatedAt }
+  fmSessions(where: {orgId: {eq: $orgId}}, orderBy: [{at: DESC}]) { id fmCase { id } kind at withWhom status summary }
+  fmReferrals(where: {orgId: {eq: $orgId}}, orderBy: [{referredOn: DESC}]) { id fmCase { id } counselor practice phone licenseType referredOn status }
+  fmNotes(where: {orgId: {eq: $orgId}, confidential: {eq: false}}, orderBy: [{createdAt: DESC}]) { id fmCase { id } body authorEmail createdAt }
+}
+
+# Counts of confidential notes per case (no content), so managers know there is something to open.
+query FmConfidentialCounts($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Family Services") { level @check(expr: "this == 'manage'", message: "You need Manage access to Family Services") }
+  fmNotes(where: {orgId: {eq: $orgId}, confidential: {eq: true}}) { fmCase { id } }
+}
+
+query FmConfidentialNotes($orgId: UUID!, $caseId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Family Services") { level @check(expr: "this == 'manage'", message: "You need Manage access to Family Services") }
+  fmNoteGrants(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, grantedAt: {ge_expr: "request.time - duration('900s')"}}) @redact
+    @check(expr: "this.size() > 0", message: "Open the confidential notes again. Each opening is recorded and lasts 15 minutes.") { grantedAt }
+  fmNotes(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}, confidential: {eq: true}}, orderBy: [{createdAt: DESC}]) { id body authorEmail createdAt }
+}
+
+mutation FmSaveConfig($orgId: UUID!, $civilPolicy: String!, $khulMode: String!, $faskhMode: String!, $referCouncil: String, $labelTalaq: String, $labelKhul: String, $labelFaskh: String, $iddahTalaq: String!, $iddahKhul: String!, $iddahFaskh: String!, $monthsCount: String!, $witnessRule: String!, $waliRule: String!, $requireLicense: Boolean!, $localResources: String) @auth(expr: "vars.civilPolicy in ['before', 'record'] && vars.khulMode in ['handle', 'refer'] && vars.faskhMode in ['handle', 'refer'] && vars.iddahTalaq in ['months3', 'cycles3', 'cycle1', 'pregnancy', 'none'] && vars.iddahKhul in ['months3', 'cycles3', 'cycle1', 'pregnancy', 'none'] && vars.iddahFaskh in ['months3', 'cycles3', 'cycle1', 'pregnancy', 'none'] && vars.monthsCount in ['hijri', 'days90'] && vars.witnessRule in ['twoMen', 'manTwoWomen', 'either'] && vars.waliRule in ['required', 'recommended'] && (!has(vars.referCouncil) || vars.referCouncil == null || size(vars.referCouncil) <= 200) && (!has(vars.labelTalaq) || vars.labelTalaq == null || size(vars.labelTalaq) <= 60) && (!has(vars.labelKhul) || vars.labelKhul == null || size(vars.labelKhul) <= 60) && (!has(vars.labelFaskh) || vars.labelFaskh == null || size(vars.labelFaskh) <= 60) && (!has(vars.localResources) || vars.localResources == null || size(vars.localResources) <= 2000)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Family Services")
+    }
+  }
+  fmConfig_upsert(data: {orgId: $orgId, civilPolicy: $civilPolicy, khulMode: $khulMode, faskhMode: $faskhMode, referCouncil: $referCouncil, labelTalaq: $labelTalaq, labelKhul: $labelKhul, labelFaskh: $labelFaskh,
+    iddahTalaq: $iddahTalaq, iddahKhul: $iddahKhul, iddahFaskh: $iddahFaskh, monthsCount: $monthsCount, witnessRule: $witnessRule, waliRule: $waliRule, requireLicense: $requireLicense, localResources: $localResources, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "settings.save", entity: "settings", entityId_expr: "vars.orgId", summary: "Family Services settings saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmCreateMarriage($orgId: UUID!, $openedOn: Date!, $coordinator: String, $partyA: String!, $partyAPhone: String, $partyAEmail: String, $partyB: String!, $partyBPhone: String, $partyBEmail: String, $bothAdults: Boolean!) @auth(expr: "size(vars.partyA) >= 2 && size(vars.partyA) <= 120 && size(vars.partyB) >= 2 && size(vars.partyB) <= 120 && (!has(vars.coordinator) || vars.coordinator == null || size(vars.coordinator) <= 120) && (!has(vars.partyAPhone) || vars.partyAPhone == null || size(vars.partyAPhone) <= 40) && (!has(vars.partyBPhone) || vars.partyBPhone == null || size(vars.partyBPhone) <= 40) && (!has(vars.partyAEmail) || vars.partyAEmail == null || size(vars.partyAEmail) <= 160) && (!has(vars.partyBEmail) || vars.partyBEmail == null || size(vars.partyBEmail) <= 160)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+  }
+  fmCase_insert(data: {orgId: $orgId, kind: "marriage", status: "open", openedOn: $openedOn, coordinator: $coordinator, partyA: $partyA, partyAPhone: $partyAPhone, partyAEmail: $partyAEmail, partyB: $partyB, partyBPhone: $partyBPhone, partyBEmail: $partyBEmail})
+  fmMarriage_insert(data: {orgId: $orgId, fmCaseId_expr: "response.fmCase_insert.id", bothAdults: $bothAdults})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "case.create", entity: "case", entityId_expr: "response.fmCase_insert.id", summary: "Marriage file opened", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmCreateDivorce($orgId: UUID!, $openedOn: Date!, $coordinator: String, $partyA: String!, $partyAPhone: String, $partyAEmail: String, $partyB: String!, $partyBPhone: String, $partyBEmail: String, $divType: String!, $initiatedBy: String!, $marriedOn: Date, $iddahRule: String!) @auth(expr: "size(vars.partyA) >= 2 && size(vars.partyA) <= 120 && size(vars.partyB) >= 2 && size(vars.partyB) <= 120 && (!has(vars.coordinator) || vars.coordinator == null || size(vars.coordinator) <= 120) && (!has(vars.partyAPhone) || vars.partyAPhone == null || size(vars.partyAPhone) <= 40) && (!has(vars.partyBPhone) || vars.partyBPhone == null || size(vars.partyBPhone) <= 40) && (!has(vars.partyAEmail) || vars.partyAEmail == null || size(vars.partyAEmail) <= 160) && (!has(vars.partyBEmail) || vars.partyBEmail == null || size(vars.partyBEmail) <= 160) && vars.divType in ['talaq', 'khul', 'faskh'] && vars.initiatedBy in ['husband', 'wife', 'both'] && vars.iddahRule in ['months3', 'cycles3', 'cycle1', 'pregnancy', 'none']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+  }
+  fmCase_insert(data: {orgId: $orgId, kind: "divorce", status: "open", openedOn: $openedOn, coordinator: $coordinator, partyA: $partyA, partyAPhone: $partyAPhone, partyAEmail: $partyAEmail, partyB: $partyB, partyBPhone: $partyBPhone, partyBEmail: $partyBEmail})
+  fmDivorce_insert(data: {orgId: $orgId, fmCaseId_expr: "response.fmCase_insert.id", divType: $divType, initiatedBy: $initiatedBy, marriedOn: $marriedOn, iddahRule: $iddahRule})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "case.create", entity: "case", entityId_expr: "response.fmCase_insert.id", summary: "Divorce file opened", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmUpdateParties($orgId: UUID!, $caseId: UUID!, $coordinator: String, $partyA: String!, $partyAPhone: String, $partyAEmail: String, $partyB: String!, $partyBPhone: String, $partyBEmail: String) @auth(expr: "size(vars.partyA) >= 2 && size(vars.partyA) <= 120 && size(vars.partyB) >= 2 && size(vars.partyB) <= 120 && (!has(vars.coordinator) || vars.coordinator == null || size(vars.coordinator) <= 120) && (!has(vars.partyAPhone) || vars.partyAPhone == null || size(vars.partyAPhone) <= 40) && (!has(vars.partyBPhone) || vars.partyBPhone == null || size(vars.partyBPhone) <= 40) && (!has(vars.partyAEmail) || vars.partyAEmail == null || size(vars.partyAEmail) <= 160) && (!has(vars.partyBEmail) || vars.partyBEmail == null || size(vars.partyBEmail) <= 160)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {coordinator: $coordinator, partyA: $partyA, partyAPhone: $partyAPhone, partyAEmail: $partyAEmail, partyB: $partyB, partyBPhone: $partyBPhone, partyBEmail: $partyBEmail, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "case.parties", entity: "case", entityId_expr: "vars.caseId", summary: "Case details updated", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSetStatus($orgId: UUID!, $caseId: UUID!, $status: String!, $closedOn: Date) @auth(expr: "vars.status in ['open', 'closed', 'withdrawn']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {status: $status, closedOn: $closedOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "case.status", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.status", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmDeleteCase($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmCheck_deleteMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}})
+  fmSession_deleteMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}})
+  fmReferral_deleteMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}})
+  fmNote_deleteMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}})
+  fmNoteGrant_deleteMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}})
+  fmMarriage_deleteMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}})
+  fmDivorce_deleteMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}})
+  fmCase_delete(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "case.delete", entity: "case", entityId_expr: "vars.caseId", summary: "Case file deleted", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmRecordScreening($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {screenedAt_expr: "request.time", screenedByEmail_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "case.screening", entity: "case", entityId_expr: "vars.caseId", summary: "Safety screening recorded", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmPauseForSafety($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {screenedAt_expr: "request.time", screenedByEmail_expr: "auth.token.email", mediationPaused: true, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "case.screening", entity: "case", entityId_expr: "vars.caseId", summary: "Safety screening recorded", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmLiftSafetyPause($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmCase_update(first: {where: {id: {eq: $caseId}, orgId: {eq: $orgId}}}, data: {mediationPaused: false, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "case.safetyLift", entity: "case", entityId_expr: "vars.caseId", summary: "Safety pause lifted", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSaveWali($orgId: UUID!, $caseId: UUID!, $bothAdults: Boolean!, $waliName: String, $waliRelation: String, $waliPhone: String, $witness1: String, $witness2: String, $witness3: String) @auth(expr: "(!has(vars.waliName) || vars.waliName == null || size(vars.waliName) <= 120) && (!has(vars.waliRelation) || vars.waliRelation == null || size(vars.waliRelation) <= 120) && (!has(vars.witness1) || vars.witness1 == null || size(vars.witness1) <= 120) && (!has(vars.witness2) || vars.witness2 == null || size(vars.witness2) <= 120) && (!has(vars.witness3) || vars.witness3 == null || size(vars.witness3) <= 120) && (!has(vars.waliPhone) || vars.waliPhone == null || size(vars.waliPhone) <= 40)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "marriage"}}) @check(expr: "this.size() > 0", message: "This marriage file was not found in your organization") { id }
+  }
+  fmMarriage_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {bothAdults: $bothAdults, waliName: $waliName, waliRelation: $waliRelation, waliPhone: $waliPhone, witness1: $witness1, witness2: $witness2, witness3: $witness3, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "marriage.wali", entity: "case", entityId_expr: "vars.caseId", summary: "Wali and witnesses saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSaveMahr($orgId: UUID!, $caseId: UUID!, $mahrPromptText: String, $mahrPromptCents: Int, $mahrDeferredText: String, $mahrDeferredCents: Int) @auth(expr: "(!has(vars.mahrPromptText) || vars.mahrPromptText == null || size(vars.mahrPromptText) <= 500) && (!has(vars.mahrDeferredText) || vars.mahrDeferredText == null || size(vars.mahrDeferredText) <= 500) && (!has(vars.mahrPromptCents) || vars.mahrPromptCents == null || vars.mahrPromptCents >= 0) && (!has(vars.mahrDeferredCents) || vars.mahrDeferredCents == null || vars.mahrDeferredCents >= 0)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "marriage"}}) @check(expr: "this.size() > 0", message: "This marriage file was not found in your organization") { id }
+  }
+  fmMarriage_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {mahrPromptText: $mahrPromptText, mahrPromptCents: $mahrPromptCents, mahrDeferredText: $mahrDeferredText, mahrDeferredCents: $mahrDeferredCents, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "marriage.mahr", entity: "case", entityId_expr: "vars.caseId", summary: "Mahr saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSaveCourse($orgId: UUID!, $caseId: UUID!, $courseName: String, $courseDoneOn: Date) @auth(expr: "(!has(vars.courseName) || vars.courseName == null || size(vars.courseName) <= 160)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "marriage"}}) @check(expr: "this.size() > 0", message: "This marriage file was not found in your organization") { id }
+  }
+  fmMarriage_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {courseName: $courseName, courseDoneOn: $courseDoneOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "marriage.course", entity: "case", entityId_expr: "vars.caseId", summary: "Premarital course saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSaveLicense($orgId: UUID!, $caseId: UUID!, $licenseType: String!, $licenseCounty: String!, $licenseIssuedOn: Date, $ceremonyOn: Date, $ceremonyPlace: String, $officiant: String) @auth(expr: "vars.licenseType in ['public', 'confidential'] && size(vars.licenseCounty) >= 2 && size(vars.licenseCounty) <= 60 && (!has(vars.ceremonyPlace) || vars.ceremonyPlace == null || size(vars.ceremonyPlace) <= 160) && (!has(vars.officiant) || vars.officiant == null || size(vars.officiant) <= 120)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "marriage"}}) @check(expr: "this.size() > 0", message: "This marriage file was not found in your organization") { id }
+  }
+  fmMarriage_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {licenseType: $licenseType, licenseCounty: $licenseCounty, licenseIssuedOn: $licenseIssuedOn, ceremonyOn: $ceremonyOn, ceremonyPlace: $ceremonyPlace, officiant: $officiant, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "marriage.license", entity: "case", entityId_expr: "vars.caseId", summary: "County license details saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmLicenseReturned($orgId: UUID!, $caseId: UUID!, $returnedOn: Date!, $returnedBy: String) @auth(expr: "(!has(vars.returnedBy) || vars.returnedBy == null || size(vars.returnedBy) <= 120)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "marriage"}}) @check(expr: "this.size() > 0", message: "This marriage file was not found in your organization") { id }
+    cer: fmMarriages(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}, ceremonyOn: {isNull: false}, licenseType: {isNull: false}}) @check(expr: "this.size() > 0", message: "Save the license and the ceremony date first.") { ceremonyOn }
+  }
+  fmMarriage_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {licenseReturnedOn: $returnedOn, licenseReturnedBy: $returnedBy, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "marriage.licenseReturned", entity: "case", entityId_expr: "vars.caseId", summary: "License return confirmed", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmIssueMarriageCert($orgId: UUID!, $caseId: UUID!, $certNumber: String!, $certIssuedOn: Date!) @auth(expr: "size(vars.certNumber) >= 1 && size(vars.certNumber) <= 40") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "marriage"}}) @check(expr: "this.size() > 0", message: "This marriage file was not found in your organization") { id }
+    cer: fmMarriages(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}, ceremonyOn: {isNull: false}}) @check(expr: "this.size() > 0", message: "Enter the ceremony date before recording the certificate.") { ceremonyOn }
+  }
+  fmMarriage_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {certNumber: $certNumber, certIssuedOn: $certIssuedOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "marriage.cert", entity: "case", entityId_expr: "vars.caseId", summary: "Islamic marriage certificate recorded", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSetCheck($orgId: UUID!, $caseId: UUID!, $item: String!, $status: String!) @auth(expr: "vars.item in ['ids', 'license', 'prior', 'shahada', 'wali', 'course', 'nikah', 'civil', 'statement'] && vars.status in ['pending', 'received', 'na']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmCheck_upsert(data: {orgId: $orgId, fmCaseId: $caseId, item: $item, status: $status, updatedByEmail_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "check.set", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.item + ': ' + vars.status", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSaveDivorce($orgId: UUID!, $caseId: UUID!, $divType: String!, $initiatedBy: String!, $talaqNumber: Int!, $khulTerms: String, $marriedOn: Date, $nikahRef: String) @auth(expr: "vars.divType in ['talaq', 'khul', 'faskh'] && vars.initiatedBy in ['husband', 'wife', 'both'] && vars.talaqNumber >= 0 && vars.talaqNumber <= 3 && (!has(vars.khulTerms) || vars.khulTerms == null || size(vars.khulTerms) <= 500) && (!has(vars.nikahRef) || vars.nikahRef == null || size(vars.nikahRef) <= 80)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "divorce"}}) @check(expr: "this.size() > 0", message: "This divorce file was not found in your organization") { id }
+  }
+  fmDivorce_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {divType: $divType, initiatedBy: $initiatedBy, talaqNumber: $talaqNumber, khulTerms: $khulTerms, marriedOn: $marriedOn, nikahRef: $nikahRef, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "divorce.details", entity: "case", entityId_expr: "vars.caseId", summary: "Divorce details saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSaveCivil($orgId: UUID!, $caseId: UUID!, $civilStatus: String!, $civilCounty: String, $civilFiledOn: Date, $civilJudgmentOn: Date, $civilCopySeen: Boolean!) @auth(expr: "vars.civilStatus in ['unknown', 'none', 'filed', 'judgment', 'noCivil'] && (!has(vars.civilCounty) || vars.civilCounty == null || size(vars.civilCounty) <= 60) && (vars.civilStatus != 'judgment' || (has(vars.civilJudgmentOn) && vars.civilJudgmentOn != null))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "divorce"}}) @check(expr: "this.size() > 0", message: "This divorce file was not found in your organization") { id }
+  }
+  fmDivorce_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {civilStatus: $civilStatus, civilCounty: $civilCounty, civilFiledOn: $civilFiledOn, civilJudgmentOn: $civilJudgmentOn, civilCopySeen: $civilCopySeen, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "divorce.civil", entity: "case", entityId_expr: "vars.caseId", summary: "Civil divorce status saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSaveArbitration($orgId: UUID!, $caseId: UUID!, $hakamA: String, $hakamARelation: String, $hakamB: String, $hakamBRelation: String) @auth(expr: "(!has(vars.hakamA) || vars.hakamA == null || size(vars.hakamA) <= 120) && (!has(vars.hakamARelation) || vars.hakamARelation == null || size(vars.hakamARelation) <= 120) && (!has(vars.hakamB) || vars.hakamB == null || size(vars.hakamB) <= 120) && (!has(vars.hakamBRelation) || vars.hakamBRelation == null || size(vars.hakamBRelation) <= 120)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "divorce"}}) @check(expr: "this.size() > 0", message: "This divorce file was not found in your organization") { id }
+    paused: fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, mediationPaused: {eq: false}}) @check(expr: "this.size() > 0", message: "Reconciliation and arbitration are paused for safety on this case. Only a manager can lift the pause.") { id }
+  }
+  fmDivorce_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {hakamA: $hakamA, hakamARelation: $hakamARelation, hakamB: $hakamB, hakamBRelation: $hakamBRelation, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "divorce.arbitration", entity: "case", entityId_expr: "vars.caseId", summary: "Arbitration panel saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSaveIddah($orgId: UUID!, $caseId: UUID!, $decisionOn: Date, $iddahRule: String!, $iddahStart: Date, $iddahEnd: Date) @auth(expr: "vars.iddahRule in ['months3', 'cycles3', 'cycle1', 'pregnancy', 'none']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "divorce"}}) @check(expr: "this.size() > 0", message: "This divorce file was not found in your organization") { id }
+  }
+  fmDivorce_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {decisionOn: $decisionOn, iddahRule: $iddahRule, iddahStart: $iddahStart, iddahEnd: $iddahEnd, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "divorce.iddah", entity: "case", entityId_expr: "vars.caseId", summary: "Iddah dates saved", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmIssueDivorceCert($orgId: UUID!, $caseId: UUID!, $divType: String!, $civilPolicy: String!, $certNumber: String!, $certIssuedOn: Date!) @auth(expr: "vars.divType in ['talaq', 'khul', 'faskh'] && vars.civilPolicy in ['before', 'record'] && size(vars.certNumber) >= 1 && size(vars.certNumber) <= 40") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, kind: {eq: "divorce"}}) @check(expr: "this.size() > 0", message: "This divorce file was not found in your organization") { id }
+    dv: fmDivorces(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}, divType: {eq: $divType}, decisionOn: {isNull: false}}) @check(expr: "this.size() > 0", message: "Record the date the divorce took effect before the certificate.") { divType }
+    hk: fmConfigs(where: {orgId: {eq: $orgId}, khulMode: {eq: "handle"}}) @check(expr: "vars.divType != 'khul' || this.size() > 0", message: "Your masjid refers khul' cases to an outside council, so it does not issue this certificate. A manager can change this in Settings.") { khulMode }
+    hf: fmConfigs(where: {orgId: {eq: $orgId}, faskhMode: {eq: "handle"}}) @check(expr: "vars.divType != 'faskh' || this.size() > 0", message: "Your masjid refers faskh cases to an outside council, so it does not issue this certificate. A manager can change this in Settings.") { faskhMode }
+    cr: fmConfigs(where: {orgId: {eq: $orgId}, civilPolicy: {eq: "record"}}) @check(expr: "vars.civilPolicy != 'record' || this.size() > 0", message: "Your masjid requires the civil divorce judgment first. Reload the page to see the current policy.") { civilPolicy }
+    cv: fmDivorces(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}, decisionOn: {isNull: false}, civilStatus: {in: ["unknown", "none", "filed"]}}) @check(expr: "vars.civilPolicy == 'record' || this.size() == 0", message: "Your masjid requires the civil divorce judgment first. Record it under Civil divorce, then issue the certificate.") { civilStatus }
+  }
+  fmDivorce_updateMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}}, data: {certNumber: $certNumber, certIssuedOn: $certIssuedOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "divorce.cert", entity: "case", entityId_expr: "vars.caseId", summary: "Religious divorce certificate recorded", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmAddSession($orgId: UUID!, $caseId: UUID!, $kind: String!, $at: Timestamp!, $withWhom: String, $status: String!, $summary: String) @auth(expr: "vars.kind in ['premarital', 'counsel', 'meeting'] && vars.status in ['scheduled', 'held', 'missed', 'cancelled'] && (!has(vars.withWhom) || vars.withWhom == null || size(vars.withWhom) <= 120) && (!has(vars.summary) || vars.summary == null || size(vars.summary) <= 500)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmSession_insert(data: {orgId: $orgId, fmCaseId: $caseId, kind: $kind, at: $at, withWhom: $withWhom, status: $status, summary: $summary})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "session.add", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.kind", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmAddMediationSession($orgId: UUID!, $caseId: UUID!, $kind: String!, $at: Timestamp!, $withWhom: String, $status: String!, $summary: String) @auth(expr: "vars.kind in ['reconcile', 'arbitration'] && vars.status in ['scheduled', 'held', 'missed', 'cancelled'] && (!has(vars.withWhom) || vars.withWhom == null || size(vars.withWhom) <= 120) && (!has(vars.summary) || vars.summary == null || size(vars.summary) <= 500)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+    paused: fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}, mediationPaused: {eq: false}}) @check(expr: "this.size() > 0", message: "Reconciliation and arbitration are paused for safety on this case. Only a manager can lift the pause.") { id }
+  }
+  fmSession_insert(data: {orgId: $orgId, fmCaseId: $caseId, kind: $kind, at: $at, withWhom: $withWhom, status: $status, summary: $summary})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "session.add", entity: "case", entityId_expr: "vars.caseId", summary_expr: "vars.kind", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSetSessionStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "vars.status in ['scheduled', 'held', 'missed', 'cancelled']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmSessions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This appointment was not found in your organization") { id }
+  }
+  fmSession_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "session.status", entity: "session", entityId_expr: "vars.id", summary_expr: "vars.status", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmAddReferral($orgId: UUID!, $caseId: UUID!, $counselor: String!, $practice: String, $phone: String, $licenseType: String!, $referredOn: Date!) @auth(expr: "vars.licenseType in ['lmft', 'lcsw', 'lpcc', 'psych', 'other'] && size(vars.counselor) >= 2 && size(vars.counselor) <= 120 && (!has(vars.practice) || vars.practice == null || size(vars.practice) <= 160) && (!has(vars.phone) || vars.phone == null || size(vars.phone) <= 40)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmReferral_insert(data: {orgId: $orgId, fmCaseId: $caseId, counselor: $counselor, practice: $practice, phone: $phone, licenseType: $licenseType, referredOn: $referredOn, status: "referred"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "referral.add", entity: "case", entityId_expr: "vars.caseId", summary: "Counselor referral recorded", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSetReferralStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr: "vars.status in ['referred', 'accepted', 'declined', 'completed']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmReferrals(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This referral was not found in your organization") { id }
+  }
+  fmReferral_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "referral.status", entity: "referral", entityId_expr: "vars.id", summary_expr: "vars.status", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmAddNote($orgId: UUID!, $caseId: UUID!, $body: String!) @auth(expr: "size(vars.body) >= 1 && size(vars.body) <= 4000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmNote_insert(data: {orgId: $orgId, fmCaseId: $caseId, body: $body, confidential: false, authorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "note.add", entity: "case", entityId_expr: "vars.caseId", summary: "Case note added", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmAddConfidentialNote($orgId: UUID!, $caseId: UUID!, $body: String!) @auth(expr: "size(vars.body) >= 1 && size(vars.body) <= 4000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmNote_insert(data: {orgId: $orgId, fmCaseId: $caseId, body: $body, confidential: true, authorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "note.addConfidential", entity: "case", entityId_expr: "vars.caseId", summary: "Confidential note added", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmUnlockNotes($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmNoteGrant_upsert(data: {orgId: $orgId, fmCaseId: $caseId, userUid_expr: "auth.uid", grantedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "note.confidentialOpen", entity: "case", entityId_expr: "vars.caseId", summary: "Confidential notes opened", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmLockNotes($orgId: UUID!, $caseId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "family"})
+      @check(expr: "this != null", message: "You do not have access to Family Services") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Family Services")
+    }
+    fmCases(where: {id: {eq: $caseId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This case file was not found in your organization") { id }
+  }
+  fmNoteGrant_deleteMany(where: {fmCaseId: {eq: $caseId}, orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "note.confidentialClose", entity: "case", entityId_expr: "vars.caseId", summary: "Confidential notes closed", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FmSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  c1: fmCase_insert(data: {orgId: $orgId, kind: "marriage", status: "open", openedOn_date: {today: true, sub: {days: 40}}, coordinator: "Fatima Noor", partyA: "Yusuf Ibrahim (sample)", partyAPhone: "(408) 555-0131", partyAEmail: "yusuf@example.org", partyB: "Mariam Khalil (sample)", partyBPhone: "(408) 555-0132", partyBEmail: "mariam@example.org", screenedAt_expr: "request.time - duration('720h')", screenedByEmail: "imam@example.org"})
+  m1: fmMarriage_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c1.id", bothAdults: true, waliName: "Ibrahim Khalil", waliRelation: "Father", waliPhone: "(408) 555-0133", witness1: "Ahmed Saleh", witness2: "Omar Haddad",
+    mahrPromptText: "Gold set and $3,000", mahrPromptCents: 300000, mahrDeferredText: "$10,000", mahrDeferredCents: 1000000, courseName: "Premarital course, 6 sessions (sample)", courseDoneOn_date: {today: true, sub: {days: 10}},
+    licenseType: "public", licenseCounty: "Santa Clara", licenseIssuedOn_date: {today: true, sub: {days: 12}}, ceremonyOn_date: {today: true, sub: {days: 3}}, ceremonyPlace: "Main prayer hall", officiant: "Imam Ahmad Karim"})
+  k1: fmCheck_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c1.id", item: "ids", status: "received"})
+  k2: fmCheck_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c1.id", item: "license", status: "received"})
+  k3: fmCheck_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c1.id", item: "prior", status: "na"})
+  k4: fmCheck_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c1.id", item: "course", status: "received"})
+  s1: fmSession_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c1.id", kind: "premarital", at_expr: "request.time - duration('500h')", withWhom: "Imam Ahmad Karim", status: "held", summary: "Session 1: expectations and family roles"})
+  s2: fmSession_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c1.id", kind: "premarital", at_expr: "request.time - duration('330h')", withWhom: "Imam Ahmad Karim", status: "held", summary: "Session 2: finances and the mahr"})
+  c2: fmCase_insert(data: {orgId: $orgId, kind: "marriage", status: "open", openedOn_date: {today: true, sub: {days: 6}}, coordinator: "Fatima Noor", partyA: "Hamza Ali (sample)", partyAPhone: "(408) 555-0141", partyB: "Zainab Qureshi (sample)", partyBPhone: "(408) 555-0142"})
+  m2: fmMarriage_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c2.id", bothAdults: true})
+  c3: fmCase_insert(data: {orgId: $orgId, kind: "divorce", status: "open", openedOn_date: {today: true, sub: {days: 60}}, coordinator: "Imam Ahmad Karim", partyA: "Khalid Mansour (sample)", partyAPhone: "(408) 555-0151", partyB: "Huda Nasser (sample)", partyBPhone: "(408) 555-0152", screenedAt_expr: "request.time - duration('1400h')", screenedByEmail: "imam@example.org"})
+  d3: fmDivorce_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c3.id", divType: "talaq", initiatedBy: "husband", talaqNumber: 1, marriedOn: "2019-06-15", civilStatus: "judgment", civilCounty: "Santa Clara", civilFiledOn: "2026-03-02", civilJudgmentOn_date: {today: true, sub: {days: 20}}, civilCopySeen: true,
+    hakamA: "Mansour Khalid", hakamARelation: "Husband's uncle", hakamB: "Nasser Ali", hakamBRelation: "Wife's brother", decisionOn_date: {today: true, sub: {days: 14}}, iddahRule: "cycles3", iddahStart_date: {today: true, sub: {days: 14}}})
+  s3: fmSession_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c3.id", kind: "reconcile", at_expr: "request.time - duration('1100h')", withWhom: "Both families", status: "held", summary: "Families met with both hakams"})
+  r3: fmReferral_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c3.id", counselor: "Dr. Sara Haddad (sample)", practice: "Bayview Family Therapy (sample)", phone: "(408) 555-0190", licenseType: "lmft", referredOn_date: {today: true, sub: {days: 50}}, status: "completed"})
+  n3: fmNote_insert(data: {orgId: $orgId, fmCaseId_expr: "response.c3.id", body: "Both parties attended the reconciliation meeting. Civil judgment copy seen.", confidential: false, authorEmail: "imam@example.org"})
+  auditEvent_insert(data: {orgId: $orgId, module: "family", action: "seed", entity: "case", summary: "Sample data added", actorEmail_expr: "auth.token.email"})
+}

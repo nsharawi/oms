@@ -1,0 +1,209 @@
+# ───────────────────────── Family Services (prefix Fm) ─────────────────────────
+# Marriage files and divorce/separation files for the masjid. Every case table is sensitive:
+# case data is read only through operations that need `edit` on module "family"; notes marked
+# confidential need `manage` plus a fresh, audited unlock (FmNoteGrant). `view` users read
+# FmConfig only (the masjid's policy text and safety resources), never case data.
+# The imam's calendar (nikah bookings) and its certificates stay in Religious services.
+# Fiqh choices (iddah rule, khul' and faskh handling, witness and wali rules) are organization
+# settings, never decided by the software.
+
+# Settings: one row per organization. Written with `manage`. A missing row means the defaults below.
+type FmConfig @table(key: ["org"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  # civilPolicy: before (a civil judgment is required before a religious divorce certificate) | record (record only)
+  civilPolicy: String! @default(value: "before")
+  # khulMode / faskhMode: handle (the masjid's imam or council handles it) | refer (refer to an outside council)
+  khulMode: String! @default(value: "refer")
+  faskhMode: String! @default(value: "refer")
+  referCouncil: String
+  # Labels for the divorce types, shown as typed (empty = built-in label)
+  labelTalaq: String
+  labelKhul: String
+  labelFaskh: String
+  # Default iddah rule per divorce type: months3 | cycles3 | cycle1 | pregnancy | none
+  iddahTalaq: String! @default(value: "cycles3")
+  iddahKhul: String! @default(value: "cycles3")
+  iddahFaskh: String! @default(value: "cycles3")
+  # How "three months" is counted: hijri (three lunar months, Umm al-Qura calendar) | days90
+  monthsCount: String! @default(value: "hijri")
+  # witnessRule: twoMen | manTwoWomen | either.  waliRule: required | recommended
+  witnessRule: String! @default(value: "twoMen")
+  waliRule: String! @default(value: "required")
+  # requireLicense: the masjid performs a nikah only with a California marriage license
+  requireLicense: Boolean! @default(value: true)
+  # Local safety resources (shelters, advocates), shown with the national hotline
+  localResources: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A case file. kind: marriage | divorce.  status: open | closed | withdrawn
+# partyA = groom / husband, partyB = bride / wife.
+# Safety: screenedAt records only THAT a private screening happened. mediationPaused stops
+# reconciliation and arbitration steps; only `manage` can lift it. No screening answers are stored.
+type FmCase @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  kind: String!
+  status: String! @default(value: "open")
+  openedOn: Date!
+  coordinator: String
+  partyA: String!
+  partyAPhone: String
+  partyAEmail: String
+  partyB: String!
+  partyBPhone: String
+  partyBEmail: String
+  screenedAt: Timestamp
+  screenedByEmail: String
+  mediationPaused: Boolean! @default(value: false)
+  closedOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Marriage file details (one per marriage case). Money in cents.
+# licenseType: public | confidential (California Family Code §§ 350, 500).
+type FmMarriage @table(key: ["fmCase"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fmCase: FmCase!
+  bothAdults: Boolean! @default(value: false)
+  waliName: String
+  waliRelation: String
+  waliPhone: String
+  witness1: String
+  witness2: String
+  witness3: String
+  mahrPromptText: String
+  mahrPromptCents: Int
+  mahrDeferredText: String
+  mahrDeferredCents: Int
+  courseName: String
+  courseDoneOn: Date
+  licenseType: String
+  licenseCounty: String
+  licenseIssuedOn: Date
+  ceremonyOn: Date
+  ceremonyPlace: String
+  officiant: String
+  licenseReturnedOn: Date
+  licenseReturnedBy: String
+  certNumber: String
+  certIssuedOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Divorce or separation file details (one per divorce case).
+# divType: talaq | khul | faskh.  initiatedBy: husband | wife | both
+# talaqNumber: 0 = not stated, 1..3 as stated by the parties (recorded, not ruled on)
+# civilStatus: unknown | none | filed | judgment | noCivil (no civil marriage to dissolve)
+# iddahRule: months3 | cycles3 | cycle1 | pregnancy | none (see FmConfig)
+type FmDivorce @table(key: ["fmCase"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fmCase: FmCase!
+  divType: String!
+  initiatedBy: String!
+  talaqNumber: Int! @default(value: 0)
+  khulTerms: String
+  marriedOn: Date
+  nikahRef: String
+  civilStatus: String! @default(value: "unknown")
+  civilCounty: String
+  civilFiledOn: Date
+  civilJudgmentOn: Date
+  civilCopySeen: Boolean! @default(value: false)
+  hakamA: String
+  hakamARelation: String
+  hakamB: String
+  hakamBRelation: String
+  decisionOn: Date
+  iddahRule: String
+  iddahStart: Date
+  iddahEnd: Date
+  certNumber: String
+  certIssuedOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Required-document checklist. status: pending | received | na
+# Marriage items: ids | license | prior | shahada | wali | course
+# Divorce items: ids | nikah | civil | statement
+type FmCheck @table(key: ["fmCase", "item"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fmCase: FmCase!
+  item: String!
+  status: String!
+  updatedByEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Appointment log. kind: premarital | counsel | meeting | reconcile | arbitration
+# status: scheduled | held | missed | cancelled.  summary: short, non-confidential.
+type FmSession @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fmCase: FmCase!
+  kind: String!
+  at: Timestamp!
+  withWhom: String
+  status: String! @default(value: "scheduled")
+  summary: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Referral to a licensed counselor. licenseType: lmft | lcsw | lpcc | psych | other
+# status: referred | accepted | declined | completed
+type FmReferral @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fmCase: FmCase!
+  counselor: String!
+  practice: String
+  phone: String
+  licenseType: String!
+  referredOn: Date!
+  status: String! @default(value: "referred")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Case notes. Confidential notes are written and read only with `manage`.
+type FmNote @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fmCase: FmCase!
+  body: String!
+  confidential: Boolean!
+  authorEmail: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A short-lived unlock of one case's confidential notes for one user. Each unlock writes an
+# audit row; reads are allowed for 15 minutes after the latest unlock.
+type FmNoteGrant @table(key: ["fmCase", "userUid"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fmCase: FmCase!
+  userUid: String!
+  grantedAt: Timestamp! @default(expr: "request.time")
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
