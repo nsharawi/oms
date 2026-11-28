@@ -42,7 +42,6 @@ function qr(text,size=168){const N=25;let seed=hash(text);const rnd=()=>{seed|=0
 const MODS=[],byKey={},ON={},A={};let booted=false;
 const PLANNED=[
  {key:'youth',icon:'sports_basketball',info:[P('Youth groups with assigned mentors','مجموعات شبابية بمرشدين معيّنين'),P('Digital permission slips and parent contacts','موافقات الأهل الإلكترونية وبيانات التواصل'),P('Trip and activity sign-ups','التسجيل في الرحلات والأنشطة')]},
- {key:'dawah',icon:'campaign',info:[P('Visitor and open-house requests','طلبات الزيارة والأبواب المفتوحة'),P('New Muslim mentorship tracking','متابعة رعاية المسلمين الجدد'),P('Outreach events and literature','فعاليات التواصل والمطبوعات')]},
  {key:'social',icon:'food_bank',info:[P('Food pantry and assistance requests','بنك الطعام وطلبات المساعدة'),P('Counseling and service referrals','الإحالة للاستشارات والخدمات'),P('Private case notes, staff only','ملاحظات خاصة للموظفين فقط')]}];
 PLANNED.forEach(p=>ON[p.key]=false);
 const safe=(fn,fb)=>{try{return fn()}catch(e){console.error('[module]',e);return fb}};

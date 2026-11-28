@@ -37,7 +37,7 @@ Object.assign(T.ar,{
 const SESSION={ready:false,user:null,orgs:[],org:null,levels:{},invites:[],mods:{},err:null,siState:'start',siEmail:'',siError:''};
 let FBX=null;
 const LV={view:1,edit:2,manage:3};
-const ACCESS_MODULES=['admin','events','giving','people','religious','facility','education','volunteers','funeral'];
+const ACCESS_MODULES=['admin','events','giving','people','religious','facility','education','volunteers','funeral','finance','dawah','family','board','staff','vendors','projects'];
 const can=(module,need='view')=>{const l=SESSION.levels[module];return !!l&&LV[l]>=LV[need]};
 const isLocal=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const isPlatformAdmin=()=>{const u=SESSION.user;return !!(u&&u.emailVerified&&/@paltechz\.com$/i.test(u.email||''))};
