@@ -153,7 +153,7 @@ module.exports = async function (t) {
     await until('EdRecords', {}, (r) => r.edReenrollments.filter((x) => x.intent === 'undecided').length > und0, 'reenrollment');
     await t.page.waitForSelector('[data-act="ed_rollDlg"]');
     await click('[data-act="ed_rollDlg"]');
-    await t.waitText(/Run this once/);
+    await t.page.waitForSelector('#dlg [data-act="ed_rollRun"]');
     await t.page.keyboard.press('Escape');
     await area('stf', /Directory/);
     await click('[data-act="ed_ui"][data-k="stf"][data-v="subs"]');
