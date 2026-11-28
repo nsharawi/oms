@@ -8,7 +8,7 @@
 const crypto = require('crypto');
 const { EMU, UUID, atLeast, httpErr, bucket, functionUrl, gql, caller, levelOf } = require('./lib/common');
 const { E164, verifySignature, keyUsable, sendFax, RANK, STATUS_OF_EVENT } = require('./lib/telnyx');
-const { storeFile } = require('./files');
+const { storeFile, audit, AUDIT_VARS, AUDIT_INSERT } = require('./files');
 
 const MEDIA_TTL_MS = 60 * 60 * 1000;
 const MAX_INBOUND = 50 * 1000 * 1000; // Telnyx's own media limit
@@ -25,46 +25,55 @@ const Q_FAX = `query FnFax($orgId: UUID!, $id: UUID!) {
 const M_PREPARE = `mutation FnFaxPrepare($id: UUID!, $attempts: Int!, $hash: String!, $expires: Timestamp!) {
   fxFax_update(id: $id, data: {attempts: $attempts, mediaTokenHash: $hash, mediaTokenExpires: $expires, updatedAt_expr: "request.time"})
 }`;
-const M_QUEUED = `mutation FnFaxQueued($id: UUID!, $orgId: UUID!, $telnyxId: String!, $from: String!, $event: FxEvent_Data!, $audit: AuditEvent_Data!) @transaction {
+// One variable per field: the Admin API does not accept whole *_Data objects as variables.
+const EV_VARS = '$eventType: String!, $telnyxEventId: String, $evStatus: String, $detail: String, $occurredAt: Timestamp!';
+const EV_INSERT = 'fxEvent_insert(data: {orgId: $orgId, faxId: $id, eventType: $eventType, telnyxEventId: $telnyxEventId, status: $evStatus, detail: $detail, occurredAt: $occurredAt})';
+const M_QUEUED = `mutation FnFaxQueued(${AUDIT_VARS}, $id: UUID!, $telnyxId: String!, $from: String!, ${EV_VARS}) @transaction {
   telnyx: fxFax_update(id: $id, data: {telnyxId: $telnyxId, fromNumber: $from, updatedAt_expr: "request.time"})
   queued: fxFax_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "failed"]}}}, data: {status: "queued", queuedAt_expr: "request.time", failureReason: null, finishedAt: null})
-  fxEvent_insert(data: $event)
-  auditEvent_insert(data: $audit)
+  ${EV_INSERT}
+  ${AUDIT_INSERT}
 }`;
-const M_REFUSED = `mutation FnFaxRefused($id: UUID!, $reason: String!, $audit: AuditEvent_Data!) @transaction {
+const M_REFUSED = `mutation FnFaxRefused(${AUDIT_VARS}, $id: UUID!, $reason: String!) @transaction {
   fxFax_update(id: $id, data: {failureReason: $reason, mediaTokenHash: null, mediaTokenExpires: null, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: $audit)
+  ${AUDIT_INSERT}
 }`;
 const Q_BY_TELNYX = `query FnFaxByTelnyx($telnyxId: String!, $eventId: String!) {
-  fxFaxes(where: {telnyxId: {eq: $telnyxId}}, limit: 1) { id org { id } direction status attempts toNumber }
+  fxFaxes(where: {telnyxId: {eq: $telnyxId}}, limit: 1) { id org { id } direction status attempts toNumber pages }
   fxEvents(where: {telnyxEventId: {eq: $eventId}}, limit: 1) { id }
 }`;
-const Q_BY_ID = `query FnFaxById($id: UUID!) { fxFax(id: $id) { id org { id } direction status attempts toNumber telnyxId } }`;
-const M_STATUS = `mutation FnFaxStatus($id: UUID!, $data: FxFax_Data!, $event: FxEvent_Data!) @transaction {
-  fxFax_update(id: $id, data: $data)
-  fxEvent_insert(data: $event)
+const Q_BY_ID = `query FnFaxById($id: UUID!) { fxFax(id: $id) { id org { id } direction status attempts toNumber telnyxId pages } }`;
+const M_PROGRESS = `mutation FnFaxProgress($orgId: UUID!, $id: UUID!, $status: String!, $telnyxId: String!, ${EV_VARS}) @transaction {
+  fxFax_update(id: $id, data: {status: $status, telnyxId: $telnyxId, updatedAt_expr: "request.time"})
+  ${EV_INSERT}
 }`;
-const M_STATUS_AUDIT = `mutation FnFaxStatusFinal($id: UUID!, $data: FxFax_Data!, $event: FxEvent_Data!, $audit: AuditEvent_Data!) @transaction {
-  fxFax_update(id: $id, data: $data)
-  fxEvent_insert(data: $event)
-  auditEvent_insert(data: $audit)
+const M_DELIVERED = `mutation FnFaxDelivered(${AUDIT_VARS}, $id: UUID!, $telnyxId: String!, $pages: Int, ${EV_VARS}) @transaction {
+  fxFax_update(id: $id, data: {status: "delivered", telnyxId: $telnyxId, pages: $pages, finishedAt_expr: "request.time", mediaTokenHash: null, mediaTokenExpires: null, updatedAt_expr: "request.time"})
+  ${EV_INSERT}
+  ${AUDIT_INSERT}
 }`;
-const M_EVENT = `mutation FnFaxEvent($event: FxEvent_Data!) { fxEvent_insert(data: $event) }`;
+const M_FAILED = `mutation FnFaxFailed(${AUDIT_VARS}, $id: UUID!, $telnyxId: String!, $reason: String!, ${EV_VARS}) @transaction {
+  fxFax_update(id: $id, data: {status: "failed", telnyxId: $telnyxId, failureReason: $reason, finishedAt_expr: "request.time", mediaTokenHash: null, mediaTokenExpires: null, updatedAt_expr: "request.time"})
+  ${EV_INSERT}
+  ${AUDIT_INSERT}
+}`;
+const M_EVENT = `mutation FnFaxEvent($orgId: UUID!, $id: UUID!, ${EV_VARS}) { ${EV_INSERT} }`;
 const Q_INBOUND = `query FnInbound($to: String!, $telnyxId: String!) {
   fxConfigs(where: {faxNumber: {eq: $to}}, limit: 1) { org { id } }
   fxFaxes(where: {telnyxId: {eq: $telnyxId}}, limit: 1) { id }
 }`;
-const M_INBOUND = `mutation FnInboundFax($fax: FxFax_Data!, $event: FxEvent_Data!, $audit: AuditEvent_Data!) @transaction {
-  fxFax_insert(data: $fax)
-  fxEvent_insert(data: $event)
-  auditEvent_insert(data: $audit)
+const M_INBOUND = `mutation FnInboundFax(${AUDIT_VARS}, $id: UUID!, $from: String, $to: String!, $pages: Int, $telnyxId: String!, $fileId: UUID!, ${EV_VARS}) @transaction {
+  fxFax_insert(data: {id: $id, orgId: $orgId, direction: "inbound", status: "received", fromNumber: $from, toNumber: $to, pages: $pages, telnyxId: $telnyxId, fileId: $fileId, coverSheet: false, finishedAt_expr: "request.time", createdBy: $uid})
+  ${EV_INSERT}
+  ${AUDIT_INSERT}
 }`;
 const Q_MEDIA = `query FnFaxMedia($hash: String!) {
   fxFaxes(where: {mediaTokenHash: {eq: $hash}}, limit: 1) { id status mediaTokenExpires file { storagePath type status } }
 }`;
 
 const SYSTEM = { uid: 'system:telnyx', email: null };
-const auditRow = (orgId, action, id, summary, who) => ({ orgId, module: 'fax', action, entity: 'fax', entityId: id, summary: summary || null, actorUid: who.uid, actorEmail: who.email || null });
+const auditRow = (orgId, action, id, summary, who) => audit(orgId, 'fax', action, id, summary, who, 'fax');
+const evVars = (eventType, telnyxEventId, evStatus, detail, occurredAt) => ({ eventType, telnyxEventId: telnyxEventId || null, evStatus: evStatus || null, detail: detail || null, occurredAt: occurredAt || new Date().toISOString() });
 
 function secrets(ctx) {
   const v = (s) => { try { return s.value() || ''; } catch (e) { return ''; } };
@@ -110,14 +119,10 @@ async function submit(req, res, ctx, retry) {
       clientState: Buffer.from(`${faxId}:${attempts}`).toString('base64'),
     });
   } catch (e) {
-    await gql(M_REFUSED, { id: faxId, reason: e.telnyx || e.message, audit: auditRow(orgId, 'fax.refused', faxId, e.telnyx || e.message, who) });
+    await gql(M_REFUSED, { ...auditRow(orgId, 'fax.refused', faxId, e.telnyx || e.message, who), id: faxId, reason: e.telnyx || e.message });
     throw e;
   }
-  await gql(M_QUEUED, {
-    id: faxId, orgId, telnyxId: data.id, from: cfg.faxNumber,
-    event: { orgId, faxId, eventType: 'submitted', status: 'queued', detail: data.status || null },
-    audit: auditRow(orgId, retry ? 'fax.retry' : 'fax.send', faxId, fax.toNumber, who),
-  });
+  await gql(M_QUEUED, { ...auditRow(orgId, retry ? 'fax.retry' : 'fax.send', faxId, fax.toNumber, who), id: faxId, telnyxId: data.id, from: cfg.faxNumber, ...evVars('submitted', null, 'queued', data.status) });
   res.json({ id: faxId, status: 'queued', telnyxId: data.id });
 }
 
@@ -142,17 +147,17 @@ async function outboundEvent(type, ev, p) {
   if (duplicate || !fax) return duplicate ? 'duplicate' : 'unknown fax';
   const orgId = fax.org.id;
   const next = STATUS_OF_EVENT[type];
-  const final = next === 'delivered' || next === 'failed';
-  const event = { orgId, faxId: fax.id, eventType: type, telnyxEventId: ev.id, status: next, detail: p.failure_reason || (p.page_count != null ? String(p.page_count) + ' pages' : null), occurredAt: ev.occurred_at || new Date().toISOString() };
-  if ((RANK[next] || 0) <= (RANK[fax.status] || 0)) { await gql(M_EVENT, { event }); return 'kept ' + fax.status; }
-  const now = new Date().toISOString();
-  const data = { status: next, telnyxId: String(p.fax_id || ''), updatedAt: now };
-  if (final) Object.assign(data, { finishedAt: now, mediaTokenHash: null, mediaTokenExpires: null });
-  if (next === 'delivered' && Number.isInteger(p.page_count)) data.pages = p.page_count;
-  if (next === 'failed') data.failureReason = String(p.failure_reason || 'unknown').slice(0, 200);
-  const audit = final ? auditRow(orgId, next === 'delivered' ? 'fax.delivered' : 'fax.failed', fax.id, next === 'failed' ? data.failureReason : fax.toNumber, SYSTEM) : null;
-  if (audit) await gql(M_STATUS_AUDIT, { id: fax.id, data, event, audit });
-  else await gql(M_STATUS, { id: fax.id, data, event });
+  const ev0 = evVars(type, ev.id, next, p.failure_reason || (p.page_count != null ? String(p.page_count) + ' pages' : null), ev.occurred_at);
+  const telnyxId = String(p.fax_id || '');
+  if ((RANK[next] || 0) <= (RANK[fax.status] || 0)) { await gql(M_EVENT, { orgId, id: fax.id, ...ev0 }); return 'kept ' + fax.status; }
+  if (next === 'delivered') {
+    await gql(M_DELIVERED, { ...auditRow(orgId, 'fax.delivered', fax.id, fax.toNumber, SYSTEM), id: fax.id, telnyxId, pages: Number.isInteger(p.page_count) ? p.page_count : (fax.pages ?? null), ...ev0 });
+  } else if (next === 'failed') {
+    const reason = String(p.failure_reason || 'unknown').slice(0, 200);
+    await gql(M_FAILED, { ...auditRow(orgId, 'fax.failed', fax.id, reason, SYSTEM), id: fax.id, telnyxId, reason, ...ev0 });
+  } else {
+    await gql(M_PROGRESS, { orgId, id: fax.id, status: next, telnyxId, ...ev0 });
+  }
   return next;
 }
 
@@ -174,11 +179,7 @@ async function inboundReceived(ev, p) {
   const day = (ev.occurred_at || new Date().toISOString()).slice(0, 10);
   const file = await storeFile({ orgId, module: 'fax', entity: 'fax', entityId: faxId, name: `Fax from ${from || 'unknown'} ${day}.pdf`, buf, source: 'fax', who: SYSTEM, action: 'file.fax.receive' });
   try {
-    await gql(M_INBOUND, {
-      fax: { id: faxId, orgId, direction: 'inbound', status: 'received', fromNumber: from || null, toNumber: to, pages: Number.isInteger(p.page_count) ? p.page_count : file.pages, telnyxId: String(p.fax_id || ''), fileId: file.id, coverSheet: false, finishedAt: new Date().toISOString(), createdBy: SYSTEM.uid },
-      event: { orgId, faxId, eventType: 'fax.received', telnyxEventId: ev.id, status: 'received', detail: from || null, occurredAt: ev.occurred_at || new Date().toISOString() },
-      audit: auditRow(orgId, 'fax.receive', faxId, from, SYSTEM),
-    });
+    await gql(M_INBOUND, { ...auditRow(orgId, 'fax.receive', faxId, from, SYSTEM), id: faxId, from: from || null, to, pages: Number.isInteger(p.page_count) ? p.page_count : file.pages, telnyxId: String(p.fax_id || ''), fileId: file.id, ...evVars('fax.received', ev.id, 'received', from, ev.occurred_at) });
   } catch (e) {
     // A duplicate webhook raced us: the other delivery stored the fax. Remove this copy's bytes.
     await bucket().file(file.storagePath).delete({ ignoreNotFound: true }).catch(() => {});

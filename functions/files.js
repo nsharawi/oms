@@ -12,22 +12,26 @@ const { MAX_BYTES, sniff, pdfPages, cleanName } = require('./lib/sniff');
 const ENTITY = /^[a-z][a-zA-Z0-9_-]{0,39}$/;
 const ENTITY_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 
-const M_INSERT = `mutation FnFileInsert($file: FlFile_Data!, $audit: AuditEvent_Data!) @transaction {
-  flFile_insert(data: $file)
-  auditEvent_insert(data: $audit)
+// The Admin API takes one variable per field (a whole FlFile_Data object cannot be a variable).
+const AUDIT_VARS = '$orgId: UUID!, $module: String!, $action: String!, $auditEntity: String!, $auditId: String, $summary: String, $uid: String!, $email: String';
+const AUDIT_INSERT = 'auditEvent_insert(data: {orgId: $orgId, module: $module, action: $action, entity: $auditEntity, entityId: $auditId, summary: $summary, actorUid: $uid, actorEmail: $email})';
+const M_INSERT = `mutation FnFileInsert(${AUDIT_VARS}, $id: UUID!, $entity: String!, $entityId: String!, $name: String!, $type: String!, $size: Int!, $pages: Int, $sensitive: Boolean!, $source: String!, $storagePath: String!) @transaction {
+  flFile_insert(data: {id: $id, orgId: $orgId, module: $module, entity: $entity, entityId: $entityId, name: $name, type: $type, size: $size, pages: $pages, sensitive: $sensitive, source: $source, storagePath: $storagePath, uploadedBy: $uid, uploadedByEmail: $email, createdBy: $uid})
+  ${AUDIT_INSERT}
 }`;
 const Q_FILE = `query FnFile($orgId: UUID!, $id: UUID!) {
   flFiles(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "active"}}, limit: 1) {
     id module entity entityId name type size pages sensitive storagePath
   }
 }`;
-const M_AUDIT = `mutation FnAudit($audit: AuditEvent_Data!) { auditEvent_insert(data: $audit) }`;
-const M_DELETE = `mutation FnFileDelete($orgId: UUID!, $id: UUID!, $uid: String!, $audit: AuditEvent_Data!) @transaction {
+const M_AUDIT = `mutation FnAudit(${AUDIT_VARS}) { ${AUDIT_INSERT} }`;
+const M_DELETE = `mutation FnFileDelete(${AUDIT_VARS}, $id: UUID!) @transaction {
   flFile_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "deleted", deletedAt_expr: "request.time", deletedBy: $uid, updatedAt_expr: "request.time"})
-  auditEvent_insert(data: $audit)
+  ${AUDIT_INSERT}
 }`;
 
-const audit = (orgId, module, action, id, summary, who) => ({ orgId, module, action, entity: 'file', entityId: id, summary: summary || null, actorUid: who.uid, actorEmail: who.email || null });
+/** Variables for one audit row. */
+const audit = (orgId, module, action, id, summary, who, entity = 'file') => ({ orgId, module, action, auditEntity: entity, auditId: id == null ? null : String(id), summary: summary || null, uid: who.uid, email: who.email || null });
 
 async function loadFile(orgId, id) {
   if (!UUID.test(orgId || '') || !UUID.test(id || '')) throw httpErr(404, 'This file was not found.', 'not_found');
@@ -47,10 +51,7 @@ async function storeFile({ orgId, module, entity, entityId, name, buf, sensitive
   const obj = bucket().file(storagePath);
   await obj.save(buf, { resumable: false, contentType: kind.type, metadata: { cacheControl: 'private, max-age=0', metadata: { orgId, module, entity, entityId, uploadedBy: who.uid } } });
   try {
-    await gql(M_INSERT, {
-      file: { id, orgId, module, entity, entityId, name: clean, type: kind.type, size: buf.length, pages, sensitive: !!sensitive, source, storagePath, uploadedBy: who.uid, uploadedByEmail: who.email || null, createdBy: who.uid },
-      audit: audit(orgId, module, action, id, clean, who),
-    });
+    await gql(M_INSERT, { ...audit(orgId, module, action, id, clean, who), id, entity, entityId, name: clean, type: kind.type, size: buf.length, pages, sensitive: !!sensitive, source, storagePath });
   } catch (e) {
     await obj.delete({ ignoreNotFound: true }).catch(() => {});
     throw e;
@@ -85,7 +86,7 @@ async function download(req, res) {
   if (f.sensitive && !atLeast(level, 'edit')) throw httpErr(403, 'This file is marked sensitive. You need Edit access to open it.', 'forbidden');
   const inline = req.query.mode !== 'attachment';
   const [buf] = await bucket().file(f.storagePath).download();
-  await gql(M_AUDIT, { audit: audit(orgId, f.module, inline ? 'file.view' : 'file.download', f.id, f.name, who) });
+  await gql(M_AUDIT, audit(orgId, f.module, inline ? 'file.view' : 'file.download', f.id, f.name, who));
   res.set({
     'Content-Type': f.type,
     'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
@@ -106,7 +107,7 @@ async function remove(req, res) {
   if (!level) throw httpErr(403, 'You do not have access to this file.', 'forbidden');
   if (!atLeast(level, 'manage')) throw httpErr(403, 'You need Manage access to delete files.', 'forbidden');
   await bucket().file(f.storagePath).delete({ ignoreNotFound: true });
-  await gql(M_DELETE, { orgId: b.orgId, id: f.id, uid: who.uid, audit: audit(b.orgId, f.module, 'file.delete', f.id, f.name, who) });
+  await gql(M_DELETE, { ...audit(b.orgId, f.module, 'file.delete', f.id, f.name, who), id: f.id });
   res.status(200).json({ id: f.id, deleted: true });
 }
 
@@ -117,4 +118,4 @@ async function router(req, res) {
   await fn(req, res);
 }
 
-module.exports = { router, storeFile, loadFile };
+module.exports = { router, storeFile, loadFile, audit, AUDIT_VARS, AUDIT_INSERT };
