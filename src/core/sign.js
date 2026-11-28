@@ -60,7 +60,7 @@ function sgOpen(o){const w=wizard({id:'sign.'+(o.id||o.formId),noDraft:true,titl
   SG.pads={};return o.onDone?(await o.onDone(res))!==false:true}});
  SG.pads={};w.open();return w}
 async function sgVerify(r,text){return !!r&&r.docHash===await sgHash(text)}
-async function sgPdf(o){const {PDFDocument,StandardFonts,rgb}=await pdfLib();const doc=await PDFDocument.create();const f=await doc.embedFont(StandardFonts.Helvetica),fb=await doc.embedFont(StandardFonts.HelveticaBold);
+async function sgPdf(o){const {PDFDocument,rgb}=await pdfLib();const doc=await PDFDocument.create();const f=await doc.embedFont('Helvetica'),fb=await doc.embedFont('Helvetica-Bold');
  const W=612,H=792,M=54;const clean=s=>String(s==null?'':s).replace(/[^\x20-\x7E\n]/g,'?');let page=doc.addPage([W,H]),y=H-M;
  const line=(txt,font=f,size=11)=>{for(const para of clean(txt).split('\n')){let cur='';for(const word of para.split(' ')){const tryS=cur?cur+' '+word:word;if(font.widthOfTextAtSize(tryS,size)>W-2*M){if(y<M+20){page=doc.addPage([W,H]);y=H-M}page.drawText(cur,{x:M,y,size,font});y-=size+5;cur=word}else cur=tryS}if(y<M+20){page=doc.addPage([W,H]);y=H-M}page.drawText(cur,{x:M,y,size,font});y-=size+5}};
  line(o.org||'',fb,10);line(o.title,fb,16);y-=6;line(o.docText);y-=10;const r=o.result;
