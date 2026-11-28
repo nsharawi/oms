@@ -5,6 +5,7 @@
 # Status sets:
 #   StStaff.empType        ft (full-time) | pt (part-time) | contractor (1099) | stipend (stipend volunteer)
 #   StStaff.status         active | leaving | former
+#   StStaff.endReason      resigned | resigned_short (quit with less than 72 hours' notice) | ended (ended by the masjid) | contract (agreement or season ended) | retired | other
 #   StTemplate.kind        onboard | offboard
 #   StTemplate.appliesTo   "" (everyone) | ft | pt | contractor | stipend
 #   StTask.kind            onboard | offboard
@@ -30,6 +31,7 @@ type StStaff @table(plural: "stStaffs") {
   startDate: Date!
   endDate: Date
   status: String!
+  endReason: String
   workEmail: String
   workPhone: String
   createdAt: Timestamp! @default(expr: "request.time")

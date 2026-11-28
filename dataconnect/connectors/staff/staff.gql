@@ -10,7 +10,7 @@
 query StData($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"}) @redact
     @check(expr: "this != null", message: "You do not have access to Staff") { level }
-  stStaffs(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name position department empType hourly supervisor startDate endDate status workEmail workPhone }
+  stStaffs(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name position department empType hourly supervisor startDate endDate status endReason workEmail workPhone }
   stReports(where: {orgId: {eq: $orgId}}, limit: 5000) { staff { id } manager { id } }
   stLeavePolicies(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind method paid accrueHours perHours grantHours capHours useCapHours waitDays forTypes }
   stLeaveRequests(where: {orgId: {eq: $orgId}, status: {eq: "approved"}}, orderBy: [{startDate: ASC}], limit: 5000) { id startDate endDate staff { id } }
@@ -121,6 +121,19 @@ mutation StSetStatus($orgId: UUID!, $id: UUID!, $status: String!, $endDate: Date
   }
   stStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, endDate: $endDate, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.status", entity: "staff", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+# Offboarding wizard: last day, status and the reason for leaving in one step (reasons listed in schema/staff.gql).
+mutation StOffboard($orgId: UUID!, $id: UUID!, $status: String!, $endDate: Date!, $endReason: String!) @auth(expr: "vars.status in ['leaving', 'former'] && vars.endReason in ['resigned', 'resigned_short', 'ended', 'contract', 'retired', 'other']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, endDate: $endDate, endReason: $endReason, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.offboard", entity: "staff", entityId_expr: "string(vars.id)", summary: $endReason, actorEmail_expr: "auth.token.email"})
 }
 
 mutation StAddTask($orgId: UUID!, $staffId: UUID!, $kind: String!, $label: String!, $help: String, $dueOn: Date, $sort: Int!) @auth(expr: "vars.kind in ['onboard', 'offboard'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {

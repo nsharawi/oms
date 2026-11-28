@@ -16,19 +16,25 @@ module.exports = async function (t) {
   const pad = (n) => String(n).padStart(2, '0');
   const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const dayOff = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoOf(d); };
-  let staffId, policyId, reqId, shptId;
+  const snackText = async () => (t.snackText ? await t.snackText() : (await page.textContent('#snack').catch(() => '')) || '');
+  const waitSnack = async (re, ms = 15000) => { const t0 = Date.now(); let last = ''; while (Date.now() - t0 < ms) { last = String(await snackText()); if (re.test(last)) return; await page.waitForTimeout(200); } throw new Error('snackbar never showed ' + re + ': ' + last); };
+  const wzStep = async () => page.$eval('#dlg .wz-body', (el) => el.dataset.step).catch(() => '');
+  const waitStep = async (id, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await wzStep()) === id) return; await page.waitForTimeout(200); } throw new Error('wizard never reached step ' + id + ' (at ' + (await wzStep()) + '): ' + (await dlgText()).slice(0, 300)); };
+  const next = () => click('#dlg [data-act="wzNext"]');
+  let staffId, policyId, reqId, shptId, hamzaId;
 
   await step('empty state for a new organization', async () => {
     await t.go('staff');
-    await t.waitText(/No staff yet/);
+    await t.waitText(/Get started with Staff.*0 of 5 done.*No staff yet/);
     await tab('timeoff'); await t.waitText(/Time off is not set up yet/);
     await tab('onboarding'); await t.waitText(/No open checklists/);
     await tab('contracts'); await t.waitText(/No contracts yet/);
     await t.shot('empty');
   });
 
-  await step('add recommended California settings', async () => {
-    await tab('settings');
+  await step('get started checklist opens settings, then add recommended California settings', async () => {
+    await tab('people');
+    await click('.ob-card [data-act="st_ob_setup"]');
     await t.waitText(/Start with recommended California settings/);
     await click('[data-act="st_kit"]');
     await t.waitText(/California paid sick leave.*Employee onboarding.*Harassment prevention training/, 60000);
@@ -39,51 +45,85 @@ module.exports = async function (t) {
     shptId = d.stCredTypes.find((x) => x.name === 'Harassment prevention training').id;
     const pr = await q('StPrivate');
     if (pr.stTemplates.length !== 3 || pr.stTemplateItems.length < 20) throw new Error('templates not created');
+    if (!(await page.$('.fl-card'))) throw new Error('shared files card missing in settings');
     await t.shot('settings');
+    await tab('people');
+    await t.waitText(/Get started with Staff.*1 of 5 done/);
+    if (!(await page.$('.ob-card [data-act="st_add"]'))) throw new Error('next checklist item should offer Add staff member');
   });
 
-  await step('add a staff member (validation, then save) and open the profile', async () => {
-    await tab('people');
-    await click('.page-head [data-act="st_add"]');
-    await click('[data-act="st_savestaff"]');
+  await step('hire wizard: validation, checklist and agreement, review, resume after closing, finish', async () => {
+    await click('.ob-card [data-act="st_add"]');
+    await waitStep('person');
+    if (!(await page.$('#dlg .wz-step.cur[aria-current="step"]'))) throw new Error('stepper not shown');
+    await next();
     await waitDlg(/Enter a full name/);
-    await page.fill('#st_f_name', 'Amina Yusuf');
-    await page.fill('#st_f_pos', 'Office manager');
-    await page.fill('#st_f_dept', 'Administration');
-    await page.fill('#st_f_start', dayOff(-200));
-    await page.fill('#st_f_email', 'not-an-email');
-    await click('[data-act="st_savestaff"]');
+    await page.fill('#st_w_name', 'Amina Yusuf');
+    await page.fill('#st_w_email', 'not-an-email');
+    await next();
     await waitDlg(/Enter an email like/);
-    await page.fill('#st_f_email', t.viewer.email);
-    await page.fill('#st_f_ecn', 'Omar Yusuf');
-    await page.selectOption('#st_f_ecr', 'spouse');
-    await page.fill('#st_f_ecp', '(408) 555-0190');
-    await click('[data-act="st_savestaff"]');
+    await page.fill('#st_w_email', t.viewer.email);
+    await next();
+    await waitStep('role');
+    await next();
+    await waitDlg(/Enter a position/);
+    await page.fill('#st_w_pos', 'Office manager');
+    await page.fill('#st_w_dept', 'Administration');
+    await page.fill('#st_w_start', dayOff(-200));
+    await next();
+    await waitStep('list'); // no one to report to yet, so the manager step is skipped
+    await waitDlg(/Employee onboarding.*Form I-9 Section 1/);
+    await next();
+    await waitStep('contract');
+    if (await page.$('#st_w_ctitle')) throw new Error('agreement should be off by default for full-time staff');
+    await click('#dlg [data-act="st_wsw"][data-g="con"]');
+    await page.waitForSelector('#st_w_ctitle');
+    if ((await page.inputValue('#st_w_ctitle')) !== 'Office manager agreement') throw new Error('agreement title default wrong');
+    await page.fill('#st_w_amt', '52000');
+    await page.selectOption('#st_w_per', 'year');
+    await next();
+    await waitStep('__review');
+    await waitDlg(/Amina Yusuf.*Office manager.*Employee onboarding \(13 items\).*Office manager agreement.*\$52,000/);
+    await t.shot('hire-review');
+    await act('closeDlg');
     await dlgClosed();
-    await t.waitText(/Amina Yusuf.*Office manager.*Omar Yusuf/);
+    await act('st_add');
+    await waitDlg(/Pick up where you left off/);
+    await click('#dlg [data-act="wzResume"]');
+    await waitStep('__review');
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed(60000);
+    await t.waitText(/Amina Yusuf.*Office manager.*0 of 13 done.*Personnel files/, 30000);
     staffId = (await q('StData')).stStaffs.find((s) => s.name === 'Amina Yusuf').id;
+    const pr = await q('StPrivate');
+    if (pr.stTasks.filter((x) => x.staff.id === staffId).length !== 13) throw new Error('checklist not applied');
+    const con = pr.stContracts.find((c) => c.staff.id === staffId);
+    if (!con || con.title !== 'Office manager agreement' || con.status !== 'active') throw new Error('agreement not saved: ' + JSON.stringify(con));
+    const g = await q('StManage');
+    if (!g.stPays.some((x) => x.amountCents === 5200000)) throw new Error('pay not saved');
+    if (!(await page.$('.fl-card'))) throw new Error('files card missing on the profile');
     await t.shot('profile');
   });
 
   await step('edit the staff member and set a manager', async () => {
     const r = await t.m('StCreateStaff', { orgId: t.orgId, name: 'Hamza Idris', position: 'Imam', empType: 'ft', hourly: false, supervisor: true, startDate: dayOff(-900) });
     if (!r.ok) throw new Error(r.error);
+    hamzaId = r.data.stStaff_insert.id;
     await act('st_retry');
     await act('st_open', { id: staffId });
     await t.waitText(/Amina Yusuf.*Office manager/);
     await click('.st_acts [data-act="st_edit"]');
     await page.fill('#st_f_pos', 'Office and programs manager');
     await page.selectOption('#st_f_mgr', r.data.stStaff_insert.id);
+    await page.fill('#st_f_ecn', 'Omar Yusuf');
+    await page.selectOption('#st_f_ecr', 'spouse');
+    await page.fill('#st_f_ecp', '(408) 555-0190');
     await click('[data-act="st_savestaff"]');
     await dlgClosed();
-    await t.waitText(/Office and programs manager.*Hamza Idris/);
+    await t.waitText(/Office and programs manager.*Hamza Idris.*Omar Yusuf/);
   });
 
-  await step('apply the onboarding template and tick an item', async () => {
-    await click('[data-act="st_onb"][data-id="' + staffId + '"]');
-    await waitDlg(/Employee onboarding/);
-    await click('[data-act="st_onbok"]');
-    await dlgClosed(60000);
+  await step('tick an onboarding checklist item', async () => {
     await t.waitText(/Onboarding.*0 of 13 done.*Form I-9 Section 1/);
     await click('[data-act="st_task"][data-v="1"]');
     await t.waitText(/1 of 13 done/);
@@ -91,16 +131,26 @@ module.exports = async function (t) {
     if (pr.stTasks.filter((x) => x.staff.id === staffId && x.doneAt).length !== 1) throw new Error('task not completed');
   });
 
-  await step('request time off with validation, then approve it', async () => {
+  await step('time-off wizard: validation, review with balance and approver, then approve', async () => {
     await tab('timeoff');
     await click('.page-head [data-act="st_req"]');
-    await page.selectOption('#st_f_who', staffId);
-    await page.selectOption('#st_f_pol', policyId);
-    await page.fill('#st_f_hrs', '0');
-    await click('[data-act="st_reqok"]');
+    await waitStep('what');
+    await next();
+    await waitDlg(/Choose a person/);
+    await page.selectOption('#st_w_who', staffId);
+    await page.waitForFunction(() => document.querySelector('#st_w_pol') && document.querySelector('#st_w_pol').value !== '');
+    await page.selectOption('#st_w_pol', policyId);
+    await next();
+    await waitStep('when');
+    await page.fill('#st_w_hrs', '0');
+    await next();
     await waitDlg(/Enter hours between 0\.5 and 2000/);
-    await page.fill('#st_f_hrs', '6');
-    await click('[data-act="st_reqok"]');
+    await page.fill('#st_w_hrs', '6');
+    await next();
+    await waitStep('__review');
+    await waitDlg(/Balance 0 h → -6 h after approval.*Goes to Hamza Idris for approval/);
+    await t.shot('timeoff-review');
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await t.waitText(/Waiting for your decision.*Amina Yusuf/);
     await click('[data-act="st_decide"]');
@@ -145,13 +195,18 @@ module.exports = async function (t) {
   await step('record training, a contract with pay and a check-in', async () => {
     await tab('training');
     await click('.page-head [data-act="st_cred"]');
-    await page.selectOption('#st_f_who', staffId);
     await page.selectOption('#st_f_ct', shptId);
     await click('[data-act="st_credok"]');
+    await waitDlg(/Choose at least one person/);
+    await click('#dlg [data-act="st_ftog"][data-k="' + staffId + '"]');
+    await click('#dlg [data-act="st_ftog"][data-k="' + hamzaId + '"]');
+    await click('[data-act="st_credok"]');
     await dlgClosed();
+    await waitSnack(/Training recorded for 2 people/);
     const pr = await q('StPrivate');
     const c = pr.stCredentials.find((x) => x.staff.id === staffId);
     if (!c || !c.expiresOn) throw new Error('training not saved with expiry: ' + JSON.stringify(c));
+    if (pr.stCredentials.filter((x) => x.credType.id === shptId).length !== 2) throw new Error('bulk training not saved for both people');
 
     await tab('contracts');
     await click('.page-head [data-act="st_con"]');
@@ -162,6 +217,10 @@ module.exports = async function (t) {
     await click('[data-act="st_conok"]');
     await dlgClosed();
     await t.waitText(/Employment agreement.*\$52,000/);
+    await click('[data-act="st_conedit"]');
+    await waitDlg(/Signed copy/);
+    await act('closeDlg');
+    await dlgClosed();
 
     await tab('checkins');
     await click('.page-head [data-act="st_ck"]');
@@ -171,6 +230,64 @@ module.exports = async function (t) {
     await dlgClosed();
     const g = await q('StManage');
     if (!g.stCheckins.length || g.stPays[0].amountCents !== 5200000) throw new Error('check-in or pay missing');
+  });
+
+  await step('offboarding wizard: last day and reason, checklist, handover ends the contract', async () => {
+    const r = await t.m('StCreateStaff', { orgId: t.orgId, name: 'Yusuf Ali', position: 'Weekend teacher', empType: 'contractor', hourly: true, supervisor: false, startDate: dayOff(-120) });
+    if (!r.ok) throw new Error(r.error);
+    const yid = r.data.stStaff_insert.id;
+    const c = await t.m('StCreateContract', { orgId: t.orgId, staffId: yid, title: 'Teaching agreement', startOn: dayOff(-120), endOn: dayOff(200), status: 'active' });
+    if (!c.ok) throw new Error(c.error);
+    await act('st_retry');
+    await act('st_open', { id: yid });
+    await t.waitText(/Yusuf Ali.*Weekend teacher/);
+    await click('.st_acts [data-act="st_offb"]');
+    await waitStep('when');
+    await page.fill('#st_w_end', '');
+    await next();
+    await waitDlg(/Pick a date/);
+    await page.fill('#st_w_end', dayOff(10));
+    await page.selectOption('#st_w_reason', 'contract');
+    await waitDlg(/Final pay deadlines cover employees/);
+    await next();
+    await waitStep('list');
+    await waitDlg(/Final pay delivered on time/);
+    await next();
+    await waitStep('handover');
+    await waitDlg(/Teaching agreement.*End their contracts on the last day/);
+    await next();
+    await waitStep('__review');
+    await waitDlg(/Agreement or season ended.*Offboarding \(6 items\).*End them on the last day \(1\)/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed(60000);
+    await t.waitText(/Last day.*Agreement or season ended.*Offboarding.*0 of 6 done/, 30000);
+    const d = await q('StData');
+    const y = d.stStaffs.find((x) => x.id === yid);
+    if (y.status !== 'leaving' || y.endReason !== 'contract' || y.endDate !== dayOff(10)) throw new Error('offboarding not saved: ' + JSON.stringify(y));
+    const pr = await q('StPrivate');
+    const yc = pr.stContracts.find((x) => x.staff.id === yid);
+    if (yc.status !== 'ended' || yc.endOn !== dayOff(10)) throw new Error('contract not ended: ' + JSON.stringify(yc));
+    await t.shot('offboarded');
+  });
+
+  await step('workflow card on the staff profile starts an organization workflow', async () => {
+    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'New hire paperwork', description: '', module: 'staff', entity: 'staff', template: '' });
+    await act('st_open', { id: staffId });
+    await t.waitText(/Amina Yusuf/);
+    if (!w.ok) {
+      console.log('  [st-test] workflow setup not allowed for this user, checking the card stays hidden:', w.error);
+      const h = await page.evaluate((id) => MH.workflowCard({ module: 'staff', entity: 'staff', entityId: id, entityLabel: 'x' }), staffId);
+      if (h) throw new Error('workflow card shown with no workflow');
+      return;
+    }
+    const s = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: w.data.wfWorkflow_insert.id, name: 'Paperwork', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
+    if (!s.ok) throw new Error(s.error);
+    await page.evaluate(() => { MH.invalidate('wf.'); MH.render(); });
+    await t.waitText(/Workflow.*Start workflow/, 30000);
+    await click('.wf-rec [data-act="wfStartFor"]');
+    await waitDlg(/New hire paperwork/);
+    await act('closeDlg');
+    await dlgClosed();
   });
 
   await step('view-only member: own request works, everything else is denied', async () => {
