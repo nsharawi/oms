@@ -17,10 +17,13 @@ module.exports = async function (t) {
   const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const now = new Date(); const tomorrow = isoOf(new Date(now.getTime() + 864e5)); const yesterday = isoOf(new Date(now.getTime() - 864e5));
   const ids = {};
+  const until = async (fn, what, ms = 15000) => { const t0 = Date.now(); let last; while (Date.now() - t0 < ms) { last = await fn(); if (last) return last; await page.waitForTimeout(200); } throw new Error('timeout: ' + what); };
+  const next = () => click('#dlg [data-act="wzNext"]');
+  const snackHas = (re) => until(async () => re.test(await t.snackText()), 'snackbar ' + re, 8000);
 
   await step('empty state for a new organization', async () => {
     await t.go('board');
-    await t.waitText(/No board members yet/);
+    await t.waitText(/Get started with .*0 of 6 done.*Add your directors and officers.*No board members yet.*Set up your board/);
     await tab('meetings'); await t.waitText(/No meetings yet/);
     await tab('actions'); await t.waitText(/No action items yet/);
     await tab('elections'); await t.waitText(/No elections yet/);
@@ -120,34 +123,96 @@ module.exports = async function (t) {
     await click('#dlg .dlg-foot [data-act="closeDlg"]');
   });
 
-  await step('schedule a meeting and build the agenda', async () => {
+  await step('board setup wizard: rules, members, committees, legal profile, review, resume', async () => {
+    await act('bd_wz_setup');
+    await waitDlg(/Set up your board.*Bylaws rules/);
+    if (!(await page.$('#dlg .wz-step.cur[aria-current="step"]'))) throw new Error('no stepper');
+    await page.selectOption('#bd_w_qk', 'number');
+    await page.fill('#bd_w_qn', '');
+    await next();
+    await waitDlg(/Enter how many members make a quorum/);
+    await page.selectOption('#bd_w_qk', 'majority');
+    await next();
+    await waitDlg(/Already on the board: .*Bilal A\. Rahim/);
+    const offs = await page.$eval('#bd_w_ro0', (e) => e.value);
+    if (offs !== 'vice') throw new Error('first open office should be pre-filled as vice-chair, got ' + offs);
+    await page.fill('#bd_w_rn0', 'L');
+    await next();
+    await waitDlg(/Enter a full name/);
+    await page.fill('#bd_w_rn0', 'Layla Aziz');
+    await click('#bd_w_rv0');
+    await page.fill('#bd_w_rn1', 'Omar Faruq');
+    await page.selectOption('#bd_w_ro1', 'vice');
+    await next();
+    await waitDlg(/Two people cannot hold the same office/);
+    await page.selectOption('#bd_w_ro1', '');
+    await click('#dlg [data-act="bd_wz_row"][data-list="rows"][data-op="rm"][data-i="1"]');
+    await next();
+    await waitDlg(/Governance and nominating committee/);
+    if (/Finance committee/.test(await dlgText())) throw new Error('existing committee offered again');
+    await click('#bd_w_c_audit');
+    await next();
+    await waitDlg(/Legal profile/);
+    if ((await page.$eval('#bd_w_iy', (e) => e.value)) !== '2010') throw new Error('legal profile not pre-filled');
+    await next();
+    await waitDlg(/Check your answers.*Layla Aziz \(Vice-chair\) · Non-voting.*Governance and nominating committee, Audit committee/);
+    await page.evaluate(() => MH.closeDlg());
+    await snackHas(/Draft kept/);
+    await act('bd_wz_setup');
+    await waitDlg(/Pick up where you left off/);
+    await click('#dlg [data-act="wzResume"]');
+    await waitDlg(/Check your answers.*Layla Aziz/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    await t.waitText(/Layla Aziz/);
+    const d = await data();
+    const l = d.bdMembers.find((m) => m.name === 'Layla Aziz');
+    if (!l || l.office !== 'vice' || l.voting !== false || !l.termEnd) throw new Error('setup member wrong: ' + JSON.stringify(l));
+    const names = d.bdCommittees.map((c) => c.name).sort().join('|');
+    if (names !== 'Audit committee|Finance committee|Governance and nominating committee') throw new Error('committees: ' + names);
+    const s = d.bdSettings[0];
+    if (s.termLimit !== 3 || s.incYear !== 2010 || s.churchStatus !== false) throw new Error('setup changed the legal profile: ' + JSON.stringify(s));
+    if (await page.evaluate(() => MH.wizard({ id: 'board.setup', steps: [] }).hasDraft())) throw new Error('draft kept after finishing');
+  });
+
+  await step('prepare a meeting wizard: details, agenda, board packet, notice, review', async () => {
     await tab('meetings');
     await click('.page-head [data-act="bd_mtg_new"]');
-    await page.fill('#bd_f_title', 'X');
-    await click('[data-act="bd_mtg_save"]');
+    await waitDlg(/Prepare a meeting.*Details/);
+    await page.fill('#bd_w_title', 'X');
+    await next();
     await waitDlg(/Enter a name of at least 3 characters/);
-    await page.fill('#bd_f_title', 'December board meeting');
-    await page.fill('#bd_f_date', tomorrow);
-    await page.fill('#bd_f_time', '19:00');
-    await page.fill('#bd_f_loc', 'Conference room');
-    await click('[data-act="bd_mtg_save"]');
+    await page.fill('#bd_w_title', 'December board meeting');
+    await page.fill('#bd_w_date', tomorrow);
+    await page.fill('#bd_w_time', '19:00');
+    await page.fill('#bd_w_loc', 'Conference room');
+    await next();
+    await waitDlg(/Call to order.*New business.*Adjourn/);
+    await click('#dlg [data-act="bd_wz_src"][data-v="blank"]');
+    await page.fill('#bd_w_at0', 'Treasurer report');
+    await page.fill('#bd_w_ad0', '15');
+    await click('#dlg [data-act="bd_wz_row"][data-list="ag"][data-op="add"]');
+    await page.fill('#bd_w_at1', 'Approve the budget');
+    await page.selectOption('#bd_w_ak1', 'decision');
+    await next();
+    await waitDlg(/Board packet/);
+    await page.fill('#bd_w_al0', 'drive');
+    await next();
+    await waitDlg(/Enter a full link/);
+    await page.fill('#bd_w_al0', 'https://drive.google.com/file/d/example');
+    await next();
+    await waitDlg(/cannot send email yet.*Notice of meeting: December board meeting.*Treasurer report.*Copy notice/);
+    if ((await page.$eval('#bd_w_owner', (e) => e.value)) !== ids['Sara Haddad']) throw new Error('notice to-do should default to the secretary');
+    await next();
+    await waitDlg(/Check your answers.*Treasurer report · Approve the budget.*Yes, for Sara Haddad/);
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await t.waitText(/December board meeting.*Agenda/);
     const d = await data(); ids.mtg = d.bdMeetings.find((g) => g.title === 'December board meeting').id;
-    await click('[data-act="bd_item_new"]');
-    await page.fill('#bd_f_title', 'Treasurer report');
-    await page.fill('#bd_f_link', 'drive');
-    await click('[data-act="bd_item_save"]');
-    await waitDlg(/Enter a full link/);
-    await page.fill('#bd_f_link', 'https://drive.google.com/file/d/example');
-    await page.fill('#bd_f_dur', '15');
-    await click('[data-act="bd_item_save"]');
-    await dlgClosed();
-    await click('[data-act="bd_item_new"]');
-    await page.fill('#bd_f_title', 'Approve the budget');
-    await page.selectOption('#bd_f_kind', 'decision');
-    await click('[data-act="bd_item_save"]');
-    await dlgClosed();
+    const its = d.bdAgendaItems.filter((x) => x.meeting.id === ids.mtg).sort((a, b) => a.position - b.position);
+    if (its.length !== 2 || its[0].link !== 'https://drive.google.com/file/d/example' || its[1].kind !== 'decision') throw new Error('agenda: ' + JSON.stringify(its));
+    if (!d.bdActions.some((a) => /Send the notice for December board meeting/.test(a.title) && a.owner && a.owner.id === ids['Sara Haddad'])) throw new Error('notice to-do missing');
+    await t.waitText(/Board packet and signed minutes/);
     await t.waitText(/Treasurer report.*Approve the budget.*Total time: 25 min/);
     await click('[data-act="bd_item_mv"][data-d="1"]');
     await t.waitText(/Approve the budget.*Treasurer report/);
@@ -194,6 +259,52 @@ module.exports = async function (t) {
     await click('[data-act="bd_approve_ok"]');
     await dlgClosed();
     await t.waitText(/Approved .*Quorum present/);
+    if (await page.$('[data-act="bd_wz_run"]')) throw new Error('Run meeting offered after minutes were approved');
+  });
+
+  await step('run a meeting wizard: attendance, motions, action items, minutes, review', async () => {
+    const at = new Date(now.getTime() - 864e5); at.setHours(18, 0, 0, 0);
+    const r = await t.m('BdCreateMeeting', { orgId: t.orgId, title: 'Special meeting on the roof', kind: 'special', startsAt: at.toISOString(), location: null, committeeId: null });
+    if (!r.ok) throw new Error(r.error);
+    ids.mtg2 = r.data.bdMeeting_insert.id;
+    await page.evaluate(() => MH.refresh('board.'));
+    await act('bd_mtg', { id: ids.mtg2 });
+    await t.waitText(/Special meeting on the roof/);
+    await click('[data-act="bd_wz_run"]');
+    await waitDlg(/Attendance and quorum/);
+    await next();
+    await waitDlg(/Mark attendance for at least one member/);
+    await click('#dlg [data-act="bd_wz_allp"]');
+    await waitDlg(/3 of 3 voting members present/);
+    await next();
+    await page.fill('#bd_w_mt', 'Approve the roof repair contract.');
+    await page.selectOption('#bd_w_mby', ids['Bilal Rahim']);
+    await page.selectOption('#bd_w_msec', ids['Bilal Rahim']);
+    await page.fill('#bd_w_my', '5');
+    await click('#dlg [data-act="bd_wz_motion"]');
+    await waitDlg(/cannot also second.*More votes than members present \(3\)/);
+    await page.selectOption('#bd_w_msec', ids['Sara Haddad']);
+    await page.fill('#bd_w_my', '3');
+    await click('#bd_w_mreg');
+    await click('#dlg [data-act="bd_wz_motion"]');
+    await waitDlg(/Approve the roof repair contract.*Carried.*R-\d{4}-02/);
+    await next();
+    await page.fill('#bd_w_xt0', 'Sign the roof contract');
+    await page.selectOption('#bd_w_xo0', ids['Musa Karim']);
+    await next();
+    await waitDlg(/Present: .*A quorum was present.*Approve the roof repair contract.*Sign the roof contract/);
+    await next();
+    await waitDlg(/Check your answers.*Sign the roof contract/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    await t.waitText(/Special meeting on the roof.*Draft minutes/);
+    const d = await data();
+    const g = d.bdMeetings.find((x) => x.id === ids.mtg2);
+    if (g.status !== 'held' || !/A quorum was present/.test(g.minutes || '')) throw new Error('meeting not recorded: ' + JSON.stringify(g));
+    if (d.bdAttendances.filter((a) => a.meeting.id === ids.mtg2).length !== 4) throw new Error('attendance not saved for everyone');
+    const mo = d.bdMotions.find((x) => x.meeting.id === ids.mtg2);
+    if (!mo || mo.result !== 'carried' || !/^R-\d{4}-02$/.test(mo.resolutionNo || '')) throw new Error('motion: ' + JSON.stringify(mo));
+    if (!d.bdActions.some((a) => a.title === 'Sign the roof contract' && a.meeting && a.meeting.id === ids.mtg2)) throw new Error('action item not saved');
   });
 
   await step('action items from the meeting feed Home and can be completed', async () => {
@@ -210,7 +321,7 @@ module.exports = async function (t) {
     await t.waitText(/Send the approved budget to the treasurer/);
     await t.go('board');
     await tab('actions');
-    const d = await data(); const a = d.bdActions[0];
+    const d = await data(); const a = d.bdActions.find((x) => x.title === 'Send the approved budget to the treasurer');
     await click(`[data-act="bd_act_done"][data-id="${a.id}"]`);
     await page.waitForTimeout(800);
     await act('bd_achip', { v: 'done' });
@@ -233,6 +344,28 @@ module.exports = async function (t) {
     await t.waitText(/Conflict of interest policy.*Next review/);
   });
 
+  await step('policy and resolution records show files and workflows', async () => {
+    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Policy adoption', description: '', module: 'board', entity: 'policy', template: '' });
+    if (!w.ok) throw new Error('WfCreateWorkflow: ' + w.error);
+    const s = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: w.data.wfWorkflow_insert.id, name: 'Draft', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
+    if (!s.ok) throw new Error('WfAddStatus: ' + s.error);
+    const d = await data(); const p = d.bdPolicies[0];
+    await page.evaluate(() => MH.refresh('wf.'));
+    await until(async () => /Start workflow/.test(await page.evaluate((id) => MH.workflowCard({ module: 'board', entity: 'policy', entityId: id, entityLabel: 'x' }), p.id)), 'workflow card for a policy');
+    await click(`[data-act="bd_pol"][data-id="${p.id}"]`);
+    await waitDlg(/Conflict of interest policy.*Policy documents.*Workflows?.*Start workflow/);
+    if (!(await page.$('#dlg .fl-card')) || !(await page.$('#dlg .wf-rec'))) throw new Error('files or workflow card missing in the policy record');
+    await page.evaluate(() => MH.closeDlg());
+    await tab('resolutions');
+    const mo = d.bdMotions.find((x) => x.text === 'Approve the 2027 operating budget.');
+    await click(`[data-act="bd_res"][data-id="${mo.id}"]`);
+    await waitDlg(/Approve the 2027 operating budget.*Signed resolution/);
+    if (!(await page.$('#dlg .fl-card'))) throw new Error('files card missing in the resolution record');
+    await click('#dlg [data-act="bd_mtg"]');
+    await t.waitText(/December board meeting.*Board packet and signed minutes/);
+    if (!(await page.$('.bd_root .fl-card'))) throw new Error('files card missing on the meeting page');
+  });
+
   await step('annual conflict-of-interest disclosures', async () => {
     await tab('coi');
     await t.waitText(/Not sent/);
@@ -244,6 +377,7 @@ module.exports = async function (t) {
     await click(`[data-act="bd_coi_rec"][data-id="${dsc.id}"]`);
     await click('[data-act="bd_fsw"][data-g="flag"]');
     await page.waitForSelector('#bd_f_details');
+    await waitDlg(/Signed disclosure form/);
     await click('[data-act="bd_coi_rec_save"]');
     await waitDlg(/Summarize what was disclosed/);
     await page.fill('#bd_f_details', 'Brother-in-law owns the roofing company bidding on the repair.');
@@ -282,6 +416,8 @@ module.exports = async function (t) {
     await dlgClosed();
     await t.waitText(/Results recorded.*Huda Nasser.*41 votes.*Elected.*Omar Haddad/);
     await t.shot('election');
+    const card = (await page.evaluate(() => MH.onboardingCard('board'))).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    if (!/5 of 6 done.*Record your bylaws.*Start/.test(card)) throw new Error('checklist progress: ' + card.slice(0, 300));
   });
 
   await step('view-only member can read but not write or see disclosures', async () => {
