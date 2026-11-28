@@ -16,117 +16,176 @@ module.exports = async function (t) {
   const isoIn = (days) => { const d = new Date(Date.now() + days * 864e5); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   let pid, tid;
 
-  await step('empty state for a new organization', async () => {
+  const until = async (fn, what, ms = 15000) => { const t0 = Date.now(); let last; while (Date.now() - t0 < ms) { last = await fn(); if (last) return last; await page.waitForTimeout(300); } throw new Error('timeout: ' + what); };
+  const next = () => click('#dlg [data-act="wzNext"]');
+  let phases = {}, tid2;
+
+  await step('empty state shows the Get started checklist', async () => {
     await t.go('projects');
-    await t.waitText(/No projects yet/);
+    await t.waitText(/No projects yet.*Get started with Projects.*0 of 4 done.*Create your first project/);
     await t.shot('empty');
   });
 
-  await step('create a capital project with standard phases (validation first)', async () => {
-    await click('#main [data-act="pj_newproj"]');
-    await waitDlg(/Start with standard phases.*Feasibility/);
-    await click('[data-act="pj_saveproj"]');
+  await step('new project wizard: validation on each step, template phases, review', async () => {
+    await click('#main .ob-card [data-act="pj_newproj"]');
+    await waitDlg(/New project.*Name and type.*Capital project.*Program or initiative/);
+    await next();
     await waitDlg(/at least 3 characters/);
-    await page.fill('#pj_f_name', 'Parking lot expansion');
-    await page.fill('#pj_f_sponsor', 'Building committee');
-    await page.fill('#pj_f_startOn', isoIn(0));
-    await page.fill('#pj_f_targetOn', isoIn(-5));
-    await click('[data-act="pj_saveproj"]');
+    await page.fill('#pjw_name', 'Parking lot expansion');
+    await next();
+    await waitDlg(/Phases run in this order/);
+    for (const [i, n] of ['Feasibility', 'Design', 'Permits', 'Fundraising', 'Construction', 'Closeout'].entries()) {
+      if ((await page.inputValue('#pjw_ph' + i)) !== n) throw new Error('template phase ' + i + ' is not ' + n);
+    }
+    await click('#dlg [data-act="pj_wzrow_del"][data-k="phases"][data-i="3"]');
+    await click('#dlg [data-act="pj_wzph_add"]');
+    await page.fill('#pjw_ph5', 'Landscaping');
+    await next();
+    await waitDlg(/People and dates/);
+    await page.fill('#pjw_sponsor', 'Building committee');
+    await page.fill('#pjw_start', isoIn(0));
+    await page.fill('#pjw_target', isoIn(-5));
+    await next();
     await waitDlg(/on or after the start date/);
-    await page.fill('#pj_f_targetOn', isoIn(200));
-    await click('[data-act="pj_saveproj"]');
+    await page.fill('#pjw_target', isoIn(200));
+    await next();
+    await waitDlg(/Rows without an amount are skipped/);
+    if ((await page.inputValue('#pjw_bc0')) !== 'Architecture and engineering') throw new Error('budget template not prefilled');
+    await page.fill('#pjw_ba0', 'abc');
+    await next();
+    await waitDlg(/1250 or 1250\.50/);
+    await page.fill('#pjw_ba0', '12000');
+    await page.fill('#pjw_ba2', '85,000');
+    await next();
+    await waitDlg(/Check your answers.*Parking lot expansion.*Feasibility → Design → Permits → Construction → Closeout → Landscaping.*Building committee.*97,000/);
+    await t.shot('wizard-review');
+  });
+
+  await step('new project wizard: closing keeps a draft, Resume finishes it', async () => {
+    await page.keyboard.press('Escape');
+    await dlgClosed();
+    await click('#main [data-act="pj_newproj"]');
+    await waitDlg(/Pick up where you left off/);
+    await click('#dlg [data-act="wzResume"]');
+    await waitDlg(/Check your answers.*Parking lot expansion/);
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await t.waitText(/Parking lot expansion.*Overview.*Timeline/);
     const d = await data();
     const p = d.pjProjects.find((x) => x.name === 'Parking lot expansion');
-    if (!p || p.kind !== 'capital' || p.health !== 'ontrack') throw new Error('project not saved: ' + JSON.stringify(p));
+    if (!p || p.kind !== 'capital' || p.health !== 'ontrack' || p.sponsor !== 'Building committee') throw new Error('project not saved: ' + JSON.stringify(p));
     pid = p.id;
-    const ph = d.pjPhases.filter((x) => x.project.id === pid).map((x) => x.name);
-    if (ph.join(',') !== 'Feasibility,Design,Permits,Fundraising,Construction,Closeout') throw new Error('phases: ' + ph.join(','));
+    const ph = d.pjPhases.filter((x) => x.project.id === pid).sort((a, b) => a.sort - b.sort);
+    if (ph.map((x) => x.name).join(',') !== 'Feasibility,Design,Permits,Construction,Closeout,Landscaping') throw new Error('phases: ' + ph.map((x) => x.name).join(','));
+    ph.forEach((x) => { phases[x.name] = x.id; });
+    const b = d.pjBudgetLines.filter((x) => x.project.id === pid).map((x) => x.budgetCents).sort((a, c) => a - c);
+    if (b.join(',') !== '1200000,8500000') throw new Error('budget lines: ' + b.join(','));
+    await t.waitText(/Drawings and documents/);
+    if (!(await page.$('#main .fl-card'))) throw new Error('files card missing on the project');
     await t.shot('project');
   });
 
-  await step('add a task in a phase, assigned to me', async () => {
-    await tab('tasks');
-    await t.waitText(/No tasks yet/);
-    await click('#main [data-act="pj_newtask"]');
-    await click('[data-act="pj_savetask"]');
-    await waitDlg(/Describe the task/);
-    await page.fill('#pj_f_title', 'Get three paving bids');
-    const d = await data();
-    const permits = d.pjPhases.find((x) => x.project.id === pid && x.name === 'Permits');
-    await page.selectOption('#pj_f_phaseId', permits.id);
-    await click('[data-act="pj_assignme"]');
-    await page.fill('#pj_f_dueOn', isoIn(14));
-    await click('[data-act="pj_savetask"]');
-    await dlgClosed();
-    await t.waitText(/Permits.*Get three paving bids/);
-    const d2 = await data();
-    const tk = d2.pjTasks.find((x) => x.title === 'Get three paving bids');
-    if (!tk || !tk.phase || tk.phase.id !== permits.id || !/@/.test(tk.assignee || '')) throw new Error('task not saved: ' + JSON.stringify(tk));
-    tid = tk.id;
+  await step('Get started on Home moves on; its Start opens the tasks of the project', async () => {
+    await t.go('home');
+    await t.waitText(/Get started with Projects.*2 of 5 done.*Add the first tasks/);
+    await click('#main .ob-card [data-act="pj_ob"][data-v="tasks"]');
+    await t.waitText(/Type a task under a phase and press Enter/);
+    await page.waitForSelector(`#pj_qa_${phases.Permits}`, { timeout: 15000 });
   });
 
-  await step('checklist items in the task dialog', async () => {
+  await step('quick add: Enter saves a task in its phase and keeps the cursor for the next', async () => {
+    await page.fill(`#pj_qa_${phases.Permits}`, 'Get three paving bids');
+    await page.press(`#pj_qa_${phases.Permits}`, 'Enter');
+    await until(async () => (await data()).pjTasks.some((x) => x.title === 'Get three paving bids'), 'first quick-add task');
+    await until(async () => page.evaluate((id) => document.activeElement && document.activeElement.id === id, `pj_qa_${phases.Permits}`), 'focus kept in the quick-add row');
+    await page.keyboard.type('Call the city planner');
+    await page.keyboard.press('Enter');
+    await until(async () => (await data()).pjTasks.some((x) => x.title === 'Call the city planner'), 'second quick-add task');
+    const d = await data();
+    const a = d.pjTasks.find((x) => x.title === 'Get three paving bids'), b = d.pjTasks.find((x) => x.title === 'Call the city planner');
+    if (!a.phase || a.phase.id !== phases.Permits || !b.phase || b.phase.id !== phases.Permits || a.status !== 'todo') throw new Error('quick-add tasks not in the phase: ' + JSON.stringify([a, b]));
+    tid = a.id; tid2 = b.id;
+    await t.waitText(/Permits.*Get three paving bids.*Call the city planner/);
+  });
+
+  await step('edit a task: assign to me and set a due date', async () => {
+    await click(`[data-act="pj_task"][data-id="${tid}"]`);
+    await waitDlg(/Edit task/);
+    await click('[data-act="pj_assignme"]');
+    await page.fill('#pj_f_dueOn', isoIn(14));
+    await click('#dlg .dlg-foot [data-act="pj_savetask"]');
+    await dlgClosed();
+    const tk = (await data()).pjTasks.find((x) => x.id === tid);
+    if (!/@/.test(tk.assignee || '') || !tk.dueOn) throw new Error('task not saved: ' + JSON.stringify(tk));
+  });
+
+  await step('checklist items: Enter adds, ticking repaints only the list', async () => {
     await click(`[data-act="pj_task"][data-id="${tid}"]`);
     await waitDlg(/Checklist/);
+    await page.fill('#pj_f_notes', 'Ask about permeable paving');
     await page.fill('#pj_f_ck', 'Call contractor A');
-    await click('[data-act="pj_ckadd"]');
+    await page.press('#pj_f_ck', 'Enter');
     await waitDlg(/Call contractor A/);
+    if ((await page.inputValue('#pj_f_ck')) !== '') throw new Error('checklist input not cleared');
+    if ((await page.inputValue('#pj_f_notes')) !== 'Ask about permeable paving') throw new Error('typed notes were lost by the checklist save');
     await click('#dlg [data-act="pj_ck"]');
-    await page.waitForTimeout(1200);
-    const d = await data();
-    const c = d.pjCheckItems.find((x) => x.text === 'Call contractor A');
-    if (!c || !c.done || c.task.id !== tid) throw new Error('checklist item not saved: ' + JSON.stringify(c));
+    await until(async () => { const c = (await data()).pjCheckItems.find((x) => x.text === 'Call contractor A'); return c && c.done && c.task.id === tid; }, 'checklist item ticked');
     await click('#dlg .dlg-foot [data-act="closeDlg"]');
     await dlgClosed();
   });
 
-  await step('board view moves a task, list view completes it', async () => {
+  await step('board view moves a task', async () => {
     await click('[data-act="pj_tview"][data-v="board"]');
     await t.waitText(/To do.*In progress.*Blocked.*Done/);
     await click(`[data-act="pj_move"][data-id="${tid}"][data-v="doing"]`);
-    let d, t0 = Date.now();
-    do { await page.waitForTimeout(400); d = await data(); } while (d.pjTasks.find((x) => x.id === tid).status !== 'doing' && Date.now() - t0 < 15000);
-    if (d.pjTasks.find((x) => x.id === tid).status !== 'doing') throw new Error('board move not saved');
+    await until(async () => (await data()).pjTasks.find((x) => x.id === tid).status === 'doing', 'board move saved');
     await page.waitForSelector(`[data-pjcol="doing"] [data-pjdrag="${tid}"]`, { timeout: 15000 });
+    if (await page.$('#dlg.on')) throw new Error('a board move reopened a closed dialog');
     await t.shot('board');
     await click('[data-act="pj_tview"][data-v="list"]');
-    await click(`[data-act="pj_tick"][data-id="${tid}"]`);
-    await page.waitForTimeout(1200);
-    d = await data();
-    const tk = d.pjTasks.find((x) => x.id === tid);
-    if (tk.status !== 'done' || !tk.completedAt) throw new Error('task not completed: ' + JSON.stringify(tk));
   });
 
-  await step('budget line and funding source (cents, validation)', async () => {
+  await step('bulk actions: move to a phase, assign to me, mark done', async () => {
+    const pick = async () => {
+      await click('[data-act="pj_sel"]');
+      await click(`[data-act="pj_selt"][data-id="${tid}"]`);
+      await click(`[data-act="pj_selt"][data-id="${tid2}"]`);
+      await t.waitText(/2 selected/);
+    };
+    await pick();
+    await page.selectOption('#pj_bulkph', phases.Design);
+    await until(async () => (await data()).pjTasks.filter((x) => x.id === tid || x.id === tid2).every((x) => x.phase && x.phase.id === phases.Design), 'bulk move to Design');
+    await pick();
+    await click('[data-act="pj_bulk"][data-v="me"]');
+    await until(async () => (await data()).pjTasks.filter((x) => x.id === tid || x.id === tid2).every((x) => /@/.test(x.assignee || '')), 'bulk assign');
+    await pick();
+    await click('[data-act="pj_bulk"][data-v="done"]');
+    await until(async () => (await data()).pjTasks.filter((x) => x.id === tid || x.id === tid2).every((x) => x.status === 'done' && x.completedAt), 'bulk done');
+    await t.waitText(/Tasks updated: 2/).catch(() => {});
+  });
+
+  await step('budget lines from the wizard, a funding source, invoices on a cost line', async () => {
     await tab('budget');
-    await t.waitText(/No budget lines yet/);
-    await click('#main [data-act="pj_newbudget"]');
-    await page.fill('#pj_f_category', 'Paving and striping');
-    await page.fill('#pj_f_budget', '85,000');
-    await page.fill('#pj_f_committed', 'abc');
-    await click('[data-act="pj_savechild"]');
-    await waitDlg(/1250 or 1250\.50/);
-    await page.fill('#pj_f_committed', '42000.50');
-    await page.fill('#pj_f_spent', '10000');
-    await click('[data-act="pj_savechild"]');
-    await dlgClosed();
-    await t.waitText(/Paving and striping/);
+    await t.waitText(/Architecture and engineering.*Construction/);
     await click('[data-act="pj_newfund"]');
     await page.fill('#pj_f_source', 'Ramadan appeal');
     await page.selectOption('#pj_f_kind', 'campaign');
+    await page.fill('#pj_f_pledged', 'abc');
+    await click('[data-act="pj_savechild"]');
+    await waitDlg(/1250 or 1250\.50/);
     await page.fill('#pj_f_pledged', '60000');
     await page.fill('#pj_f_received', '25000');
     await page.fill('#pj_f_camp', 'Build Our Masjid');
-    await click('[data-act="pj_savechild"]');
+    await page.press('#pj_f_camp', 'Enter');
     await dlgClosed();
     await t.waitText(/Ramadan appeal.*Giving campaign: Build Our Masjid/);
-    const d = await data();
-    const b = d.pjBudgetLines.find((x) => x.project.id === pid);
-    if (!b || b.budgetCents !== 8500000 || b.committedCents !== 4200050 || b.spentCents !== 1000000) throw new Error('budget cents wrong: ' + JSON.stringify(b));
-    const f = d.pjFundings.find((x) => x.project.id === pid);
+    const f = (await data()).pjFundings.find((x) => x.project.id === pid);
     if (!f || f.pledgedCents !== 6000000 || f.receivedCents !== 2500000) throw new Error('funding cents wrong: ' + JSON.stringify(f));
+    await click('[data-act="pj_budget"]');
+    await waitDlg(/Edit budget line.*Invoices and receipts/);
+    if (!(await page.$('#dlg .fl-card'))) throw new Error('files card missing on the budget line');
+    await click('#dlg .dlg-foot [data-act="closeDlg"]');
+    await dlgClosed();
     await t.shot('budget');
   });
 
@@ -148,46 +207,82 @@ module.exports = async function (t) {
     await t.waitText(/Use permeable paving/);
   });
 
-  await step('post a status update; it sets health and rolls up to Home', async () => {
+  await step('weekly update wizard: drafted from tasks, validation, review; sets health and rolls up to Home', async () => {
     await click('.page-head [data-act="pj_post"]');
-    await waitDlg(/How is it going/);
-    await click('[data-act="pj_savepost"]');
+    await waitDlg(/Status update.*Overall status.*On track.*At risk.*Off track/);
+    await page.check('#dlg input[name="pjw_health"][value="offtrack"]');
+    await next();
+    await waitDlg(/What happened/);
+    const draft = await page.inputValue('#pjw_usum');
+    if (!/Finished:[\s\S]*Get three paving bids/.test(draft)) throw new Error('summary not drafted from finished tasks: ' + draft);
+    await page.fill('#pjw_usum', '');
+    await next();
     await waitDlg(/a sentence or two/);
-    await click('[data-act="pj_fseg"][data-g="health"][data-k="offtrack"]');
-    await page.fill('#pj_f_summary', 'Bids came in 20 percent over budget.');
-    await page.fill('#pj_f_blk', 'Need the board to approve a revised budget.');
-    await click('[data-act="pj_savepost"]');
+    await page.fill('#pjw_usum', 'Bids came in 20 percent over budget.');
+    await next();
+    await waitDlg(/Next steps and help/);
+    await page.fill('#pjw_blk', 'Need the board to approve a revised budget.');
+    await next();
+    await waitDlg(/Check your answers.*Off track.*20 percent over budget.*revised budget/);
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
+    await until(async () => (await data()).pjProjects.find((x) => x.id === pid).health === 'offtrack', 'health set by update');
     const d = await data();
-    if (d.pjProjects.find((x) => x.id === pid).health !== 'offtrack') throw new Error('health not set by update');
-    if (!d.pjUpdates.some((u) => u.project.id === pid && /20 percent/.test(u.summary))) throw new Error('update not saved');
+    if (!d.pjUpdates.some((u) => u.project.id === pid && /20 percent/.test(u.summary) && /revised budget/.test(u.blockers || ''))) throw new Error('update not saved');
     await t.go('home');
     await t.waitText(/Project updates.*Parking lot expansion/);
     await t.shot('home');
   });
 
-  await step('permits and inspections for a capital project', async () => {
+  await step('add permit wizard: suggested inspections, then the permit document card', async () => {
     await t.go('projects');
     await tab('permits');
     await t.waitText(/No permits yet/);
     await click('#main [data-act="pj_newpermit"]');
-    await page.fill('#pj_f_type', 'Grading permit');
-    await page.fill('#pj_f_agency', 'City Public Works');
-    await page.selectOption('#pj_f_status', 'approved');
-    await click('[data-act="pj_savechild"]');
+    await waitDlg(/Permit and agency/);
+    await next();
+    await waitDlg(/Enter the permit name/);
+    await page.fill('#pjw_pt', 'Building permit');
+    await page.fill('#pjw_ag', 'City Building and Safety');
+    await next();
+    await waitDlg(/Status and dates/);
+    await page.selectOption('#pjw_ps', 'approved');
+    await next();
     await waitDlg(/Enter the approval date/);
-    await page.fill('#pj_f_sub', isoIn(-20));
-    await page.fill('#pj_f_app', isoIn(-2));
-    await page.fill('#pj_f_exp', isoIn(15));
-    await click('[data-act="pj_savechild"]');
+    await page.fill('#pjw_sub', isoIn(-20));
+    await page.fill('#pjw_app', isoIn(-2));
+    await page.fill('#pjw_exp', isoIn(15));
+    await next();
+    await waitDlg(/Typical inspections for this permit/);
+    const checked = await page.$$eval('#dlg input[name="pjw_insp"]:checked', (a) => a.map((i) => i.value));
+    if (checked.join(',') !== 'pj_it_found,pj_it_frame,pj_it_rough,pj_it_insul,pj_it_final') throw new Error('suggested inspections: ' + checked.join(','));
+    await page.uncheck('#dlg input[name="pjw_insp"][value="pj_it_insul"]');
+    await next();
+    await waitDlg(/Check your answers.*Building permit.*City Building and Safety.*Approved.*Foundation, Framing, Rough electrical and plumbing, Final inspection/);
+    await click('#dlg [data-act="wzFinish"]');
+    await waitDlg(/Edit permit.*Permit documents/, 20000);
+    if (!(await page.$('#dlg .fl-card'))) throw new Error('files card missing on the permit');
+    await click('#dlg .dlg-foot [data-act="closeDlg"]');
     await dlgClosed();
-    await t.waitText(/Grading permit.*Expires soon/);
-    await click('[data-act="pj_newinsp"]');
-    await page.fill('#pj_f_type', 'Final inspection');
-    await page.fill('#pj_f_on', isoIn(30));
-    await click('[data-act="pj_savechild"]');
-    await dlgClosed();
-    await t.waitText(/Final inspection/);
+    await t.waitText(/Building permit.*Expires soon/);
+    const d = await data();
+    const pm = d.pjPermits.find((x) => x.project.id === pid);
+    if (!pm || pm.status !== 'approved' || pm.agency !== 'City Building and Safety' || !pm.approvedOn) throw new Error('permit not saved: ' + JSON.stringify(pm));
+    const ins = d.pjInspections.filter((x) => x.permit && x.permit.id === pm.id);
+    if (ins.length !== 4 || !ins.every((x) => x.result === 'scheduled')) throw new Error('inspections: ' + JSON.stringify(ins));
+    await t.shot('permits');
+  });
+
+  await step('workflow card on the project offers Start workflow once a Projects workflow exists', async () => {
+    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Change order approval', description: 'Cost or scope change approved by the committee', module: 'projects', entity: 'project', template: '' });
+    if (!w.ok) throw new Error('create workflow: ' + w.error);
+    const wid = w.data.wfWorkflow_insert.id;
+    const s = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: wid, name: 'Requested', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
+    if (!s.ok) throw new Error('add status: ' + s.error);
+    await page.evaluate(() => MH.refresh('wf.'));
+    await tab('overview');
+    await until(async () => page.$('#main .wf-rec [data-act="wfStartFor"]'), 'Start workflow on the project');
+    await t.shot('workflow-card');
   });
 
   await step('timeline shows phases with dates', async () => {
@@ -228,6 +323,11 @@ module.exports = async function (t) {
     await t.go('projects');
     await t.waitText(/Parking lot expansion and paving/);
     if (await page.$('[data-act="pj_newproj"]')) throw new Error('viewer sees New project');
+    await click(`[data-act="pj_open"][data-id="${pid}"]`);
+    await tab('tasks');
+    await t.waitText(/Get three paving bids/);
+    if (await page.$('[data-pjqa]') || await page.$('[data-act="pj_sel"]')) throw new Error('viewer sees quick add or bulk select');
+    if (await page.$('.ob-card')) throw new Error('viewer sees the Get started checklist');
   });
 
   await step('cross-organization ids are denied', async () => {

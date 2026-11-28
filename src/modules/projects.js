@@ -35,9 +35,9 @@ const PERMIT_TYPES=['pj_pt_cup','pj_pt_bld','pj_pt_grade','pj_pt_elec','pj_pt_pl
 const INSP_TYPES=['pj_it_found','pj_it_frame','pj_it_rough','pj_it_insul','pj_it_fire','pj_it_final'];
 
 /* ---------- state and data ---------- */
-const st=MH.state.projects={page:'list',id:null,tab:'overview',chip:'all',tview:'list',tchip:'all',f:{},redraw:null};
+const st=MH.state.projects={page:'list',id:null,tab:'overview',chip:'all',tview:'list',tchip:'all',f:{},redraw:null,sel:null,selP:null,lastPh:{},lastKind:null,lastAgency:''};
 let cache=null;
-MH.onOrgChange(()=>{Object.assign(st,{page:'list',id:null,tab:'overview',chip:'all',tview:'list',tchip:'all',f:{},redraw:null});cache=null});
+MH.onOrgChange(()=>{Object.assign(st,{page:'list',id:null,tab:'overview',chip:'all',tview:'list',tchip:'all',f:{},redraw:null,sel:null,selP:null,lastPh:{},lastKind:null,lastAgency:''});cache=null});
 const canE=()=>MH.can('projects','edit');
 const canM=()=>MH.can('projects','manage');
 const LD=()=>MH.loader('projects.data',()=>MH.db.q('PjData',{}));
@@ -58,7 +58,8 @@ function sync(){const a=LD();if(!a.data){M=EMPTY;return null}
  m.permits=d.pjPermits.map(x=>({id:x.id,p:pid(x),type:x.permitType,agency:x.agency||'',ref:x.refNumber||'',status:x.status,sub:pISO(x.submittedOn),app:pISO(x.approvedOn),exp:pISO(x.expiresOn),note:x.note||''}));
  m.insp=d.pjInspections.map(x=>({id:x.id,p:pid(x),permit:x.permit?x.permit.id:'',type:x.inspType,on:pISO(x.scheduledOn),result:x.result,who:x.inspector||'',note:x.note||''}));
  cache={a:a.data,m};M=m;return m}
-async function reload(){const d=await MH.db.q('PjData',{});const l=MH.loader('projects.data',()=>d,{force:true});l.data=d;l.status='ready';l.error=null;sync()}
+/* after a write: reload while keeping the current data on screen (MH.refresh), then rebuild the model */
+async function reload(){await MH.refresh('projects.');sync()}
 
 /* ---------- derived ---------- */
 const proj=id=>M.projects.find(p=>p.id===id);
@@ -112,7 +113,7 @@ function view(){const a=LD();
 function listPage(){const P=M.projects;const nMine=myOpen().length;
  const extra=`<div class="btn-row">${P.length?`<button class="btn tonal has-icon st" data-act="pj_mine">${ms('task_alt')}${t('pj_mytasks')}${nMine?` <span class="num">(${nMine})</span>`:''}</button>`:''}${DESK('pj_newproj','add','pj_new_project',null,P.length>0)}</div>`;
  let body;
- if(!P.length)body=EV('assignment','pj_e_proj','pj_e_proj_s',canE()?BTN('pj_newproj','add','pj_new_project'):'');
+ if(!P.length){const ob=MH.onboardingCard('projects');body=EV('assignment','pj_e_proj','pj_e_proj_s',ob?'':canE()?BTN('pj_newproj','add','pj_new_project'):'')+(ob?`<div class="pj_ob">${ob}</div>`:'')}
  else{const F={all:()=>true,active:p=>p.status==='active',planned:p=>p.status==='planned',onhold:p=>p.status==='onhold',done:p=>p.status==='done',attn:needsAttn};
   const order={active:0,planned:1,onhold:2,done:3};
   const list=P.filter(F[st.chip]||F.all).sort((a,b)=>(order[a.status]-order[b.status])||(a.name.localeCompare(b.name)));
@@ -150,7 +151,7 @@ function ovTab(p){const ts=tasksOf(p.id),pc=progress(p.id),mn=money(p.id),u=last
  const nextM=phasesOf(p.id).filter(x=>x.kind==='milestone'&&!isDone(x)&&x.end).sort((a,b)=>a.end-b.end)[0];
  const od=ts.filter(overdue).length,iss=of(M.risks,p.id).filter(r=>r.kind==='issue'&&r.status!=='closed').length;
  const stale=p.status==='active'&&(!u||days(u.at,new Date())>7);
- return `${stale&&canE()?`<div class="phone-note pj_note">${ms('campaign')}<div class="t-body-m grow">${u?t('pj_stale',{n:days(u.at,new Date())}):t('pj_noupd')}</div></div>`:''}
+ return `${stale&&canE()?`<div class="phone-note pj_note">${ms('campaign')}<div class="t-body-m grow">${u?t('pj_stale',{n:days(u.at,new Date())}):t('pj_noupd')}</div><button class="btn text st" data-act="pj_post">${t('pj_w_write')}</button></div>`:''}
  <div class="pj_ov">
  <div class="card outlined">${p.summary?`<p class="t-body-l pj_p">${lines(p.summary)}</p>`:''}
   ${kv('person',t('pj_f_owner'),esc(p.owner||'—'))}${kv('groups',t('pj_f_sponsor'),esc(p.sponsor||'—'))}${kv('date_range',t('pj_dates'),`<span class="num">${esc(range(p.start,p.target)||'—')}</span>`)}
@@ -161,25 +162,39 @@ function ovTab(p){const ts=tasksOf(p.id),pc=progress(p.id),mn=money(p.id),u=last
   ${iss?`<button class="pj_link st" data-act="pj_tab" data-v="risks">${tag('warn','report',t('pj_issues_n',{n:iss}))}</button>`:''}</div>
  ${mn.lines?`<div class="card outlined pj_stack"><div class="t-title-m">${t('pj_spent_sofar')}</div><div class="pj_big num">${esc(fC(mn.S))}</div>${bar(mn.S,mn.B,mn.exp>mn.B)}<div class="t-body-m muted num">${esc(t('pj_of_budget',{b:fC(mn.B)}))}</div>${mn.fund?`<div class="t-body-m muted num">${esc(t('pj_raised',{a:fC(mn.RC),b:fC(mn.PL)}))}</div>`:''}</div>`:''}
  <div class="card outlined pj_stack"><div class="t-title-m">${t('pj_latest')}</div>${u?updBody(u):`<div class="t-body-m muted">${t('pj_e_upd_s')}</div>`}</div>
+ ${MH.workflowCard({module:'projects',entity:'project',entityId:p.id,entityLabel:p.name})}
+ ${MH.files.attach({module:'projects',entity:'project',entityId:p.id,title:t('pj_files_proj')})}
  </div>`}
 
 /* tasks */
 function taskRow(x,showProj){const ck=checksOf(x.id);const dn=isDone(x);const p=proj(x.p);
  const sub=[showProj&&p?p.name:'',x.who,x.due?t('pj_due',{d:fDs(x.due)}):'',ck.length?t('pj_ck_n',{a:ck.filter(c=>c.done).length,b:ck.length}):''].filter(Boolean).join(' · ');
  const tg=overdue(x)?tag('bad','',t('pj_late')):x.status==='blocked'?tag('warn','block',t('pj_ts_blocked')):x.status==='doing'?tag('ok','',t('pj_ts_doing')):x.prio==='high'&&!dn?tag('neutral','priority_high',t('pj_pr_high')):'';
- return`<div class="li pj_trow ${dn?'pj_done':''}">${canE()?`<button class="pj_cbw st" data-act="pj_tick" data-id="${x.id}" role="checkbox" aria-checked="${dn}" aria-label="${esc(dn?t('pj_reopen'):t('pj_markdone'))}"><span class="cb ${dn?'on':''}">${dn?ms('check'):''}</span></button>`:`<span class="pj_cbw"><span class="cb ${dn?'on':''}">${dn?ms('check'):''}</span></span>`}
+ const sel=st.sel&&st.selP===x.p&&!showProj;
+ const lead=sel?`<button class="pj_cbw st" data-act="pj_selt" data-id="${x.id}" role="checkbox" aria-checked="${st.sel.has(x.id)}" aria-label="${esc(t('pj_sel_t',{n:x.title}))}"><span class="cb pj_selcb ${st.sel.has(x.id)?'on':''}">${st.sel.has(x.id)?ms('check'):''}</span></button>`:null;
+ return`<div class="li pj_trow ${dn?'pj_done':''} ${sel&&st.sel.has(x.id)?'pj_picked':''}">${lead?lead:canE()?`<button class="pj_cbw st" data-act="pj_tick" data-id="${x.id}" role="checkbox" aria-checked="${dn}" aria-label="${esc(dn?t('pj_reopen'):t('pj_markdone'))}"><span class="cb ${dn?'on':''}">${dn?ms('check'):''}</span></button>`:`<span class="pj_cbw"><span class="cb ${dn?'on':''}">${dn?ms('check'):''}</span></span>`}
  <button class="grow pj_tbtn st" data-act="pj_task" data-id="${x.id}"><div class="t-body-l pj_ttl">${esc(x.title)}</div>${sub?`<div class="t-body-m muted num">${esc(sub)}</div>`:''}</button>${tg}</div>`}
-function tasksTab(p){const all=tasksOf(p.id);
- const tool=`<div class="pj_tool">${SEG(st.tview,['list','board'],'pj_tview',k=>t('pj_v_'+k))}${DESK('pj_newtask','add_task','pj_new_task',null,all.length>0)}</div>`;
- if(!all.length)return tool+EV('add_task','pj_e_tasks','pj_e_tasks_s',canE()?BTN('pj_newtask','add_task','pj_new_task'):'');
+function tasksTab(p){const all=tasksOf(p.id),ph=phasesOf(p.id),ed=canE();
+ if(st.sel&&(st.selP!==p.id||st.tview!=='list'))st.sel=null;
+ const selBtn=ed&&all.length&&st.tview==='list'?`<button class="btn text has-icon st" data-act="pj_sel" aria-pressed="${!!st.sel}">${ms(st.sel?'close':'checklist')}${t(st.sel?'pj_sel_done':'pj_select')}</button>`:'';
+ const tool=`<div class="pj_tool">${SEG(st.tview,['list','board'],'pj_tview',k=>t('pj_v_'+k))}<div class="btn-row">${selBtn}${DESK('pj_newtask','add_task','pj_new_task',null,all.length>0)}</div></div>`;
+ if(!all.length&&!(ed&&ph.length))return tool+EV('add_task','pj_e_tasks','pj_e_tasks_s',ed?BTN('pj_newtask','add_task','pj_new_task'):'');
  const F={all:()=>true,mine,late:overdue,open:x=>!isDone(x)};
  const L=all.filter(F[st.tchip]||F.all);
- const chips=`<div class="chips" role="group" aria-label="${t('pj_filter')}">${CHIPS(st.tchip,Object.keys(F),'pj_tchip',k=>t('pj_tc_'+k))}</div>`;
+ const chips=all.length?`<div class="chips" role="group" aria-label="${t('pj_filter')}">${CHIPS(st.tchip,Object.keys(F),'pj_tchip',k=>t('pj_tc_'+k))}</div>`:`<div class="phone-note pj_note">${ms('keyboard')}<div class="t-body-m">${t('pj_qa_hint')}</div></div>`;
  if(st.tview==='board')return tool+chips+board(L);
- const ph=phasesOf(p.id);const groups=[...ph.map(x=>[x.name,L.filter(k=>k.ph===x.id),x]),[t('pj_nophase'),L.filter(k=>!k.ph||!ph.some(x=>x.id===k.ph)),null]].filter(g=>g[1].length);
+ /* Asana-style inline "Add a task" row under each phase: type, press Enter, keep typing the next one */
+ const quick=ed&&st.tchip==='all'&&!st.sel;
+ const groups=[...ph.map(x=>[x.name,L.filter(k=>k.ph===x.id),x]),[t('pj_nophase'),L.filter(k=>!k.ph||!ph.some(x=>x.id===k.ph)),null]].filter(g=>g[1].length||(quick&&(g[2]||!ph.length)));
  if(!groups.length)return tool+chips+`<div class="empty">${t('pj_no_match')}</div>`;
  const sortT=a=>a.slice().sort((x,y)=>(isDone(x)-isDone(y))||((x.due||9e15)-(y.due||9e15)));
- return tool+chips+groups.map(([n,g,phx])=>`<section class="section pj_sec"><div class="section-h"><h2 class="t-title-s pj_h">${esc(n)}${phx&&phx.kind==='milestone'?' '+ms('flag','pj_sm'):''}</h2><span class="t-label-m muted num">${t('pj_ck_n',{a:g.filter(isDone).length,b:g.length})}</span></div><div class="list">${sortT(g).map(x=>taskRow(x)).join('')}</div></section>`).join('')}
+ const qa=(phx,name)=>quick?`<div class="pj_qa">${ms('add')}<input id="pj_qa_${phx?phx.id:'none'}" data-pjqa="${phx?phx.id:''}" maxlength="160" autocomplete="off" placeholder="${esc(t('pj_qa'))}" aria-label="${esc(t('pj_qa_in',{p:name}))}"></div>`:'';
+ const n=st.sel?st.sel.size:0;
+ const bulkBar=st.sel?`<div class="pj_bulk" role="region" aria-label="${esc(t('pj_bulk'))}"><span class="t-label-l num pj_bulkn" aria-live="polite">${esc(t('pj_sel_n',{n}))}</span>
+  <button class="btn text has-icon st" data-act="pj_bulk" data-v="done" ${n?'':'disabled'}>${ms('task_alt')}${t('pj_markdone')}</button>
+  <button class="btn text has-icon st" data-act="pj_bulk" data-v="me" ${n?'':'disabled'}>${ms('person')}${t('pj_assign_me')}</button>
+  ${ph.length?`<label class="tf pj_bulkph"><select id="pj_bulkph" ${n?'':'disabled'}><option value="">${t('pj_choose_ph')}</option>${ph.map(h=>`<option value="${h.id}">${esc(h.name)}</option>`).join('')}<option value="__none">${t('pj_nophase')}</option></select><span class="lbl">${t('pj_bulk_ph')}</span>${ms('arrow_drop_down','trail')}</label>`:''}</div>`:'';
+ return tool+chips+bulkBar+groups.map(([nm,g,phx])=>`<section class="section pj_sec"><div class="section-h"><h2 class="t-title-s pj_h">${esc(nm)}${phx&&phx.kind==='milestone'?' '+ms('flag','pj_sm'):''}</h2>${g.length?`<span class="t-label-m muted num">${t('pj_ck_n',{a:g.filter(isDone).length,b:g.length})}</span>`:''}</div><div class="list">${sortT(g).map(x=>taskRow(x)).join('')}${qa(phx,nm)}</div></section>`).join('')}
 function board(L){const cols=TSTAT;const ed=canE();
  return`<div class="pj_board" role="list">${cols.map((c,i)=>{const g=L.filter(x=>x.status===c);
   return`<section class="pj_col" data-pjcol="${c}" role="listitem" aria-label="${esc(t('pj_ts_'+c))}"><div class="pj_colh"><span class="t-title-s">${t('pj_ts_'+c)}</span><span class="t-label-m muted num">${g.length}</span></div>
@@ -268,26 +283,30 @@ const dateOk=k=>!val(k)||!!pISO(val(k));
 const c2s=c=>c?String((c/100).toFixed(2)).replace(/\.00$/,''):'';
 
 /* ---------- writes ---------- */
-async function run(op,vars,el,success,o={}){if(el){el.disabled=true;el.setAttribute('aria-busy','true')}
- try{const r=await MH.db.m(op,vars);if(o.more)await o.more(r);await reload();if(success)snack(success,o.icon||'check_circle');if(o.close)closeDlg();else if(o.redraw&&st.redraw)st.redraw();render();return r||true}
+/* Saves close (or redraw) only the dialog they started from, like MH.mutate's close:'own': if the person closed it
+   and opened something else meanwhile, that stays open. Saves started from the page never touch a dialog. */
+async function run(op,vars,el,success,o={}){const gen=MH.dlgGen(),fromDlg=MH.dlgIsOpen()&&(!el||!!(el.closest&&el.closest('#dlg')));
+ const own=()=>fromDlg&&MH.dlgIsOpen()&&MH.dlgGen()===gen;
+ if(el){el.disabled=true;el.setAttribute('aria-busy','true')}
+ try{const r=await MH.db.m(op,vars);if(o.more)await o.more(r);await reload();if(success)snack(success,o.icon||'check_circle');
+  if(o.close){if(own())closeDlg()}else if(o.redraw&&own()){if(o.redraw==='ck')ckPaint(o.task);else if(st.redraw)st.redraw()}render();return r||true}
  catch(e){snack(e.message||t('pj_err'),'error');try{await reload();render()}catch(x){}return null}
  finally{if(el&&el.isConnected){el.disabled=false;el.removeAttribute('aria-busy')}}}
 const setStatus=(x,s,el,msg)=>s==='done'?run('PjCompleteTask',{id:x.id},el,msg||t('pj_done_ok'),{icon:'task_alt',redraw:true}):run('PjSetTaskStatus',{id:x.id,status:s},el,msg||t('pj_moved',{s:t('pj_ts_'+s)}),{redraw:true});
 
 /* project form */
-function projFields(isNew){const tplOK=isNew&&TPL[st.f.kind];return[
+function projFields(){return[
  {k:'name',l:'pj_f_name',auto:1,max:120},
  {k:'kind',type:'seg',l:'pj_f_kind',opts:O(KINDS,'pj_k_'),help:'pj_f_kind_h'},
- ...(tplOK?[{k:'tpl',type:'switch',l:'pj_f_tpl',help:'x',helpText:TPL[st.f.kind].map(x=>t(x)).join(' → ')}]:[]),
  {k:'status',type:'select',l:'pj_f_status',opts:O(STATUSES,'pj_s_')},
  {k:'owner',l:'pj_f_owner',help:'pj_f_owner_h',max:120},
  {k:'sponsor',l:'pj_f_sponsor',help:'pj_f_sponsor_h',max:120},
  {k:'startOn',type:'date',l:'pj_f_start'},{k:'targetOn',type:'date',l:'pj_f_target'},
  {k:'summary',type:'textarea',l:'pj_f_summary',help:'pj_f_summary_h'}]}
-function projDlg(id,errs){const p=id?proj(id):null;
- if(!errs){const u=MH.user||{};st.f=p?{name:p.name,kind:p.kind,status:p.status,owner:p.owner,sponsor:p.sponsor,startOn:p.start?iso(p.start):'',targetOn:p.target?iso(p.target):'',summary:p.summary}:{name:'',kind:'capital',tpl:true,status:'planned',owner:u.displayName||u.email||'',sponsor:'',startOn:'',targetOn:'',summary:''}}
- const draw=e=>formDlg(p?t('pj_edit_project'):t('pj_new_project'),()=>projFields(!p),p?t('pj_save'):t('pj_create'),'pj_saveproj',{id:id||''},e||{},{del:p?{kind:'project',id}:null});
- draw(errs)}
+/* edit dialog; new projects go through the guided wizard (projWizard) */
+function projDlg(id,errs){const p=proj(id);if(!p)return;
+ if(!errs)st.f={name:p.name,kind:p.kind,status:p.status,owner:p.owner,sponsor:p.sponsor,startOn:p.start?iso(p.start):'',targetOn:p.target?iso(p.target):'',summary:p.summary};
+ formDlg(t('pj_edit_project'),projFields,t('pj_save'),'pj_saveproj',{id},errs||{},{del:{kind:'project',id}})}
 function projErrs(){const e={};if(val('name').length<3)e.name=t('pj_e_name');
  if(!dateOk('startOn'))e.startOn=t('pj_e_date');if(!dateOk('targetOn'))e.targetOn=t('pj_e_date');
  if(!e.startOn&&!e.targetOn&&val('startOn')&&val('targetOn')&&val('targetOn')<val('startOn'))e.targetOn=t('pj_e_after');return e}
@@ -302,12 +321,16 @@ function taskFields(x,global){const p=global?null:proj(x?x.p:st.id);const pid=gl
  {k:'dueOn',type:'date',l:'pj_f_due'},
  {k:'priority',type:'seg',l:'pj_f_prio',opts:O(PRIO,'pj_pr_')},
  {k:'notes',type:'textarea',l:'pj_f_notes'}]}
-function checklistHtml(x){if(!x)return'';const ck=checksOf(x.id);const ed=canE();
- return`<div class="pj_ckbox"><div class="t-title-s">${t('pj_checklist')} <span class="muted num">${ck.length?t('pj_ck_n',{a:ck.filter(c=>c.done).length,b:ck.length}):''}</span></div>
- ${ck.map(c=>`<div class="pj_ckrow">${ed?`<button type="button" class="check-row st ${c.done?'done':''}" data-act="pj_ck" data-id="${c.id}" role="checkbox" aria-checked="${c.done}"><span class="cb ${c.done?'on':''}">${c.done?ms('check'):''}</span><span class="lbl">${esc(c.text)}</span></button>${IB('pj_ckdel','close',t('pj_ck_remove',{n:c.text}),{id:c.id})}`:`<div class="check-row ${c.done?'done':''}"><span class="cb ${c.done?'on':''}">${c.done?ms('check'):''}</span><span class="lbl">${esc(c.text)}</span></div>`}</div>`).join('')}
- ${ed?`<div class="pj_ckadd"><label class="tf"><input id="pj_f_ck" maxlength="200" value="${esc(st.f.ck||'')}"><span class="lbl">${t('pj_ck_new')}</span></label><button type="button" class="btn tonal st" data-act="pj_ckadd" data-id="${x.id}">${t('pj_add')}</button></div>`:''}</div>`}
+/* The checklist repaints only its own rows after a save (ckPaint), so text being typed elsewhere in the dialog is never rebuilt. */
+function ckRows(x){const ck=checksOf(x.id);const ed=canE();
+ return ck.map(c=>`<div class="pj_ckrow">${ed?`<button type="button" class="check-row st ${c.done?'done':''}" data-act="pj_ck" data-id="${c.id}" role="checkbox" aria-checked="${c.done}"><span class="cb ${c.done?'on':''}">${c.done?ms('check'):''}</span><span class="lbl">${esc(c.text)}</span></button>${IB('pj_ckdel','close',t('pj_ck_remove',{n:c.text}),{id:c.id})}`:`<div class="check-row ${c.done?'done':''}"><span class="cb ${c.done?'on':''}">${c.done?ms('check'):''}</span><span class="lbl">${esc(c.text)}</span></div>`}</div>`).join('')}
+const ckCount=x=>{const ck=checksOf(x.id);return ck.length?t('pj_ck_n',{a:ck.filter(c=>c.done).length,b:ck.length}):''};
+function ckPaint(id){const x=task(id);if(!x)return;const l=MH.$('#pj_cklist'),c=MH.$('#pj_ckcount');if(l)l.innerHTML=ckRows(x);if(c)c.textContent=ckCount(x)}
+function checklistHtml(x){if(!x)return'';const ed=canE();
+ return`<div class="pj_ckbox"><div class="t-title-s">${t('pj_checklist')} <span class="muted num" id="pj_ckcount">${ckCount(x)}</span></div><div id="pj_cklist">${ckRows(x)}</div>
+ ${ed?`<div class="pj_ckadd"><label class="tf"><input id="pj_f_ck" maxlength="200" value="${esc(st.f.ck||'')}" autocomplete="off"><span class="lbl">${t('pj_ck_new')}</span><span class="help">${t('pj_ck_enter')}</span></label><button type="button" class="btn tonal st" data-act="pj_ckadd" data-id="${x.id}">${t('pj_add')}</button></div>`:''}</div>`}
 function taskDlg(id,errs,global){const x=id?task(id):null;
- if(!errs)st.f=x?{title:x.title,phaseId:x.ph,status:x.status,assignee:x.who,dueOn:x.due?iso(x.due):'',priority:x.prio,notes:x.notes,ck:''}:{project:global?'':st.id,title:'',phaseId:'',status:'todo',assignee:'',dueOn:'',priority:'normal',notes:'',ck:''};
+ if(!errs)st.f=x?{title:x.title,phaseId:x.ph,status:x.status,assignee:x.who,dueOn:x.due?iso(x.due):'',priority:x.prio,notes:x.notes,ck:''}:{project:global?'':st.id,title:'',phaseId:global?'':(st.lastPh[st.id]||''),status:'todo',assignee:'',dueOn:'',priority:'normal',notes:'',ck:''};
  st.taskCtx={id:id||'',global:!!global};
  if(!canE()&&x){st.redraw=null;const p=proj(x.p);openDlg(head(esc(x.title))+`<div class="dlg-body">${kv('folder',t('pj_f_project'),esc(p?p.name:''))}${kv('flag',t('pj_f_tstatus'),esc(t('pj_ts_'+x.status)))}${kv('person',t('pj_f_assignee'),esc(x.who||'—'))}${kv('event',t('pj_f_due'),esc(x.due?fD(x.due):'—'))}${x.notes?kv('notes',t('pj_f_notes'),lines(x.notes)):''}${checklistHtml(x)}</div><div class="dlg-foot"><button class="btn filled st" data-act="closeDlg">${t('pj_close')}</button></div>`);return}
  formDlg(x?t('pj_edit_task'):t('pj_new_task'),()=>taskFields(x,global&&!x),x?t('pj_save'):t('pj_create'),'pj_savetask',{id:id||''},errs||{},{del:x?{kind:'task',id}:null,bottom:()=>checklistHtml(task(id))})}
@@ -367,19 +390,159 @@ const CF={
   errs:()=>{const e={};if(val('type').length<2)e.type=t('pj_e_itype');if(!dateOk('on'))e.on=t('pj_e_date');return e},
   vars:()=>({inspType:val('type'),permitId:val('permit')||null,scheduledOn:orNull('on'),result:st.f.result,inspector:orNull('who'),note:orNull('note')}),
   ops:['PjAddInspection','PjUpdateInspection','PjDeleteInspection'],msg:['pj_ok_insp','pj_ok_saved']}};
+/* Files where documents belong: the permit itself, and invoices or receipts for a cost line (sensitive: Edit to see) */
+function filesFor(kind,x){if(kind!=='permit'&&kind!=='budget')return'';
+ if(!x)return canE()?`<div class="t-body-s muted pj_fafter">${ms('attach_file','pj_sm')} ${t('pj_files_after')}</div>`:'';
+ return kind==='permit'?MH.files.attach({module:'projects',entity:'permit',entityId:x.id,title:t('pj_files_permit')})
+  :MH.files.attach({module:'projects',entity:'budget',entityId:x.id,title:t('pj_files_inv'),sensitive:true})}
 function childDlg(kind,id,errs){const c=CF[kind];const x=id?c.list().find(y=>y.id===id):null;if(id&&!x)return;
  if(!errs)st.f=c.init(x);
- if(!canE()){st.redraw=null;openDlg(head(esc(x?x.title||x.name||x.cat||x.src||x.type:''))+`<div class="dlg-body">${c.fields(x).filter(f=>f.type!=='switch'&&(!f.show||f.show(st.f))).map(f=>{const v=st.f[f.k];const shown=f.opts?(f.opts.find(o=>String(o[0])===String(v))||[,''])[1]:f.type==='date'&&v?fD(pISO(v)):f.type==='money'?(v?fC(centsOf(f.k)):'—'):v;return kv('chevron_right',esc(t(f.l)),shown?lines(shown):'—')}).join('')}</div><div class="dlg-foot"><button class="btn filled st" data-act="closeDlg">${t('pj_close')}</button></div>`);return}
- formDlg(t(c.title(id)),()=>c.fields(x),id?t('pj_save'):t('pj_add'),'pj_savechild',{kind,id:id||''},errs||{},{del:x?{kind,id}:null})}
+ if(!canE()){st.redraw=null;openDlg(head(esc(x?x.title||x.name||x.cat||x.src||x.type:''))+`<div class="dlg-body">${c.fields(x).filter(f=>f.type!=='switch'&&(!f.show||f.show(st.f))).map(f=>{const v=st.f[f.k];const shown=f.opts?(f.opts.find(o=>String(o[0])===String(v))||[,''])[1]:f.type==='date'&&v?fD(pISO(v)):f.type==='money'?(v?fC(centsOf(f.k)):'—'):v;return kv('chevron_right',esc(t(f.l)),shown?lines(shown):'—')}).join('')}${filesFor(kind,x)}</div><div class="dlg-foot"><button class="btn filled st" data-act="closeDlg">${t('pj_close')}</button></div>`);return}
+ formDlg(t(c.title(id)),()=>c.fields(x),id?t('pj_save'):t('pj_add'),'pj_savechild',{kind,id:id||''},errs||{},{del:x?{kind,id}:null,bottom:()=>filesFor(kind,x)})}
 
-/* status update form with facts since the last update (Asana-style) */
-function postDlg(errs){const p=proj(st.id);if(!p)return;
- if(!errs)st.f={health:p.health,summary:'',next:'',blk:''};
- const u=lastUpd(p.id);const since=u?u.at:new Date(Date.now()-7*DAYMS);const ts=tasksOf(p.id);
- const facts=[t('pj_fact_done',{n:ts.filter(x=>x.doneAt&&x.doneAt>=since).length}),t('pj_fact_late',{n:ts.filter(overdue).length}),t('pj_fact_iss',{n:of(M.risks,p.id).filter(r=>r.status!=='closed').length})];
- formDlg(t('pj_post_t'),[{k:'health',type:'seg',l:'pj_f_health',opts:O(HEALTH,'pj_h_'),help:'pj_f_health_h'},{k:'summary',type:'textarea',l:'pj_f_usum',auto:1,max:4000},{k:'next',type:'textarea',l:'pj_u_next'},{k:'blk',type:'textarea',l:'pj_u_blk',help:'pj_f_blk_h'}],
-  t('pj_post'),'pj_savepost',{},errs||{},{top:`<div class="phone-note pj_note">${ms('insights')}<div class="t-body-m">${esc((u?t('pj_since',{d:fD(u.at)}):t('pj_since7'))+' '+facts.join(' · '))}</div></div>`})}
+/* ---------- guided wizards (MH.wizard) ----------
+   New project: modeled on Asana "Create project → use a template" and monday.com project templates: pick a type,
+   adjust the template's phases, name the people and dates, rough out the budget, review. Weekly update: Asana status
+   updates (overall status, summary, next steps, blockers) with a draft built from the project's own tasks.
+   Add permit: the municipal permit sequence (identify, apply, approval, inspections; IBC §110.3 inspection list). */
+const radio=n=>{const r=document.querySelector(`#dlg input[name="${n}"]:checked`);return r?r.value:null};
+const parseCents=s=>{s=String(s||'').replace(/[$,\s]/g,'');if(!s)return null;if(!/^\d+(\.\d{1,2})?$/.test(s))return NaN;return Math.round(parseFloat(s)*100)};
+const dlist=(id,keys)=>`<datalist id="${id}">${keys.map(k=>`<option value="${esc(t(k))}">`).join('')}</datalist>`;
+const bullets=a=>a.map(x=>'• '+x).join('\n');
+const choice=(name,cur,opts)=>`<div class="pj_kinds" role="radiogroup">${opts.map(([v,ic,lbl,sub,tone])=>`<label class="pj_kind"><input type="radio" name="${name}" value="${esc(v)}" ${cur===v?'checked':''}><span class="lead sq ${tone||'lo'}">${ms(ic)}</span><span class="grow"><span class="t-body-l">${esc(lbl)}</span>${sub?`<span class="t-body-s muted">${esc(sub)}</span>`:''}</span></label>`).join('')}</div>`;
+const TPL_BUD={capital:['pj_bc_ae','pj_bc_permits','pj_bc_build','pj_bc_cont'],program:['pj_bc_prog'],other:['']};
+const tplPhases=k=>(TPL[k]||[]).map(x=>t(x));
+const tplBudget=k=>(TPL_BUD[k]||['']).map(c=>({cat:c?t(c):'',amt:''}));
+const myName=()=>{const u=MH.user||{};return u.email||u.displayName||''};
+let WZ_P=null;
+function projWizard(){const u=MH.user||{};const kind=st.lastKind||'capital';
+ const rowList=(v,e,key,row,addAct,addLbl,empty,max)=>`<div class="pj_wrows">${v[key].map((r,i)=>row(r,i,e)).join('')||`<div class="t-body-m muted">${empty}</div>`}</div>${v[key].length<max?`<button type="button" class="btn text has-icon st pj_wadd" data-act="${addAct}">${ms('add')}${addLbl}</button>`:''}`;
+ const w=MH.wizard({id:'projects.new',title:t('pj_new_project'),finishLabel:t('pj_create_proj'),
+  initial:{name:'',kind,summary:'',phases:tplPhases(kind),owner:u.displayName||u.email||'',sponsor:'',status:'planned',startOn:'',targetOn:'',budget:tplBudget(kind)},
+  review:{render:()=>`<div class="phone-note pj_note">${ms('info')}<div class="t-body-m">${t('pj_w_next_info')}</div></div>`},
+  steps:[
+   {id:'type',title:t('pj_w_type'),sub:t('pj_w_type_s'),
+    render:(v,e)=>MH.field({id:'pjw_name',label:t('pj_f_name'),value:v.name,err:e.name,help:t('pj_w_name_h'),autofocus:true,attrs:'maxlength="120" autocomplete="off"'})+
+     `<div class="t-label-l pj_flbl">${t('pj_f_kind')}</div>`+choice('pjw_kind',v.kind,KINDS.map(k=>[k,KIND_IC[k],t('pj_k_'+k),t('pj_kd_'+k),k==='capital'?'ter':k==='program'?'pri':'lo']))+
+     MH.field({id:'pjw_sum',kind:'textarea',label:t('pj_f_summary'),value:v.summary,optional:true,help:t('pj_f_summary_h'),attrs:'maxlength="2000"'}),
+    read:v=>{const k=radio('pjw_kind')||v.kind;const o={name:MH.val('pjw_name')??v.name,kind:k,summary:MH.val('pjw_sum')??v.summary};if(k!==v.kind){o.phases=tplPhases(k);o.budget=tplBudget(k)}return o},
+    validate:v=>v.name.length<3?{name:t('pj_e_name')}:null,
+    summary:v=>[[t('pj_f_name'),esc(v.name)],[t('pj_f_kind'),esc(t('pj_k_'+v.kind))],[t('pj_f_summary'),v.summary?lines(v.summary):'']]},
+   {id:'phases',title:t('pj_w_phases'),sub:t('pj_w_phases_s'),
+    render:(v,e)=>rowList(v,e,'phases',(n,i,e)=>`<div class="pj_wrow"><span class="pj_wnum t-label-l num" aria-hidden="true">${i+1}</span>${MH.field({id:'pjw_ph'+i,label:t('pj_w_phase_n',{n:i+1}),value:n,err:e['ph'+i],attrs:'maxlength="80" autocomplete="off"'})}${IB('pj_wzrow_del','delete',t('pj_w_remove',{n:n||i+1}),{k:'phases',i})}</div>`,'pj_wzph_add',t('pj_w_addphase'),t('pj_w_nophases'),12),
+    read:v=>({phases:v.phases.map((n,i)=>MH.val('pjw_ph'+i)??n)}),
+    validate:v=>{const e={};v.phases.forEach((n,i)=>{if(n.length>80)e['ph'+i]=t('pj_e_pname_len')});return e},
+    summary:v=>{const ph=v.phases.filter(Boolean);return[[t('pj_w_phases'),ph.length?ph.map(esc).join(' → '):'']]}},
+   {id:'team',title:t('pj_w_team'),sub:t('pj_w_team_s'),
+    render:(v,e)=>MH.field({id:'pjw_owner',label:t('pj_f_owner'),value:v.owner,help:t('pj_f_owner_h'),optional:true,autofocus:true,attrs:'maxlength="120"'})+
+     MH.field({id:'pjw_sponsor',label:t('pj_f_sponsor'),value:v.sponsor,help:t('pj_f_sponsor_h'),optional:true,attrs:'maxlength="120"'})+
+     MH.field({id:'pjw_status',kind:'select',label:t('pj_f_status'),value:v.status,options:O(['planned','active'],'pj_s_'),help:t('pj_w_status_h')})+
+     `<div class="pj_w2">${MH.field({id:'pjw_start',kind:'date',label:t('pj_f_start'),value:v.startOn,err:e.startOn,optional:true})}${MH.field({id:'pjw_target',kind:'date',label:t('pj_f_target'),value:v.targetOn,err:e.targetOn,optional:true})}</div>`,
+    read:v=>({owner:MH.val('pjw_owner')??v.owner,sponsor:MH.val('pjw_sponsor')??v.sponsor,status:MH.val('pjw_status')||v.status,startOn:MH.val('pjw_start')??v.startOn,targetOn:MH.val('pjw_target')??v.targetOn}),
+    validate:v=>{const e={};if(v.startOn&&!pISO(v.startOn))e.startOn=t('pj_e_date');if(v.targetOn&&!pISO(v.targetOn))e.targetOn=t('pj_e_date');
+     if(!e.startOn&&!e.targetOn&&v.startOn&&v.targetOn&&v.targetOn<v.startOn)e.targetOn=t('pj_e_after');return e},
+    summary:v=>[[t('pj_f_owner'),esc(v.owner)],[t('pj_f_sponsor'),esc(v.sponsor)],[t('pj_f_status'),esc(t('pj_s_'+v.status))],[t('pj_dates'),esc(range(pISO(v.startOn),pISO(v.targetOn)))]]},
+   {id:'budget',title:t('pj_w_budget'),sub:t('pj_w_budget_s'),
+    render:(v,e)=>rowList(v,e,'budget',(r,i,e)=>`<div class="pj_wrow pj_brow">${MH.field({id:'pjw_bc'+i,label:t('pj_f_cat'),value:r.cat,err:e['bc'+i],attrs:'maxlength="80" list="pjw_bcl" autocomplete="off"'})}${MH.field({id:'pjw_ba'+i,label:t('pj_b_budget'),value:r.amt,err:e['ba'+i],attrs:'inputmode="decimal" placeholder="0.00" maxlength="16"'})}${IB('pj_wzrow_del','delete',t('pj_w_remove',{n:r.cat||i+1}),{k:'budget',i})}</div>`,'pj_wzbud_add',t('pj_w_addline'),t('pj_w_nobudget'),12)+dlist('pjw_bcl',BUDGET_CATS),
+    read:v=>({budget:v.budget.map((r,i)=>({cat:MH.val('pjw_bc'+i)??r.cat,amt:MH.val('pjw_ba'+i)??r.amt}))}),
+    validate:v=>{const e={};v.budget.forEach((r,i)=>{if(!r.amt)return;const c=parseCents(r.amt);if(Number.isNaN(c))e['ba'+i]=t('pj_e_money');else if(c>2e9)e['ba'+i]=t('pj_e_money_max');if(r.cat.length<2)e['bc'+i]=t('pj_e_cat')});return e},
+    summary:v=>{const L=v.budget.filter(r=>r.amt&&!Number.isNaN(parseCents(r.amt)));const tot=L.reduce((s,r)=>s+parseCents(r.amt),0);
+     return L.length?[...L.map(r=>[esc(r.cat),`<span class="num">${esc(fC(parseCents(r.amt)))}</span>`]),[t('pj_w_total'),`<b class="num">${esc(fC(tot))}</b>`]]:[[t('pj_w_budget'),'']]}}],
+  onFinish:async v=>{let r;
+   try{r=await MH.db.m('PjCreateProject',{name:v.name,kind:v.kind,status:v.status,owner:v.owner||null,sponsor:v.sponsor||null,startOn:v.startOn||null,targetOn:v.targetOn||null,summary:v.summary||null})}
+   catch(e){snack((e&&e.message)||t('pj_err'),'error');return null}
+   const id=r.pjProject_insert.id;st.lastKind=v.kind;let miss=0,err='';
+   /* one checked and audited operation per phase and budget line (the same pattern as the core workflow builder) */
+   const ph=v.phases.map(s=>s.trim()).filter(Boolean);
+   for(let i=0;i<ph.length;i++){try{await MH.db.m('PjAddPhase',{projectId:id,name:ph[i],kind:'phase',status:'todo',sort:i+1,startOn:null,endOn:null})}catch(e){miss++;err=e.message}}
+   for(const b of v.budget){const c=parseCents(b.amt);if(c==null||Number.isNaN(c))continue;
+    try{await MH.db.m('PjAddBudgetLine',{projectId:id,category:b.cat.trim(),budgetCents:c,committedCents:0,spentCents:0,note:null})}catch(e){miss++;err=e.message}}
+   await reload();Object.assign(st,{page:'project',id,tab:'overview',tchip:'all'});
+   snack(miss?t('pj_w_partial',{n:miss,e:err}):t('pj_ok_proj'),miss?'error':'check_circle');go('projects');return true}});
+ WZ_P=w;return w}
+
+function postWizard(p){const u=lastUpd(p.id);const since=u?u.at:new Date(Date.now()-7*DAYMS);const ts=tasksOf(p.id);
+ const doneL=ts.filter(x=>x.doneAt&&x.doneAt>=since);
+ const soon=ts.filter(x=>!isDone(x)&&x.due&&x.due<new Date(+today()+14*DAYMS)).sort((a,b)=>a.due-b.due);
+ const blk=[...ts.filter(x=>x.status==='blocked').map(x=>x.title),...of(M.risks,p.id).filter(r=>r.kind==='issue'&&r.status!=='closed').map(r=>r.title)];
+ const facts=[t('pj_fact_done',{n:doneL.length}),t('pj_fact_late',{n:ts.filter(overdue).length}),t('pj_fact_iss',{n:of(M.risks,p.id).filter(r=>r.status!=='closed').length})];
+ const factLine=(u?t('pj_since',{d:fD(u.at)}):t('pj_since7'))+' '+facts.join(' · ');
+ const w=MH.wizard({id:'projects.post.'+p.id,title:t('pj_post_t'),finishLabel:t('pj_post'),
+  initial:{health:p.health,summary:doneL.length?t('pj_w_done_hd')+'\n'+bullets(doneL.slice(0,10).map(x=>x.title)):'',
+   next:bullets(soon.slice(0,8).map(x=>[x.title,fDs(x.due),x.who].filter(Boolean).join(' · '))),blk:bullets(blk.slice(0,8))},
+  steps:[
+   {id:'health',title:t('pj_w_health'),sub:factLine,
+    render:v=>choice('pjw_health',v.health,HEALTH.map(h=>[h,HT[h][1],t('pj_h_'+h),t('pj_hd_'+h),h==='ontrack'?'ter':h==='atrisk'?'md':'hi']))+`<div class="t-body-s muted">${t('pj_f_health_h')}</div>`,
+    read:v=>({health:radio('pjw_health')||v.health}),summary:v=>[[t('pj_f_health'),hTag(v.health)]]},
+   {id:'summary',title:t('pj_w_progress'),sub:t(doneL.length?'pj_w_progress_s':'pj_w_progress_s0'),
+    render:(v,e)=>MH.field({id:'pjw_usum',kind:'textarea',label:t('pj_f_usum'),value:v.summary,err:e.summary,help:t('pj_w_sum_h'),autofocus:true,attrs:'maxlength="4000" rows="6"'}),
+    read:v=>({summary:MH.val('pjw_usum')??v.summary}),validate:v=>v.summary.length<3?{summary:t('pj_e_usum')}:null,summary:v=>[[t('pj_f_usum'),lines(v.summary)]]},
+   {id:'next',title:t('pj_w_next'),sub:t('pj_w_next_s'),
+    render:v=>MH.field({id:'pjw_next',kind:'textarea',label:t('pj_u_next'),value:v.next,optional:true,autofocus:true,attrs:'maxlength="2000" rows="4"'})+
+     MH.field({id:'pjw_blk',kind:'textarea',label:t('pj_u_blk'),value:v.blk,optional:true,help:t('pj_f_blk_h'),attrs:'maxlength="2000" rows="3"'}),
+    read:v=>({next:MH.val('pjw_next')??v.next,blk:MH.val('pjw_blk')??v.blk}),summary:v=>[[t('pj_u_next'),v.next?lines(v.next):''],[t('pj_u_blk'),v.blk?lines(v.blk):'']]}],
+  onFinish:(v,btn)=>MH.mutate('PjPostUpdate',{projectId:p.id,health:v.health,summary:v.summary,nextSteps:v.next||null,blockers:v.blk||null},{btn,refresh:['projects.'],success:t('pj_ok_post'),icon:'campaign'})});
+ return w}
+
+/* typical inspections per permit (IBC §110.3 / IRC R109.1); the agency's inspection card decides */
+const INSP_FOR={pj_pt_bld:['pj_it_found','pj_it_frame','pj_it_rough','pj_it_insul','pj_it_final'],pj_pt_elec:['pj_it_rough','pj_it_final'],pj_pt_plumb:['pj_it_rough','pj_it_final'],pj_pt_mech:['pj_it_rough','pj_it_final'],pj_pt_fire:['pj_it_fire','pj_it_final'],pj_pt_grade:['pj_it_final'],pj_pt_sign:['pj_it_final']};
+const permitKey=s=>{const x=String(s||'').trim().toLowerCase();return PERMIT_TYPES.find(k=>W[k].some(n=>n.toLowerCase()===x))||null};
+const suggestInsp=type=>INSP_FOR[permitKey(type)]||[];
+function permitWizard(p){
+ const dateErrs=v=>{const e={};['sub','app','exp'].forEach(k=>{if(v[k]&&!pISO(v[k]))e[k]=t('pj_e_date')});if(v.status==='approved'&&!v.app)e.app=t('pj_e_app');if(!e.app&&v.sub&&v.app&&v.app<v.sub)e.app=t('pj_e_app_after');return e};
+ return MH.wizard({id:'projects.permit.'+p.id,title:t('pj_add_permit'),finishLabel:t('pj_save_permit'),
+  initial:{type:'',agency:st.lastAgency||'',ref:'',status:'needed',sub:'',app:'',exp:'',insp:null},
+  steps:[
+   {id:'what',title:t('pj_w_pwhat'),sub:t('pj_w_pwhat_s'),
+    render:(v,e)=>MH.field({id:'pjw_pt',label:t('pj_f_ptype'),value:v.type,err:e.type,help:t('pj_w_ptype_h'),autofocus:true,attrs:'maxlength="120" list="pjw_ptl" autocomplete="off"'})+dlist('pjw_ptl',PERMIT_TYPES)+
+     MH.field({id:'pjw_ag',label:t('pj_f_agency'),value:v.agency,help:t('pj_f_agency_h'),optional:true,attrs:'maxlength="120"'})+
+     MH.field({id:'pjw_ref',label:t('pj_f_ref'),value:v.ref,help:t('pj_w_ref_h'),optional:true,attrs:'maxlength="60" autocomplete="off"'}),
+    read:v=>{const ty=MH.val('pjw_pt')??v.type;const o={type:ty,agency:MH.val('pjw_ag')??v.agency,ref:MH.val('pjw_ref')??v.ref};if(ty!==v.type)o.insp=null;return o},
+    validate:v=>v.type.length<2?{type:t('pj_e_ptype')}:null,
+    summary:v=>[[t('pj_f_ptype'),esc(v.type)],[t('pj_f_agency'),esc(v.agency)],[t('pj_f_ref'),esc(v.ref)]]},
+   {id:'status',title:t('pj_w_pstatus'),sub:t('pj_w_pstatus_s'),
+    render:(v,e)=>MH.field({id:'pjw_ps',kind:'select',label:t('pj_f_pmstatus'),value:v.status,options:O(PSTAT,'pj_pm_')})+
+     `<div class="pj_w2">${MH.field({id:'pjw_sub',kind:'date',label:t('pj_f_sub'),value:v.sub,err:e.sub,optional:true})}${MH.field({id:'pjw_app',kind:'date',label:t('pj_f_app'),value:v.app,err:e.app,optional:v.status!=='approved'})}</div>`+
+     MH.field({id:'pjw_exp',kind:'date',label:t('pj_f_exp'),value:v.exp,err:e.exp,optional:true,help:t('pj_w_exp_h')}),
+    read:v=>({status:MH.val('pjw_ps')||v.status,sub:MH.val('pjw_sub')??v.sub,app:MH.val('pjw_app')??v.app,exp:MH.val('pjw_exp')??v.exp}),
+    validate:dateErrs,
+    summary:v=>[[t('pj_f_pmstatus'),esc(t('pj_pm_'+v.status))],[t('pj_f_sub'),v.sub?esc(fD(pISO(v.sub))):''],[t('pj_f_app'),v.app?esc(fD(pISO(v.app))):''],[t('pj_f_exp'),v.exp?esc(fD(pISO(v.exp))):'']]},
+   {id:'insp',title:t('pj_inspections'),sub:t('pj_w_insp_s'),
+    render:v=>{const on=v.insp||suggestInsp(v.type);return`<div class="pj_checks" role="group" aria-label="${esc(t('pj_inspections'))}">${INSP_TYPES.map(k=>`<label class="pj_chk"><input type="checkbox" name="pjw_insp" value="${k}" ${on.includes(k)?'checked':''}><span class="t-body-l">${esc(t(k))}</span></label>`).join('')}</div>`},
+    read:()=>({insp:[...document.querySelectorAll('#dlg input[name="pjw_insp"]:checked')].map(i=>i.value)}),
+    summary:v=>{const L=v.insp||suggestInsp(v.type);return[[t('pj_inspections'),L.length?L.map(k=>esc(t(k))).join(', '):esc(t('pj_w_insp_none'))]]}}],
+  onFinish:async v=>{let r;
+   try{r=await MH.db.m('PjAddPermit',{projectId:p.id,permitType:v.type,agency:v.agency||null,refNumber:v.ref||null,status:v.status,submittedOn:v.sub||null,approvedOn:v.app||null,expiresOn:v.exp||null,note:null})}
+   catch(e){snack((e&&e.message)||t('pj_err'),'error');return null}
+   const id=r.pjPermit_insert.id;if(v.agency)st.lastAgency=v.agency;let miss=0,err='';
+   for(const k of (v.insp||suggestInsp(v.type))){try{await MH.db.m('PjAddInspection',{projectId:p.id,permitId:id,inspType:t(k),scheduledOn:null,result:'scheduled',inspector:null,note:null})}catch(e){miss++;err=e.message}}
+   await reload();st.tab='permits';render();
+   snack(miss?t('pj_w_partial',{n:miss,e:err}):t('pj_w_permit_ok'),miss?'error':'check_circle');
+   /* next step in order: attach or scan the permit document on the saved permit */
+   setTimeout(()=>{if(!MH.dlgIsOpen()&&M.permits.some(x=>x.id===id))childDlg('permit',id)},0);return true}})}
+
+/* onboarding helpers: open the project a new masjid is most likely working on */
+const pickProj=capital=>M.projects.filter(p=>p.status!=='done'&&(!capital||p.kind==='capital')).sort((a,b)=>b.at-a.at)[0]||M.projects[0];
 function confirmDlg(title,body,btn,act,data){st.redraw=null;openDlg(head(esc(title))+`<div class="dlg-body"><p class="t-body-l" style="margin:0">${esc(body)}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('pj_cancel')}</button><button class="btn filled st" data-act="${act}" ${dataAttrs(data)}>${esc(btn)}</button></div>`)}
+
+async function bulk(kind,arg,el){const xs=[...(st.sel||[])].map(task).filter(Boolean);if(!xs.length)return;
+ if(el){el.disabled=true;el.setAttribute('aria-busy','true')}let ok=0,err=null;
+ for(const x of xs){try{
+  if(kind==='done'){if(!isDone(x))await MH.db.m('PjCompleteTask',{id:x.id})}
+  else{const v={id:x.id,projectId:x.p,phaseId:x.ph||null,title:x.title,priority:x.prio,assignee:x.who||null,dueOn:x.due?iso(x.due):null,notes:x.notes||null};
+   if(kind==='me')v.assignee=myName().slice(0,120)||null;else if(kind==='phase')v.phaseId=arg||null;await MH.db.m('PjUpdateTask',v)}
+  ok++}catch(e){err=e}}
+ st.sel=null;await reload();snack(err?t('pj_bulk_part',{a:ok,b:xs.length,e:err.message||''}):t('pj_bulk_ok',{n:ok}),err?'error':'check_circle');render()}
+/* quick add: Enter in a phase's "Add a task" row saves it and keeps the cursor there for the next one */
+async function quickAdd(i){if(i.dataset.busy)return;const title=i.value.trim();if(title.length<2){snack(t('pj_e_title'),'error');return}
+ const id=i.id,ph=i.dataset.pjqa||null;i.dataset.busy='1';i.value='';
+ const r=await run('PjAddTask',{projectId:st.id,phaseId:ph,title:title.slice(0,160),status:'todo',priority:'normal',assignee:null,dueOn:null,notes:null},null,t('pj_ok_task_q',{n:title.slice(0,60)}));
+ const n=document.getElementById(id);if(n){delete n.dataset.busy;if(!r&&!n.value)n.value=title;n.focus()}}
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing||e.shiftKey)return;const i=e.target;if(!i||!i.matches)return;
+ if(i.matches('#main input[data-pjqa]')){e.preventDefault();quickAdd(i);return}
+ if(i.id==='pj_f_ck'){e.preventDefault();const b=MH.$('#dlg [data-act="pj_ckadd"]');b&&b.click();return}
+ /* Enter in a one-line field of a Projects dialog saves it (Workspace dialogs behave the same) */
+ if(i.matches('#dlg .pj_form input:not([type=checkbox]):not([type=radio])')){e.preventDefault();const b=MH.$('#dlg .dlg-foot .btn.filled');b&&b.click()}});
 
 /* ---------- actions ---------- */
 const A={
@@ -391,13 +554,11 @@ const A={
  pj_tab:d=>{st.tab=d.v;render()},
  pj_tview:d=>{st.tview=d.v;render()},
  pj_tchip:d=>{st.tchip=d.v;render()},
- pj_newproj:()=>projDlg(null),
+ pj_newproj:()=>projWizard().open(),
  pj_editproj:d=>projDlg(d.id||st.id),
- pj_saveproj:async(d,el)=>{const e=projErrs();if(Object.keys(e).length)return projDlg(d.id||null,e);
+ pj_saveproj:async(d,el)=>{if(!d.id)return;const e=projErrs();if(Object.keys(e).length)return projDlg(d.id,e);
   const v={name:val('name'),kind:st.f.kind,status:st.f.status,owner:orNull('owner'),sponsor:orNull('sponsor'),startOn:orNull('startOn'),targetOn:orNull('targetOn'),summary:orNull('summary')};
-  if(d.id)return run('PjUpdateProject',{id:d.id,...v},el,t('pj_ok_saved'),{close:true});
-  const tpl=st.f.tpl&&TPL[v.kind];let op='PjCreateProject';if(tpl){op='PjCreateProjectPhased'+tpl.length;tpl.forEach((k,i)=>v['p'+(i+1)]=t(k))}
-  const r=await run(op,v,el,t('pj_ok_proj'),{close:true});const nid=r&&r.pjProject_insert&&r.pjProject_insert.id;if(nid){st.page='project';st.id=nid;st.tab='overview';render()}},
+  return run('PjUpdateProject',{id:d.id,...v},el,t('pj_ok_saved'),{close:'own'})},
  pj_newtask:()=>taskDlg(null,null,st.page!=='project'),
  pj_task:d=>taskDlg(d.id),
  pj_assignme:()=>{const u=MH.user||{};st.f.assignee=u.email||u.displayName||'';const i=MH.$('#pj_f_assignee');if(i)i.value=st.f.assignee},
@@ -405,30 +566,43 @@ const A={
   if(val('title').length<2)e.title=t('pj_e_title');if(g&&!val('project'))e.project=t('pj_e_project');if(!dateOk('dueOn'))e.dueOn=t('pj_e_date');
   if(Object.keys(e).length)return taskDlg(d.id||null,e,g);
   const pid=x?x.p:g?val('project'):st.id;const v={projectId:pid,phaseId:val('phaseId')||null,title:val('title'),priority:st.f.priority,assignee:orNull('assignee'),dueOn:orNull('dueOn'),notes:orNull('notes')};
-  if(!x)return run('PjAddTask',{...v,status:st.f.status},el,t('pj_ok_task'),{close:true});
-  const ns=st.f.status;await run('PjUpdateTask',{id:x.id,...v},el,t('pj_ok_saved'),{close:true,more:async()=>{if(ns!==x.status){if(ns==='done')await MH.db.m('PjCompleteTask',{id:x.id});else await MH.db.m('PjSetTaskStatus',{id:x.id,status:ns})}}})},
+  if(!x){st.lastPh[pid]=v.phaseId||'';return run('PjAddTask',{...v,status:st.f.status},el,t('pj_ok_task'),{close:'own'})}
+  const ns=st.f.status;await run('PjUpdateTask',{id:x.id,...v},el,t('pj_ok_saved'),{close:'own',more:async()=>{if(ns!==x.status){if(ns==='done')await MH.db.m('PjCompleteTask',{id:x.id});else await MH.db.m('PjSetTaskStatus',{id:x.id,status:ns})}}})},
  pj_tick:async(d,el)=>{const x=task(d.id);if(!x)return;await setStatus(x,isDone(x)?'todo':'done',el,isDone(x)?t('pj_reopened'):t('pj_done_ok'))},
  pj_move:async(d,el)=>{const x=task(d.id);if(x)await setStatus(x,d.v,el)},
- pj_ck:async(d,el)=>{const c=M.checks.find(y=>y.id===d.id);if(c)await run('PjSetCheckItem',{id:c.id,done:!c.done},el,'',{redraw:true})},
- pj_ckdel:async(d,el)=>{await run('PjDeleteCheckItem',{id:d.id},el,t('pj_ck_removed'),{redraw:true})},
- pj_ckadd:async(d,el)=>{const s=val('ck');if(!s){snack(t('pj_e_ck'),'error');return}st.f.ck='';await run('PjAddCheckItem',{taskId:d.id,text:s.slice(0,200)},el,'',{redraw:true})},
+ pj_ck:async(d,el)=>{const c=M.checks.find(y=>y.id===d.id);if(c)await run('PjSetCheckItem',{id:c.id,done:!c.done},el,'',{redraw:'ck',task:c.task})},
+ pj_ckdel:async(d,el)=>{const c=M.checks.find(y=>y.id===d.id);if(c)await run('PjDeleteCheckItem',{id:d.id},el,t('pj_ck_removed'),{redraw:'ck',task:c.task})},
+ pj_ckadd:async(d,el)=>{const s=val('ck');if(!s){snack(t('pj_e_ck'),'error');return}const i=MH.$('#pj_f_ck');st.f.ck='';if(i)i.value='';
+  const r=await run('PjAddCheckItem',{taskId:d.id,text:s.slice(0,200)},el,'',{redraw:'ck',task:d.id});if(!r){st.f.ck=s;if(i&&i.isConnected&&!i.value)i.value=s}},
  pj_newphase:()=>childDlg('phase'),pj_phase:d=>childDlg('phase',d.id),
  pj_newbudget:()=>childDlg('budget'),pj_budget:d=>childDlg('budget',d.id),
  pj_newfund:()=>childDlg('fund'),pj_fund:d=>childDlg('fund',d.id),
  pj_newrisk:()=>childDlg('risk'),pj_risk:d=>childDlg('risk',d.id),
  pj_newdec:()=>childDlg('dec'),pj_dec:d=>childDlg('dec',d.id),
- pj_newpermit:()=>childDlg('permit'),pj_permit:d=>childDlg('permit',d.id),
+ pj_newpermit:()=>{const p=proj(st.id);if(p)permitWizard(p).open()},pj_permit:d=>childDlg('permit',d.id),
  pj_newinsp:()=>childDlg('insp'),pj_insp:d=>childDlg('insp',d.id),
  pj_savechild:async(d,el)=>{const c=CF[d.kind];const x=d.id?c.list().find(y=>y.id===d.id):null;const e=c.errs();if(Object.keys(e).length)return childDlg(d.kind,d.id||null,e);
-  const v=c.vars(x);if(x)return run(c.ops[1],{id:x.id,...v},el,t(c.msg[1]),{close:true,more:c.after?()=>c.after(x):null});
-  return run(c.ops[0],{projectId:st.id,...v},el,t(c.msg[0]),{close:true})},
- pj_post:()=>{if(st.page==='project')postDlg()},
- pj_savepost:async(d,el)=>{const e={};if(val('summary').length<3)e.summary=t('pj_e_usum');if(Object.keys(e).length)return postDlg(e);
-  await run('PjPostUpdate',{projectId:st.id,health:st.f.health,summary:val('summary'),nextSteps:orNull('next'),blockers:orNull('blk')},el,t('pj_ok_post'),{close:true,icon:'campaign'})},
+  const v=c.vars(x);if(x)return run(c.ops[1],{id:x.id,...v},el,t(c.msg[1]),{close:'own',more:c.after?()=>c.after(x):null});
+  return run(c.ops[0],{projectId:st.id,...v},el,t(c.msg[0]),{close:'own'})},
+ pj_post:()=>{const p=st.page==='project'&&proj(st.id);if(p)postWizard(p).open()},
+ /* wizard list rows (phases, budget lines): read what was typed, change the list, redraw the step */
+ pj_wzph_add:()=>{const w=WZ_P;if(!w)return;w.read();w.v.phases.push('');w.errs={};w.draw();setTimeout(()=>{const i=MH.$('#pjw_ph'+(w.v.phases.length-1));i&&i.focus()},30)},
+ pj_wzbud_add:()=>{const w=WZ_P;if(!w)return;w.read();w.v.budget.push({cat:'',amt:''});w.errs={};w.draw();setTimeout(()=>{const i=MH.$('#pjw_bc'+(w.v.budget.length-1));i&&i.focus()},30)},
+ pj_wzrow_del:d=>{const w=WZ_P;if(!w||!Array.isArray(w.v[d.k]))return;w.read();w.v[d.k].splice(+d.i,1);w.errs={};w.draw()},
+ /* first-run checklist: open the right project and the right screen or wizard */
+ pj_ob:d=>{const p=pickProj(d.v==='permit');if(!p)return A.pj_newproj();Object.assign(st,{page:'project',id:p.id,tchip:'all'});
+  if(d.v==='tasks'){st.tab='tasks';st.tview='list';go('projects');setTimeout(()=>{const i=MH.$('#main [data-pjqa]');if(i)i.focus();else taskDlg(null)},60)}
+  else if(d.v==='budget'){st.tab='budget';go('projects');childDlg('budget')}
+  else if(d.v==='permit'){st.tab='permits';go('projects');permitWizard(p).open()}
+  else{st.tab='overview';go('projects');postWizard(p).open()}},
+ /* bulk actions on tasks (Asana multi-select): mark done, assign to me, move to a phase */
+ pj_sel:()=>{st.sel=st.sel?null:new Set();st.selP=st.id;render()},
+ pj_selt:d=>{if(!st.sel)return;st.sel.has(d.id)?st.sel.delete(d.id):st.sel.add(d.id);render()},
+ pj_bulk:(d,el)=>bulk(d.v,null,el),
  pj_delupd:d=>confirmDlg(t('pj_del_q'),t('pj_del_upd'),t('pj_delete'),'pj_dodel',{kind:'update',id:d.id}),
  pj_askdel:d=>{const body={project:'pj_del_proj',task:'pj_del_task',phase:'pj_del_phase',permit:'pj_del_permit'}[d.kind]||'pj_del_item';confirmDlg(t('pj_del_q'),t(body),t('pj_delete'),'pj_dodel',d)},
  pj_dodel:async(d,el)=>{const op={project:'PjDeleteProject',task:'PjDeleteTask',update:'PjDeleteUpdate'}[d.kind]||(CF[d.kind]&&CF[d.kind].ops[2]);if(!op)return;
-  const r=await run(op,{id:d.id},el,t('pj_deleted'),{close:true,icon:'delete'});if(r&&d.kind==='project'){st.page='list';st.id=null;render()}},
+  const r=await run(op,{id:d.id},el,t('pj_deleted'),{close:'own',icon:'delete'});if(r&&d.kind==='project'){st.page='list';st.id=null;render()}},
  pj_fseg:d=>{st.f[d.g]=d.k;st.redraw&&st.redraw()},
  pj_fsw:d=>{st.f[d.g]=!st.f[d.g];st.redraw&&st.redraw()}
 };
@@ -531,9 +705,64 @@ pj_summary:['{n} active · {a} need attention','نشطة: {n} · تحتاج ان
 pj_att_upd:['Latest update {d}','آخر تقرير {d}'],pj_att_noupd0:['No status update yet','لا يوجد تقرير حالة بعد'],pj_att_noupd:['No update in {n} days','لا تقرير منذ {n} يومًا'],pj_att_mine:['Your overdue project tasks: {n}','مهامك المتأخرة في المشاريع: {n}'],pj_att_permit:['Permit expires {d}','ينتهي التصريح {d}'],pj_att_denied:['Permit denied','رُفض التصريح'],
 pj_review:['Review','مراجعة'],pj_s_proj:['Project','مشروع'],pj_s_task:['Project task','مهمة مشروع'],pj_ms_up:['Milestone · {p}','محطة · {p}']};
 
+/* wave 3: wizards, Get started, bulk and quick add, files */
+Object.assign(W,{
+pj_create_proj:['Create project','إنشاء المشروع'],pj_save_permit:['Save permit','حفظ التصريح'],pj_w_write:['Write it now','اكتبه الآن'],
+pj_w_type:['Name and type','الاسم والنوع'],pj_w_type_s:['Start with a name and the kind of project. The type picks a starting set of phases.','ابدأ باسم المشروع ونوعه، فالنوع يحدد مجموعة مراحل أولية.'],
+pj_w_name_h:['For example: Parking lot expansion, or Ramadan preparations','مثل: توسعة المواقف، أو الاستعداد لرمضان'],
+pj_kd_capital:['Building, expansion or renovation. Includes permits and inspections.','بناء أو توسعة أو ترميم، ويشمل التصاريح والفحوصات.'],
+pj_kd_program:['A program or initiative, such as Ramadan setup or a website launch.','برنامج أو مبادرة، مثل الاستعداد لرمضان أو إطلاق موقع إلكتروني.'],
+pj_kd_other:['Anything else. Start with a blank plan.','أي شيء آخر، وابدأ بخطة فارغة.'],
+pj_w_phases:['Phases','المراحل'],pj_w_phases_s:['Phases run in this order. Rename, remove or add phases to fit your project. You can change them later on the Timeline.','تسير المراحل بهذا الترتيب. أعد تسميتها أو احذفها أو أضف مراحل لتناسب مشروعك، ويمكنك تغييرها لاحقًا في الجدول الزمني.'],
+pj_w_phase_n:['Phase {n}','المرحلة {n}'],pj_w_remove:['Remove {n}','إزالة {n}'],pj_w_addphase:['Add a phase','إضافة مرحلة'],pj_w_nophases:['No phases. Tasks will be listed together.','لا مراحل، وستُعرض المهام معًا.'],
+pj_e_pname_len:['Keep a phase name to 80 characters or fewer','اجعل اسم المرحلة 80 حرفًا أو أقل'],
+pj_w_team:['People and dates','الأشخاص والتواريخ'],pj_w_team_s:['Who leads it, who it reports to, and when it should finish.','من يقود المشروع، ولمن يرفع تقاريره، ومتى ينبغي أن ينتهي.'],
+pj_w_status_h:['Choose Active if work has already started.','اختر «نشط» إن كان العمل قد بدأ.'],
+pj_w_budget:['Budget','الميزانية'],pj_w_budget_s:['Rough amounts are fine. Rows without an amount are skipped, so you can fill them in later.','المبالغ التقريبية كافية. تُتجاوز الصفوف التي لا مبلغ فيها، فيمكنك إكمالها لاحقًا.'],
+pj_w_addline:['Add a cost category','إضافة فئة تكلفة'],pj_w_total:['Total','الإجمالي'],pj_w_nobudget:['No cost categories. Add one, or skip this step.','لا فئات تكلفة. أضف فئة أو تجاوز هذه الخطوة.'],
+pj_bc_prog:['Program costs','تكاليف البرنامج'],
+pj_w_next_info:['The project opens on its Overview when you finish. Add tasks to each phase next.','يُفتح المشروع على صفحة النظرة العامة عند الإنهاء، ثم أضف المهام لكل مرحلة.'],
+pj_w_partial:['Saved, but {n} items could not be added ({e}). Add them on the project page.','حُفظ، لكن تعذّرت إضافة {n} من العناصر ({e}). أضفها من صفحة المشروع.'],
+pj_w_health:['Overall status','الوضع العام'],
+pj_hd_ontrack:['Work is going to plan.','العمل يسير وفق الخطة.'],pj_hd_atrisk:['A problem could delay it or raise the cost if it is not handled.','قد تؤخره مشكلة أو ترفع تكلفته إن لم تُعالج.'],pj_hd_offtrack:['Dates or budget will be missed without a decision or help.','ستفوت المواعيد أو تُتجاوز الميزانية دون قرار أو مساعدة.'],
+pj_w_progress:['What happened','ما الذي حدث'],pj_w_progress_s:['We drafted this from the tasks finished since the last update. Edit it so it reads well for the committee.','صغنا هذه المسودة من المهام المنجزة منذ آخر تقرير. عدّلها لتكون واضحة للجنة.'],
+pj_w_progress_s0:['Write a few lines for the committee: what moved forward and what changed.','اكتب بضعة أسطر للجنة: ما الذي تقدّم وما الذي تغيّر.'],
+pj_w_sum_h:['A few sentences are enough.','تكفي بضع جمل.'],pj_w_done_hd:['Finished:','أُنجز:'],
+pj_w_next:['Next steps and help','الخطوات التالية والمساعدة'],pj_w_next_s:['Drafted from tasks due in the next two weeks, blocked tasks and open issues. Remove anything that does not belong.','صيغت من المهام المستحقة خلال الأسبوعين القادمين والمهام المعطّلة والمشكلات المفتوحة. احذف ما لا يلزم.'],
+pj_w_pwhat:['Permit and agency','التصريح والجهة'],pj_w_pwhat_s:['Add each permit as soon as you know you need it, even before you apply.','أضف كل تصريح حال معرفتك بالحاجة إليه، حتى قبل التقديم.'],
+pj_w_ptype_h:['Pick a common permit from the list or type your own','اختر تصريحًا شائعًا من القائمة أو اكتب غيره'],
+pj_w_ref_h:['The agency’s application or permit record number, if you have one','رقم طلب التصريح أو سجله لدى الجهة، إن وُجد'],
+pj_w_pstatus:['Status and dates','الحالة والتواريخ'],pj_w_pstatus_s:['Fill in the dates you have. Update them as the application moves.','املأ التواريخ المتوفرة لديك، وحدّثها مع تقدم الطلب.'],
+pj_w_exp_h:['Home reminds you 30 days before it expires.','تذكّرك الصفحة الرئيسية قبل 30 يومًا من انتهائه.'],
+pj_w_insp_s:['Typical inspections for this permit are checked. Each one is added as Scheduled; set its date when the agency books it. Your agency’s inspection card has the final list.','حُدّدت الفحوصات المعتادة لهذا التصريح. يُضاف كل فحص بحالة «مجدول»، وحدّد تاريخه عند حجزه لدى الجهة. القائمة النهائية في بطاقة الفحوصات لدى الجهة.'],
+pj_w_insp_none:['No inspections','بلا فحوصات'],pj_w_permit_ok:['Permit saved. Attach or scan the permit document here.','حُفظ التصريح. أرفق مستند التصريح أو امسحه ضوئيًا هنا.'],
+pj_files_proj:['Drawings and documents','المخططات والمستندات'],pj_files_permit:['Permit documents','مستندات التصريح'],pj_files_inv:['Invoices and receipts','الفواتير والإيصالات'],
+pj_files_after:['Save first, then attach invoices or documents here.','احفظ أولًا، ثم أرفق الفواتير أو المستندات هنا.'],
+pj_select:['Select','تحديد'],pj_sel_done:['Done selecting','إنهاء التحديد'],pj_sel_n:['{n} selected','المحدد: {n}'],pj_sel_t:['Select {n}','تحديد {n}'],
+pj_bulk:['Actions for selected tasks','إجراءات للمهام المحددة'],pj_bulk_ph:['Move to phase','نقل إلى مرحلة'],pj_choose_ph:['Choose','اختر'],
+pj_bulk_ok:['Tasks updated: {n}','المهام المحدّثة: {n}'],pj_bulk_part:['{a} of {b} tasks updated. {e}','حُدّثت {a} من {b} مهمة. {e}'],
+pj_qa:['Add a task','إضافة مهمة'],pj_qa_in:['Add a task to {p}','إضافة مهمة إلى {p}'],pj_ok_task_q:['Added: {n}','أُضيفت: {n}'],
+pj_qa_hint:['Type a task under a phase and press Enter. Open a task later to add who and when.','اكتب مهمة تحت إحدى المراحل واضغط Enter، ثم افتح المهمة لاحقًا لتحديد المسؤول والموعد.'],
+pj_ck_enter:['Press Enter to add','اضغط Enter للإضافة'],
+pj_ob1:['Create your first project','أنشئ مشروعك الأول'],pj_ob1s:['A guided setup suggests phases and a budget','إعداد موجَّه يقترح المراحل والميزانية'],
+pj_ob2:['Add the first tasks','أضف المهام الأولى'],pj_ob2s:['Type them under each phase','اكتبها تحت كل مرحلة'],
+pj_ob3:['Enter the budget','أدخل الميزانية'],pj_ob3s:['Approved, committed and spent for each category','المعتمد والملتزم به والمصروف لكل فئة'],
+pj_ob4:['Post the first weekly update','انشر أول تقرير أسبوعي'],pj_ob4s:['The committee sees it on Home','تراه اللجنة في الصفحة الرئيسية'],
+pj_ob5:['Record the permits you need','سجّل التصاريح المطلوبة'],pj_ob5s:['With the agency, dates and inspections','مع الجهة والتواريخ والفحوصات']});
 const i18n={en:{},ar:{}};for(const k in W){i18n.en[k]=W[k][0];i18n.ar[k]=W[k][1]}
 
 register({key:'projects',icon:'assignment',core:false,defaultOn:true,order:75,i18n,seed:'PjSeedDemo',
+ /* "Get started" checklist for a new masjid (shown on Home and in the empty state to people with Edit) */
+ onboarding:()=>{if(!sync())return[{id:'proj',title:t('pj_ob1'),done:()=>null}];const cap=M.projects.some(p=>p.kind==='capital');
+  return[{id:'proj',title:t('pj_ob1'),sub:t('pj_ob1s'),done:()=>sync()?M.projects.length>0:null,act:'pj_newproj'},
+   {id:'tasks',title:t('pj_ob2'),sub:t('pj_ob2s'),done:()=>sync()?M.tasks.length>0:null,act:'pj_ob',data:{v:'tasks'}},
+   {id:'budget',title:t('pj_ob3'),sub:t('pj_ob3s'),done:()=>sync()?M.budget.length>0:null,act:'pj_ob',data:{v:'budget'}},
+   {id:'update',title:t('pj_ob4'),sub:t('pj_ob4s'),done:()=>sync()?M.updates.length>0:null,act:'pj_ob',data:{v:'update'}},
+   ...(cap?[{id:'permit',title:t('pj_ob5'),sub:t('pj_ob5s'),done:()=>sync()?M.permits.length>0:null,act:'pj_ob',data:{v:'permit'}}]:[])]},
+ /* lets Workflows open a project (or the project of a permit) from an item's "Linked to" */
+ openRecord:(entity,id)=>{sync();closeDlg();
+  if(entity==='permit'){const pm=M.permits.find(x=>x.id===id);if(pm)Object.assign(st,{page:'project',id:pm.p,tab:'permits'})}
+  else Object.assign(st,{page:'project',id,tab:'overview'});go('projects')},
  css:`.pj_root{font-variant-numeric:tabular-nums;min-width:0}.pj_h{margin:0}.pj_p{margin:0 0 8px;white-space:normal;overflow-wrap:anywhere}.pj_ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pj_grid{display:grid;gap:12px;margin-top:12px;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
 .pj_card{border:1px solid var(--outline-variant);background:var(--surface-low);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;text-align:start;color:var(--on-surface);width:100%;min-width:0}
@@ -569,7 +798,19 @@ register({key:'projects',icon:'assignment',core:false,defaultOn:true,order:75,i1
 .pj_form .seg button{padding:0 8px}.pj_flbl{margin-bottom:8px}.pj_fhelp{margin-top:6px}.pj_meb{margin-top:4px}.btn.text.pj_del{margin-inline-end:auto;color:var(--error)}
 .pj_ckbox{display:grid;gap:4px;border-top:1px solid var(--outline-variant);padding-top:16px}.pj_ckrow{display:flex;align-items:center;gap:4px}.pj_ckrow .check-row{flex:1;min-width:0}.pj_ckrow .lbl{overflow-wrap:anywhere}
 .pj_ckadd{display:flex;gap:8px;align-items:center;margin-top:8px}.pj_ckadd .tf{flex:1;min-width:0}
-.pj_homecard{margin-top:16px}.pj_homecard .li{min-height:64px}`,
+.pj_homecard{margin-top:16px}.pj_homecard .li{min-height:64px}
+.pj_ob{max-width:640px;margin:0 auto 16px}.pj_fafter{display:flex;gap:6px;align-items:center;border-top:1px solid var(--outline-variant);padding-top:12px}
+.pj_kinds{display:grid;gap:8px}.pj_kind{display:flex;gap:12px;align-items:center;border:1px solid var(--outline-variant);border-radius:12px;padding:10px 12px;cursor:pointer;min-height:56px;position:relative}
+.pj_kind:has(input:checked){border-color:var(--primary);background:var(--secondary-container);color:var(--on-secondary-container)}.pj_kind:has(input:focus-visible){outline:2px solid var(--primary);outline-offset:2px}
+.pj_kind input,.pj_chk input{width:20px;height:20px;accent-color:var(--primary);flex:none;margin:0}.pj_kind .grow{display:grid;gap:2px;min-width:0;flex:1}
+.pj_wrows{display:grid;gap:4px}.pj_wrow{display:flex;gap:8px;align-items:flex-start}.pj_wrow .tf{flex:1;min-width:0}.pj_brow .tf+.tf{flex:0 1 38%}
+.pj_wnum{width:20px;text-align:center;padding-top:18px;flex:none;color:var(--on-surface-variant)}.pj_wrow .icon-btn{margin-top:4px;flex:none}.pj_wadd{justify-self:start;margin-top:4px}
+.pj_w2{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+.pj_checks{display:grid;gap:2px}.pj_chk{display:flex;gap:12px;align-items:center;min-height:48px;padding:0 8px;border-radius:8px;cursor:pointer}.pj_chk:hover{background:var(--surface-low)}
+.pj_qa{display:flex;align-items:center;gap:12px;min-height:52px;padding-inline-start:16px;color:var(--on-surface-variant);border-radius:8px}
+.pj_qa input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:16px;color:var(--on-surface);height:48px;outline:none}.pj_qa:focus-within{box-shadow:inset 0 -2px 0 var(--primary);background:var(--surface-low)}
+.pj_bulk{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;background:var(--secondary-container);color:var(--on-secondary-container);border-radius:12px;padding:8px 12px;margin:8px 0}
+.pj_bulkn{flex:1;min-width:96px}.pj_bulkph{min-width:180px;flex:0 1 220px}.pj_picked{background:var(--secondary-container)}.pj_selcb{border-radius:4px}`,
  view,
  summary(){if(!sync())return'';return t('pj_summary',{n:M.projects.filter(p=>p.status==='active').length,a:M.projects.filter(needsAttn).length})},
  home(){LD();if(!sync()||!M.projects.length)return{};const att=[];const now=new Date();
@@ -594,6 +835,6 @@ register({key:'projects',icon:'assignment',core:false,defaultOn:true,order:75,i1
   return F?{icon:F[0],label:t(F[1]),act:F[2]}:null},
  actions:Object.assign(A,{pj_opentask:d=>{const x=task(d.id);if(!x)return;st.page='project';st.id=x.p;st.tab='tasks';go('projects');taskDlg(x.id)}}),
  onInput(e){const id=e.target.id||'';if(id.startsWith('pj_f_')){st.f[id.slice(5)]=e.target.value;return true}return false},
- onChange(e){const id=e.target.id||'';if(id.startsWith('pj_f_')){st.f[id.slice(5)]=e.target.value;if(id==='pj_f_project'&&st.redraw){st.f.phaseId='';st.redraw()}return true}return false}
+ onChange(e){const id=e.target.id||'';if(id==='pj_bulkph'){const v=e.target.value;if(v)bulk('phase',v==='__none'?null:v,e.target);return true}if(id.startsWith('pj_f_')){st.f[id.slice(5)]=e.target.value;if(id==='pj_f_project'&&st.redraw){st.f.phaseId='';st.redraw()}return true}return false}
 });
 })();
