@@ -130,6 +130,7 @@ const S=k=>String(st.f[k]??'').trim();
 const N=k=>{const v=S(k);return v===''?null:Number(v)};
 const staffOpts=(blank,list)=>[...(blank?[['',blank]]:[]),...(list||active()).slice().sort((a,b)=>a.n.localeCompare(b.n)).map(s=>[s.id,s.n])];
 const busy=async(el,fn)=>{if(el)el.disabled=true;try{await fn();return true}catch(e){snack(e.message||t('st_err'),'error');return false}finally{MH.invalidate('staff.');render();if(el&&el.isConnected)el.disabled=false}};
+function live(){const el=MH.$('#st_live');if(!el)return;const h=MH.$('#st_f_hrs')?reqInfo():el.dataset.sid?balPreview(el.dataset.sid):MH.$('#st_f_s')?clashHtml():null;if(h!=null&&el.innerHTML!==h)el.innerHTML=h}
 async function refresh(){MH.invalidate('staff.');const ls=[LD(),LP(),LG()].filter(Boolean);for(let i=0;i<150&&ls.some(l=>l.status==='loading');i++)await new Promise(r=>setTimeout(r,100));sync()}
 
 /* ---------- views ---------- */
@@ -295,13 +296,11 @@ function offDlg(sid,e={}){st.redraw=()=>offDlg(sid,e);const s=stf(sid);const tpl
  ${tf('end',t('st_last_day'),{type:'date',err:e.end,a:'data-autofocus'})}
  ${tpls.length?sel('tpl',t('st_template'),[['',t('st_no_list')],...tpls.map(x=>[x.id,x.n])]):''}
  ${note('gavel',esc(t('st_final_pay')))}</div></div>${foot(t('st_offboard'),'st_offok',{id:sid})}`)}
-function reqDlg(sid,e={}){st.redraw=()=>reqDlg(sid,e);const self=!canE();const s=stf(self?M.me:S('who'));const ps=s?polsFor(s):M.pols;
- const p=pol(S('pol'));let info='';
- if(s&&p){const b=bal(s.id,p.id),hrs=N('hrs')||0;const parts=[];
-  if(p.method!=='none'&&canSeeBal(s.id))parts.push(t('st_avail',{n:fH(b)})+(hrs>b?' · '+t('st_over_bal'):''));
-  if(p.useCap!=null){const used=yearTaken(s.id,p.id,(pISO(S('a'))||today()).getFullYear());if(used+hrs>p.useCap)parts.push(t('st_over_usecap',{n:fH(p.useCap)}))}
-  const warn=(p.method!=='none'&&canSeeBal(s.id)&&hrs>b)||parts.length>1||(p.method==='none'&&parts.length>0);
-  if(parts.length)info=note(warn?'warning':'info',esc(parts.join(' · ')))}
+function reqInfo(){const s=stf(!canE()?M.me:S('who')),p=pol(S('pol'));if(!s||!p)return'';const b=bal(s.id,p.id),hrs=N('hrs')||0;const parts=[];let warn=false;
+ if(p.method!=='none'&&canSeeBal(s.id)){parts.push(t('st_avail',{n:fH(b)})+(hrs>b?' · '+t('st_over_bal'):''));if(hrs>b)warn=true}
+ if(p.useCap!=null){const used=yearTaken(s.id,p.id,(pISO(S('a'))||today()).getFullYear());if(used+hrs>p.useCap){parts.push(t('st_over_usecap',{n:fH(p.useCap)}));warn=true}}
+ return parts.length?note(warn?'warning':'info',esc(parts.join(' · '))):''}
+function reqDlg(sid,e={}){st.redraw=()=>reqDlg(sid,e);const self=!canE();const s=stf(self?M.me:S('who'));const ps=s?polsFor(s):M.pols;const info=`<div id="st_live" aria-live="polite">${reqInfo()}</div>`;
  openDlg(head(t('st_request'))+`<div class="dlg-body st_db"><div class="form">
  ${self?`<div class="t-title-m">${esc(s?s.n:'')}</div>`:sel('who',t('st_person'),staffOpts(t('st_choose')),{err:e.who})}
  ${sel('pol',t('st_leave_type'),[['',t('st_choose')],...ps.map(x=>[x.id,x.n])],{err:e.pol})}
@@ -315,20 +314,23 @@ function decideDlg(id,e={}){st.redraw=()=>decideDlg(id,e);const r=pendingForMe()
  ${r.note?`<p class="t-body-m">${esc(r.note)}</p>`:''}${facts}${clash.length?note('groups',esc(t('st_also_out',{x:clash.join(', ')}))):''}
  <div class="form" style="margin-top:12px">${ta('dn',t('st_reply_opt'))}</div></div>
  <div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('st_cancel')}</button><button class="btn outlined st" data-act="st_decok" data-id="${id}" data-v="declined">${t('st_decline')}</button><button class="btn filled st" data-act="st_decok" data-id="${id}" data-v="approved">${t('st_approve')}</button></div>`)}
+function balPreview(sid){const p=pol(S('pol'));if(!p)return'';const cur=bal(sid,p.id),k=st.f.kind;let add=0;
+ if(k==='accrue')add=calcAccrual(p,N('wh')||0,cur);else if(k==='grant')add=Math.round(Math.min(N('gh')||0,p.cap!=null?Math.max(0,p.cap-cur):Infinity)*100)/100;else add=N('adj')||0;
+ return note('calculate',esc(t('st_bal_preview',{a:fH(cur),b:fH(cur+add),n:fH(add)}))+(p.cap!=null&&k!=='adjust'?' '+esc(t('st_capped',{n:fH(p.cap)})):''))}
 function balDlg(sid,pid,e={}){st.redraw=()=>balDlg(sid,pid,e);const s=stf(sid),ps=polsFor(s).filter(p=>p.method!=='none');const p=pol(S('pol'))||ps[0];if(!p)return;st.f.pol=p.id;
- const cur=bal(sid,p.id);let k=st.f.kind||(p.method==='grant'?'grant':'accrue');if(k==='accrue'&&p.method!=='accrue')k='grant';st.f.kind=k;
- let add=0;if(k==='accrue')add=calcAccrual(p,N('wh')||0,cur);else if(k==='grant')add=Math.round(Math.min(N('gh')||0,p.cap!=null?Math.max(0,p.cap-cur):Infinity)*100)/100;else add=N('adj')||0;
+ let k=st.f.kind||(p.method==='grant'?'grant':'accrue');if(k==='accrue'&&p.method!=='accrue')k='grant';st.f.kind=k;
  const kinds=[...(p.method==='accrue'?[['accrue',t('st_bk_accrue')]]:[]),['grant',t('st_bk_grant')],['adjust',t('st_bk_adjust')]];
  openDlg(head(t('st_add_hours'))+`<div class="dlg-body st_db"><div class="t-title-m">${esc(s.n)}</div><div class="form" style="margin-top:12px">
  ${sel('pol',t('st_leave_type'),ps.map(x=>[x.id,x.n]))}${segF('kind',kinds)}
  ${k==='accrue'?tf('wh',t('st_worked'),{type:'number',err:e.wh,help:t('st_worked_h',{a:fH(p.acc),b:fH(p.per)}),a:'min="0" step="0.5" inputmode="decimal" data-autofocus'}):k==='grant'?tf('gh',t('st_grant_hours'),{type:'number',err:e.gh,a:'min="0" step="0.5" inputmode="decimal"'}):tf('adj',t('st_adj_hours'),{type:'number',err:e.adj,help:t('st_adj_h'),a:'step="0.5" inputmode="decimal"'})}
  ${tf('on',t('st_date'),{type:'date'})}${ta('note',k==='adjust'?t('st_reason'):t('st_note_opt'),{err:e.note})}
- ${note('calculate',esc(t('st_bal_preview',{a:fH(cur),b:fH(cur+add),n:fH(add)}))+(p.cap!=null&&k!=='adjust'?' '+esc(t('st_capped',{n:fH(p.cap)})):''))}</div></div>${foot(t('st_save'),'st_balok',{id:sid})}`)}
-function shiftDlg(id,e={}){st.redraw=()=>shiftDlg(id,e);const ppl=active().slice().sort((a,b)=>(b.hourly-a.hourly)||a.n.localeCompare(b.n));const d=pISO(S('d'));const clash=d&&S('who')&&outOn(S('who'),d);
+ <div id="st_live" data-sid="${sid}" aria-live="polite">${balPreview(sid)}</div></div></div>${foot(t('st_save'),'st_balok',{id:sid})}`)}
+function clashHtml(){const d=pISO(S('d'));return d&&S('who')&&outOn(S('who'),d)?note('warning',esc(t('st_clash'))):''}
+function shiftDlg(id,e={}){st.redraw=()=>shiftDlg(id,e);const ppl=active().slice().sort((a,b)=>(b.hourly-a.hourly)||a.n.localeCompare(b.n));
  openDlg(head(t(id?'st_edit_shift':'st_add_shift'))+`<div class="dlg-body st_db"><div class="form">
  ${sel('who',t('st_person'),staffOpts(t('st_choose'),ppl),{err:e.who})}${tf('d',t('st_date'),{type:'date',err:e.d})}
  <div class="row2">${tf('s',t('st_from'),{type:'time',err:e.s})}${tf('e',t('st_to'),{type:'time',err:e.e})}</div>${tf('label',t('st_shift_label'),{help:t('st_shift_label_h')})}
- ${clash?note('warning',esc(t('st_clash'))):''}</div></div>${foot(t('st_save'),'st_shiftok',{id:id||''},id?`<button class="btn text st st_left" data-act="st_shiftdel" data-id="${id}">${t('st_delete')}</button>`:'')}`)}
+ <div id="st_live" aria-live="polite">${clashHtml()}</div></div></div>${foot(t('st_save'),'st_shiftok',{id:id||''},id?`<button class="btn text st st_left" data-act="st_shiftdel" data-id="${id}">${t('st_delete')}</button>`:'')}`)}
 function credDlg(e={}){st.redraw=()=>credDlg(e);const ct=ctype(S('ct'));
  openDlg(head(t('st_record'))+`<div class="dlg-body st_db"><div class="form">
  ${sel('who',t('st_person'),staffOpts(t('st_choose')),{err:e.who})}${sel('ct',t('st_cred_type'),[['',t('st_choose')],...M.ctypes.map(c=>[c.id,c.n])],{err:e.ct})}
@@ -664,16 +666,14 @@ register({key:KEY,icon:'badge',core:false,defaultOn:true,order:75,i18n,seed:'StS
  create(){const c=[];if(canE())c.push({icon:'person_add',label:t('st_add_staff'),act:'st_add'});if(canE()||M.me)c.push({icon:'event_busy',label:t('st_request'),act:'st_req'});if(canE())c.push({icon:'add',label:t('st_add_shift'),act:'st_shift'});return c},
  fab(){if(st.page==='person')return null;const d=deskAct(st.tab);if(!d)return null;return{icon:d[0],label:t(d[1]),act:d[2]}},
  actions:A,
- onInput(e){const id=e.target.id||'';if(id.startsWith('st_f_')){st.f[id.slice(5)]=e.target.value;return true}
+ onInput(e){const id=e.target.id||'';if(id.startsWith('st_f_')){st.f[id.slice(5)]=e.target.value;live();return true}
   if(id==='st_q'){st.q=e.target.value;const l=MH.$('#st_plist');if(l)l.innerHTML=peopleList();return true}return false},
  onChange(e){const id=e.target.id||'';if(id.startsWith('st_f_')){const k=id.slice(5);st.f[k]=e.target.value;
   if(k==='ct'&&st.redraw){const ct=ctype(st.f.ct),on=pISO(st.f.on)||today();if(ct)st.f.exp=ct.months?iso(addM(on,ct.months)):'';st.redraw()}
-  else if(k==='on'&&st.f.ct!==undefined&&st.redraw&&MH.$('#st_f_exp')){const ct=ctype(st.f.ct),on=pISO(st.f.on);if(ct&&ct.months&&on){st.f.exp=iso(addM(on,ct.months));st.redraw()}}
+  else if(k==='on'&&MH.$('#st_f_exp')){const ct=ctype(st.f.ct),on=pISO(st.f.on);if(ct&&ct.months&&on){st.f.exp=iso(addM(on,ct.months));MH.$('#st_f_exp').value=st.f.exp}}
   else if((k==='who'||k==='pol'||k==='kind')&&st.redraw){if(k==='who'&&MH.$('#st_f_hrs')){const x=stf(st.f.who),ps=x?polsFor(x):[];if(!ps.some(q=>q.id===st.f.pol))st.f.pol=(ps.find(q=>q.kind==='vacation')||ps[0]||{}).id||''}st.redraw()}
-  else if((k==='a'||k==='b')&&MH.$('#st_f_hrs')){const a=pISO(st.f.a),b=pISO(st.f.b);if(a&&b&&b>=a){st.f.hrs=String(Math.max(1,workdays(a,b))*8);st.redraw&&st.redraw()}}
-  else if(k==='hrs'&&st.redraw&&MH.$('#st_f_pol'))st.redraw();
-  else if((k==='wh'||k==='gh'||k==='adj')&&st.redraw)st.redraw();
-  else if(k==='d'&&MH.$('#st_f_s')&&st.redraw)st.redraw();
+  else if((k==='a'||k==='b')&&MH.$('#st_f_hrs')){const a=pISO(st.f.a),b=pISO(st.f.b);if(a&&b&&b>=a){st.f.hrs=String(Math.max(1,workdays(a,b))*8);MH.$('#st_f_hrs').value=st.f.hrs}live()}
+  else live();
   return true}return false}
 });
 })();

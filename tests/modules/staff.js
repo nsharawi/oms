@@ -187,6 +187,7 @@ module.exports = async function (t) {
     const own = await t.m('StRequestMyLeave', { orgId: t.orgId, policyId, startDate: dayOff(20), endDate: dayOff(20), hours: 8, note: 'Appointment' });
     if (!own.ok) throw new Error('viewer could not request own time off: ' + own.error);
     await t.go('staff');
+    await act('st_retry');
     await t.waitText(/Directory/);
     if (await page.$('.page-head [data-act="st_add"]')) throw new Error('viewer sees Add staff member');
     await tab('timeoff');
