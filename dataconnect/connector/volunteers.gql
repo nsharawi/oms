@@ -193,7 +193,7 @@ mutation VlAssign($orgId: UUID!, $shiftId: UUID!, $volunteerId: UUID!, $gender: 
       @check(expr: "this != null", message: "You do not have access to Volunteers") {
         level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
       }
-    vlShifts(where: {id: {eq: $shiftId}, orgId: {eq: $orgId}, _or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}], opportunity: {_or: [{gender: {isNull: true}}, {gender: {eq: ""}}, {gender: {eq: $gender}}]}}) @check(expr: "this.size() > 0", message: "This shift was cancelled or is for brothers only or sisters only") { id }
+    vlShifts(where: {_and: [{id: {eq: $shiftId}}, {orgId: {eq: $orgId}}, {_or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}]}, {opportunity: {_or: [{gender: {isNull: true}}, {gender: {eq: ""}}, {gender: {eq: $gender}}]}}]}) @check(expr: "this.size() > 0", message: "This shift was cancelled or is for brothers only or sisters only") { id }
     vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}, gender: {eq: $gender}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
   }
   vlSignup_insert(data: {orgId: $orgId, shiftId: $shiftId, volunteerId: $volunteerId, status: "signed"})
@@ -290,7 +290,7 @@ mutation VlRecordReminder($orgId: UUID!, $shiftId: UUID!, $channels: String!, $m
 mutation VlPublicSignUp($orgId: UUID!, $shiftId: UUID!, $name: String!, $email: String!, $phone: String!, $waiver: Boolean!, $minor: Boolean, $guardianName: String, $guardianEmail: String)
   @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.email) >= 6 && size(vars.email) <= 200 && vars.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && size(vars.phone) <= 40 && (!has(vars.minor) || vars.minor != true || (has(vars.guardianName) && vars.guardianName != null && size(vars.guardianName) >= 2 && size(vars.guardianName) <= 100 && has(vars.guardianEmail) && vars.guardianEmail != null && size(vars.guardianEmail) <= 200 && vars.guardianEmail.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')))") @transaction {
   query @redact {
-    vlShifts(where: {id: {eq: $shiftId}, orgId: {eq: $orgId}, _or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}]}) @check(expr: "this.size() > 0", message: "This shift was not found or was cancelled") { id }
+    vlShifts(where: {_and: [{id: {eq: $shiftId}}, {orgId: {eq: $orgId}}, {_or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}]}]}) @check(expr: "this.size() > 0", message: "This shift was not found or was cancelled") { id }
   }
   vlSignupRequest_insert(data: {orgId: $orgId, shiftId: $shiftId, name: $name, email: $email, phone: $phone, waiver: $waiver, status: "new", minor: $minor, guardianName: $guardianName, guardianEmail: $guardianEmail})
   auditEvent_insert(data: {orgId: $orgId, module: "volunteers", action: "signup.request", entity: "shift", entityId_expr: "string(vars.shiftId)", summary: $name})
@@ -511,7 +511,7 @@ mutation VlJoinWaitlist($orgId: UUID!, $shiftId: UUID!, $volunteerId: UUID!, $ge
       @check(expr: "this != null", message: "You do not have access to Volunteers") {
         level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Volunteers")
       }
-    vlShifts(where: {id: {eq: $shiftId}, orgId: {eq: $orgId}, _or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}], opportunity: {_or: [{gender: {isNull: true}}, {gender: {eq: ""}}, {gender: {eq: $gender}}]}}) @check(expr: "this.size() > 0", message: "This shift was cancelled or is for brothers only or sisters only") { id }
+    vlShifts(where: {_and: [{id: {eq: $shiftId}}, {orgId: {eq: $orgId}}, {_or: [{cancelled: {isNull: true}}, {cancelled: {eq: false}}]}, {opportunity: {_or: [{gender: {isNull: true}}, {gender: {eq: ""}}, {gender: {eq: $gender}}]}}]}) @check(expr: "this.size() > 0", message: "This shift was cancelled or is for brothers only or sisters only") { id }
     vlVolunteers(where: {id: {eq: $volunteerId}, orgId: {eq: $orgId}, gender: {eq: $gender}}) @check(expr: "this.size() > 0", message: "This volunteer was not found in your organization") { id }
   }
   vlSignup_insert(data: {orgId: $orgId, shiftId: $shiftId, volunteerId: $volunteerId, status: "wait"})
