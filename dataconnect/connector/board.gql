@@ -1,0 +1,627 @@
+# ───────────────────────── Board and governance operations (prefix Bd) ─────────────────────────
+# Reads need view; contact details and conflict-of-interest disclosures need edit.
+# Settings and deletes need manage. Every mutation checks access, filters by orgId and writes one AuditEvent.
+
+query BdData($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Board and governance") { level }
+  bdSettings(where: {orgId: {eq: $orgId}}) { fyEndMonth entityType churchStatus smallOrg agRegistered incMonth incYear quorumKind quorumNumber termYears termLimit }
+  bdMembers(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 500) { id name office status voting termStart termEnd termNumber notes }
+  bdCommittees(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 200) { id name charter chair { id } }
+  bdCommitteeMembers(where: {orgId: {eq: $orgId}}, limit: 2000) { id committee { id } member { id } }
+  bdMeetings(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: DESC}], limit: 500) { id title kind startsAt location status minutes minutesStatus minutesApprovedOn committee { id } }
+  bdAgendaItems(where: {orgId: {eq: $orgId}}, orderBy: [{position: ASC}], limit: 5000) { id position title kind presenter durationMin link meeting { id } }
+  bdAttendances(where: {orgId: {eq: $orgId}}, limit: 10000) { id status meeting { id } member { id } }
+  bdMotions(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id text votesFor votesAgainst votesAbstain result resolutionNo createdAt meeting { id } movedBy { id } secondedBy { id } }
+  bdActions(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 2000) { id title dueOn status doneAt owner { id } meeting { id } }
+  bdPolicies(where: {orgId: {eq: $orgId}}, orderBy: [{title: ASC}], limit: 200) { id kind title adoptedOn reviewedOn reviewMonths link }
+  bdFilings(where: {orgId: {eq: $orgId}}, orderBy: [{filedOn: DESC}], limit: 500) { id kind period dueOn filedOn reference }
+  bdElections(where: {orgId: {eq: $orgId}}, orderBy: [{heldOn: DESC}], limit: 100) { id title heldOn seats status notes }
+  bdCandidates(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 2000) { id name seat votes elected election { id } }
+  bdVoters(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 10000) { id name note election { id } }
+}
+
+# Contact details and conflict-of-interest disclosures: Edit access only.
+query BdPrivate($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Board and governance") {
+    level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance to see contact details and disclosures")
+  }
+  bdMembers(where: {orgId: {eq: $orgId}}, limit: 500) { id email phone }
+  bdDisclosures(where: {orgId: {eq: $orgId}}, orderBy: [{year: DESC}], limit: 5000) { id year status sentOn receivedOn hasInterest details member { id } }
+}
+
+mutation BdSaveSettings($orgId: UUID!, $fyEndMonth: Int!, $entityType: String!, $churchStatus: Boolean!, $smallOrg: Boolean!, $agRegistered: Boolean!, $incMonth: Int, $incYear: Int, $quorumKind: String!, $quorumNumber: Int, $termYears: Int!, $termLimit: Int!) @auth(expr: "vars.fyEndMonth >= 1 && vars.fyEndMonth <= 12 && vars.entityType in ['religious', 'publicBenefit'] && vars.quorumKind in ['majority', 'number'] && vars.termYears >= 1 && vars.termYears <= 6 && vars.termLimit >= 0 && vars.termLimit <= 10") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Board and governance to do this")
+    }
+  }
+  bdSetting_upsert(data: {orgId: $orgId, fyEndMonth: $fyEndMonth, entityType: $entityType, churchStatus: $churchStatus, smallOrg: $smallOrg, agRegistered: $agRegistered, incMonth: $incMonth, incYear: $incYear, quorumKind: $quorumKind, quorumNumber: $quorumNumber, termYears: $termYears, termLimit: $termLimit, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "settings.save", entity: "settings", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdCreateMember($orgId: UUID!, $name: String!, $office: String!, $voting: Boolean!, $termStart: Date, $termEnd: Date, $termNumber: Int!, $email: String, $phone: String, $notes: String) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 120 && vars.office in ['', 'chair', 'vice', 'secretary', 'treasurer'] && vars.termNumber >= 1 && vars.termNumber <= 20") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+  }
+  bdMember_insert(data: {orgId: $orgId, name: $name, office: $office, status: "active", voting: $voting, termStart: $termStart, termEnd: $termEnd, termNumber: $termNumber, email: $email, phone: $phone, notes: $notes})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "member.create", entity: "member", entityId_expr: "string(response.bdMember_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdUpdateMember($orgId: UUID!, $id: UUID!, $status: String!, $name: String!, $office: String!, $voting: Boolean!, $termStart: Date, $termEnd: Date, $termNumber: Int!, $email: String, $phone: String, $notes: String) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 120 && vars.office in ['', 'chair', 'vice', 'secretary', 'treasurer'] && vars.termNumber >= 1 && vars.termNumber <= 20 && vars.status in ['active', 'former']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    memberChk: bdMembers(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdMember_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, office: $office, status: $status, voting: $voting, termStart: $termStart, termEnd: $termEnd, termNumber: $termNumber, email: $email, phone: $phone, notes: $notes, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "member.update", entity: "member", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeleteMember($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Board and governance to do this")
+    }
+    memberChk: bdMembers(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdCommitteeMember_deleteMany(where: {memberId: {eq: $id}, orgId: {eq: $orgId}})
+  bdAttendance_deleteMany(where: {memberId: {eq: $id}, orgId: {eq: $orgId}})
+  bdDisclosure_deleteMany(where: {memberId: {eq: $id}, orgId: {eq: $orgId}})
+  bdCommittee_updateMany(where: {chairId: {eq: $id}, orgId: {eq: $orgId}}, data: {chairId: null})
+  moved: bdMotion_updateMany(where: {movedById: {eq: $id}, orgId: {eq: $orgId}}, data: {movedById: null})
+  seconded: bdMotion_updateMany(where: {secondedById: {eq: $id}, orgId: {eq: $orgId}}, data: {secondedById: null})
+  bdAction_updateMany(where: {ownerId: {eq: $id}, orgId: {eq: $orgId}}, data: {ownerId: null})
+  bdMember_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "member.delete", entity: "member", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdCreateCommittee($orgId: UUID!, $name: String!, $charter: String, $chairId: UUID) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    chairChk: bdMembers(where: {id: {eq: $chairId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.chairId) || vars.chairId == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdCommittee_insert(data: {orgId: $orgId, name: $name, charter: $charter, chairId: $chairId})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "committee.create", entity: "committee", entityId_expr: "string(response.bdCommittee_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdUpdateCommittee($orgId: UUID!, $id: UUID!, $name: String!, $charter: String, $chairId: UUID) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    committeeChk: bdCommittees(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This committee was not found in your organization") { id }
+    chairChk: bdMembers(where: {id: {eq: $chairId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.chairId) || vars.chairId == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdCommittee_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, charter: $charter, chairId: $chairId, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "committee.update", entity: "committee", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeleteCommittee($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Board and governance to do this")
+    }
+    committeeChk: bdCommittees(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This committee was not found in your organization") { id }
+  }
+  bdCommitteeMember_deleteMany(where: {committeeId: {eq: $id}, orgId: {eq: $orgId}})
+  bdMeeting_updateMany(where: {committeeId: {eq: $id}, orgId: {eq: $orgId}}, data: {committeeId: null})
+  bdCommittee_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "committee.delete", entity: "committee", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdAddCommitteeMember($orgId: UUID!, $committeeId: UUID!, $memberId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    committeeChk: bdCommittees(where: {id: {eq: $committeeId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This committee was not found in your organization") { id }
+    memberChk: bdMembers(where: {id: {eq: $memberId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdCommitteeMember_insert(data: {orgId: $orgId, committeeId: $committeeId, memberId: $memberId})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "committee.member.add", entity: "committee", entityId_expr: "string(vars.committeeId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdRemoveCommitteeMember($orgId: UUID!, $committeeId: UUID!, $memberId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    committeeChk: bdCommittees(where: {id: {eq: $committeeId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This committee was not found in your organization") { id }
+  }
+  bdCommitteeMember_deleteMany(where: {committeeId: {eq: $committeeId}, memberId: {eq: $memberId}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "committee.member.remove", entity: "committee", entityId_expr: "string(vars.committeeId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdCreateMeeting($orgId: UUID!, $title: String!, $kind: String!, $startsAt: Timestamp!, $location: String, $committeeId: UUID) @auth(expr: "size(vars.title) >= 3 && size(vars.title) <= 160 && vars.kind in ['regular', 'special', 'annual', 'committee']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    committeeChk: bdCommittees(where: {id: {eq: $committeeId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.committeeId) || vars.committeeId == null || this.size() > 0", message: "This committee was not found in your organization") { id }
+  }
+  bdMeeting_insert(data: {orgId: $orgId, title: $title, kind: $kind, startsAt: $startsAt, location: $location, committeeId: $committeeId, status: "planned", minutesStatus: "none"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "meeting.create", entity: "meeting", entityId_expr: "string(response.bdMeeting_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdUpdateMeeting($orgId: UUID!, $id: UUID!, $title: String!, $kind: String!, $startsAt: Timestamp!, $location: String, $committeeId: UUID, $status: String!) @auth(expr: "size(vars.title) >= 3 && size(vars.title) <= 160 && vars.kind in ['regular', 'special', 'annual', 'committee'] && vars.status in ['planned', 'held', 'cancelled']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    meetingChk: bdMeetings(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
+    committeeChk: bdCommittees(where: {id: {eq: $committeeId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.committeeId) || vars.committeeId == null || this.size() > 0", message: "This committee was not found in your organization") { id }
+  }
+  bdMeeting_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, kind: $kind, startsAt: $startsAt, location: $location, committeeId: $committeeId, status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "meeting.update", entity: "meeting", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeleteMeeting($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Board and governance to do this")
+    }
+    meetingChk: bdMeetings(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
+  }
+  bdAgendaItem_deleteMany(where: {meetingId: {eq: $id}, orgId: {eq: $orgId}})
+  bdAttendance_deleteMany(where: {meetingId: {eq: $id}, orgId: {eq: $orgId}})
+  bdMotion_deleteMany(where: {meetingId: {eq: $id}, orgId: {eq: $orgId}})
+  bdAction_updateMany(where: {meetingId: {eq: $id}, orgId: {eq: $orgId}}, data: {meetingId: null})
+  bdMeeting_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "meeting.delete", entity: "meeting", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdSaveMinutes($orgId: UUID!, $id: UUID!, $minutes: String!) @auth(expr: "size(vars.minutes) >= 1 && size(vars.minutes) <= 50000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    meetingChk: bdMeetings(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
+  }
+  bdMeeting_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {minutes: $minutes, minutesStatus: "draft", minutesApprovedOn: null, status: "held", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "minutes.save", entity: "meeting", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdApproveMinutes($orgId: UUID!, $id: UUID!, $approvedOn: Date!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    meetingChk: bdMeetings(where: {id: {eq: $id}, orgId: {eq: $orgId}, minutesStatus: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Save the minutes as a draft before approving them") { id }
+  }
+  bdMeeting_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {minutesStatus: "approved", minutesApprovedOn: $approvedOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "minutes.approve", entity: "meeting", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdAddAgendaItem($orgId: UUID!, $meetingId: UUID!, $position: Int!, $title: String!, $kind: String!, $presenter: String, $durationMin: Int, $link: String) @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 200 && vars.kind in ['info', 'discussion', 'decision', 'consent'] && (!has(vars.durationMin) || vars.durationMin == null || (vars.durationMin >= 0 && vars.durationMin <= 600))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    meetingChk: bdMeetings(where: {id: {eq: $meetingId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
+  }
+  bdAgendaItem_insert(data: {orgId: $orgId, meetingId: $meetingId, position: $position, title: $title, kind: $kind, presenter: $presenter, durationMin: $durationMin, link: $link})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "agenda.add", entity: "meeting", entityId_expr: "string(vars.meetingId)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdUpdateAgendaItem($orgId: UUID!, $id: UUID!, $title: String!, $kind: String!, $presenter: String, $durationMin: Int, $link: String) @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 200 && vars.kind in ['info', 'discussion', 'decision', 'consent'] && (!has(vars.durationMin) || vars.durationMin == null || (vars.durationMin >= 0 && vars.durationMin <= 600))") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    itemChk: bdAgendaItems(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This agenda item was not found in your organization") { id }
+  }
+  bdAgendaItem_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, kind: $kind, presenter: $presenter, durationMin: $durationMin, link: $link, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "agenda.update", entity: "agenda", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdMoveAgendaItems($orgId: UUID!, $aId: UUID!, $aPos: Int!, $bId: UUID!, $bPos: Int!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    aChk: bdAgendaItems(where: {id: {eq: $aId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This agenda item was not found in your organization") { id }
+    bChk: bdAgendaItems(where: {id: {eq: $bId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This agenda item was not found in your organization") { id }
+  }
+  a: bdAgendaItem_update(first: {where: {id: {eq: $aId}, orgId: {eq: $orgId}}}, data: {position: $aPos, updatedAt_expr: "request.time"})
+  b: bdAgendaItem_update(first: {where: {id: {eq: $bId}, orgId: {eq: $orgId}}}, data: {position: $bPos, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "agenda.reorder", entity: "agenda", entityId_expr: "string(vars.aId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeleteAgendaItem($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    itemChk: bdAgendaItems(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This agenda item was not found in your organization") { id }
+  }
+  bdAgendaItem_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "agenda.delete", entity: "agenda", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdSetAttendance($orgId: UUID!, $meetingId: UUID!, $memberId: UUID!, $status: String!) @auth(expr: "vars.status in ['present', 'remote', 'absent', 'excused']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    meetingChk: bdMeetings(where: {id: {eq: $meetingId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
+    memberChk: bdMembers(where: {id: {eq: $memberId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdAttendance_deleteMany(where: {meetingId: {eq: $meetingId}, memberId: {eq: $memberId}, orgId: {eq: $orgId}})
+  bdAttendance_insert(data: {orgId: $orgId, meetingId: $meetingId, memberId: $memberId, status: $status})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "attendance.set", entity: "meeting", entityId_expr: "string(vars.meetingId)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdRecordMotion($orgId: UUID!, $meetingId: UUID!, $text: String!, $movedById: UUID, $secondedById: UUID, $votesFor: Int!, $votesAgainst: Int!, $votesAbstain: Int!, $result: String!, $resolutionNo: String) @auth(expr: "size(vars.text) >= 3 && size(vars.text) <= 4000 && vars.result in ['carried', 'failed', 'tabled', 'withdrawn'] && vars.votesFor >= 0 && vars.votesAgainst >= 0 && vars.votesAbstain >= 0 && vars.votesFor <= 10000 && vars.votesAgainst <= 10000 && vars.votesAbstain <= 10000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    meetingChk: bdMeetings(where: {id: {eq: $meetingId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This meeting was not found in your organization") { id }
+    movedChk: bdMembers(where: {id: {eq: $movedById}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.movedById) || vars.movedById == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+    secondedChk: bdMembers(where: {id: {eq: $secondedById}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.secondedById) || vars.secondedById == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdMotion_insert(data: {orgId: $orgId, meetingId: $meetingId, text: $text, movedById: $movedById, secondedById: $secondedById, votesFor: $votesFor, votesAgainst: $votesAgainst, votesAbstain: $votesAbstain, result: $result, resolutionNo: $resolutionNo})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "motion.record", entity: "meeting", entityId_expr: "string(vars.meetingId)", summary: $result, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdUpdateMotion($orgId: UUID!, $id: UUID!, $text: String!, $movedById: UUID, $secondedById: UUID, $votesFor: Int!, $votesAgainst: Int!, $votesAbstain: Int!, $result: String!, $resolutionNo: String) @auth(expr: "size(vars.text) >= 3 && size(vars.text) <= 4000 && vars.result in ['carried', 'failed', 'tabled', 'withdrawn'] && vars.votesFor >= 0 && vars.votesAgainst >= 0 && vars.votesAbstain >= 0 && vars.votesFor <= 10000 && vars.votesAgainst <= 10000 && vars.votesAbstain <= 10000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    motionChk: bdMotions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This motion was not found in your organization") { id }
+    movedChk: bdMembers(where: {id: {eq: $movedById}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.movedById) || vars.movedById == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+    secondedChk: bdMembers(where: {id: {eq: $secondedById}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.secondedById) || vars.secondedById == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdMotion_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {text: $text, movedById: $movedById, secondedById: $secondedById, votesFor: $votesFor, votesAgainst: $votesAgainst, votesAbstain: $votesAbstain, result: $result, resolutionNo: $resolutionNo, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "motion.update", entity: "motion", entityId_expr: "string(vars.id)", summary: $result, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeleteMotion($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Board and governance to do this")
+    }
+    motionChk: bdMotions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This motion was not found in your organization") { id }
+  }
+  bdMotion_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "motion.delete", entity: "motion", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdCreateAction($orgId: UUID!, $title: String!, $ownerId: UUID, $dueOn: Date, $meetingId: UUID) @auth(expr: "size(vars.title) >= 3 && size(vars.title) <= 300") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    ownerChk: bdMembers(where: {id: {eq: $ownerId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.ownerId) || vars.ownerId == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+    meetingChk: bdMeetings(where: {id: {eq: $meetingId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.meetingId) || vars.meetingId == null || this.size() > 0", message: "This meeting was not found in your organization") { id }
+  }
+  bdAction_insert(data: {orgId: $orgId, title: $title, ownerId: $ownerId, dueOn: $dueOn, meetingId: $meetingId, status: "open"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "action.create", entity: "action", entityId_expr: "string(response.bdAction_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdUpdateAction($orgId: UUID!, $id: UUID!, $title: String!, $ownerId: UUID, $dueOn: Date) @auth(expr: "size(vars.title) >= 3 && size(vars.title) <= 300") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    actionChk: bdActions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This action item was not found in your organization") { id }
+    ownerChk: bdMembers(where: {id: {eq: $ownerId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.ownerId) || vars.ownerId == null || this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdAction_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, ownerId: $ownerId, dueOn: $dueOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "action.update", entity: "action", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdCompleteAction($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    actionChk: bdActions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This action item was not found in your organization") { id }
+  }
+  bdAction_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "done", doneAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "action.done", entity: "action", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdReopenAction($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    actionChk: bdActions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This action item was not found in your organization") { id }
+  }
+  bdAction_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "open", doneAt: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "action.reopen", entity: "action", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeleteAction($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Board and governance to do this")
+    }
+    actionChk: bdActions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This action item was not found in your organization") { id }
+  }
+  bdAction_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "action.delete", entity: "action", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdCreatePolicy($orgId: UUID!, $kind: String!, $title: String!, $adoptedOn: Date, $reviewedOn: Date, $reviewMonths: Int!, $link: String) @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 160 && vars.kind in ['bylaws', 'coi', 'whistleblower', 'retention', 'compensation', 'other'] && vars.reviewMonths >= 0 && vars.reviewMonths <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+  }
+  bdPolicy_insert(data: {orgId: $orgId, kind: $kind, title: $title, adoptedOn: $adoptedOn, reviewedOn: $reviewedOn, reviewMonths: $reviewMonths, link: $link})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "policy.create", entity: "policy", entityId_expr: "string(response.bdPolicy_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdUpdatePolicy($orgId: UUID!, $id: UUID!, $kind: String!, $title: String!, $adoptedOn: Date, $reviewedOn: Date, $reviewMonths: Int!, $link: String) @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 160 && vars.kind in ['bylaws', 'coi', 'whistleblower', 'retention', 'compensation', 'other'] && vars.reviewMonths >= 0 && vars.reviewMonths <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    policyChk: bdPolicies(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This policy was not found in your organization") { id }
+  }
+  bdPolicy_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {kind: $kind, title: $title, adoptedOn: $adoptedOn, reviewedOn: $reviewedOn, reviewMonths: $reviewMonths, link: $link, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "policy.update", entity: "policy", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdReviewPolicy($orgId: UUID!, $id: UUID!, $reviewedOn: Date!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    policyChk: bdPolicies(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This policy was not found in your organization") { id }
+  }
+  bdPolicy_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {reviewedOn: $reviewedOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "policy.review", entity: "policy", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeletePolicy($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Board and governance to do this")
+    }
+    policyChk: bdPolicies(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This policy was not found in your organization") { id }
+  }
+  bdPolicy_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "policy.delete", entity: "policy", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdSendDisclosure($orgId: UUID!, $memberId: UUID!, $year: Int!, $sentOn: Date!) @auth(expr: "vars.year >= 2000 && vars.year <= 2100") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    memberChk: bdMembers(where: {id: {eq: $memberId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This board member was not found in your organization") { id }
+  }
+  bdDisclosure_insert(data: {orgId: $orgId, memberId: $memberId, year: $year, status: "sent", sentOn: $sentOn, hasInterest: false})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "disclosure.send", entity: "member", entityId_expr: "string(vars.memberId)", summary: null, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdRecordDisclosure($orgId: UUID!, $id: UUID!, $receivedOn: Date!, $hasInterest: Boolean!, $details: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    disclosureChk: bdDisclosures(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This disclosure was not found in your organization") { id }
+  }
+  bdDisclosure_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "received", receivedOn: $receivedOn, hasInterest: $hasInterest, details: $details, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "disclosure.receive", entity: "disclosure", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdRecordFiling($orgId: UUID!, $kind: String!, $period: String!, $dueOn: Date, $filedOn: Date!, $reference: String) @auth(expr: "vars.kind in ['si100', 'rrf1', 'ftb199', 'irs990'] && size(vars.period) >= 1 && size(vars.period) <= 40") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+  }
+  bdFiling_insert(data: {orgId: $orgId, kind: $kind, period: $period, dueOn: $dueOn, filedOn: $filedOn, reference: $reference})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "filing.record", entity: "filing", summary: $period, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeleteFiling($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    filingChk: bdFilings(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This filing record was not found in your organization") { id }
+  }
+  bdFiling_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "filing.delete", entity: "filing", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdCreateElection($orgId: UUID!, $title: String!, $heldOn: Date!, $seats: Int!, $notes: String) @auth(expr: "size(vars.title) >= 3 && size(vars.title) <= 160 && vars.seats >= 1 && vars.seats <= 50") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+  }
+  bdElection_insert(data: {orgId: $orgId, title: $title, heldOn: $heldOn, seats: $seats, status: "planned", notes: $notes})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "election.create", entity: "election", entityId_expr: "string(response.bdElection_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdUpdateElection($orgId: UUID!, $id: UUID!, $title: String!, $heldOn: Date!, $seats: Int!, $notes: String, $status: String!) @auth(expr: "size(vars.title) >= 3 && size(vars.title) <= 160 && vars.seats >= 1 && vars.seats <= 50 && vars.status in ['planned', 'open', 'closed']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    electionChk: bdElections(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This election was not found in your organization") { id }
+  }
+  bdElection_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, heldOn: $heldOn, seats: $seats, notes: $notes, status: $status, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "election.update", entity: "election", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdDeleteElection($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Board and governance to do this")
+    }
+    electionChk: bdElections(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This election was not found in your organization") { id }
+  }
+  bdVoter_deleteMany(where: {electionId: {eq: $id}, orgId: {eq: $orgId}})
+  bdCandidate_deleteMany(where: {electionId: {eq: $id}, orgId: {eq: $orgId}})
+  bdElection_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "election.delete", entity: "election", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdAddVoter($orgId: UUID!, $electionId: UUID!, $name: String!, $note: String) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    electionChk: bdElections(where: {id: {eq: $electionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This election was not found in your organization") { id }
+  }
+  bdVoter_insert(data: {orgId: $orgId, electionId: $electionId, name: $name, note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "voter.add", entity: "election", entityId_expr: "string(vars.electionId)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdRemoveVoter($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    voterChk: bdVoters(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This voter was not found in your organization") { id }
+  }
+  bdVoter_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "voter.remove", entity: "voter", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdAddCandidate($orgId: UUID!, $electionId: UUID!, $name: String!, $seat: String) @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    electionChk: bdElections(where: {id: {eq: $electionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This election was not found in your organization") { id }
+  }
+  bdCandidate_insert(data: {orgId: $orgId, electionId: $electionId, name: $name, seat: $seat, votes: 0, elected: false})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "candidate.add", entity: "election", entityId_expr: "string(vars.electionId)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdSetCandidateResult($orgId: UUID!, $id: UUID!, $votes: Int!, $elected: Boolean!) @auth(expr: "vars.votes >= 0 && vars.votes <= 100000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    candidateChk: bdCandidates(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This candidate was not found in your organization") { id }
+  }
+  bdCandidate_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {votes: $votes, elected: $elected, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "candidate.result", entity: "candidate", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdRemoveCandidate($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "board"})
+      @check(expr: "this != null", message: "You do not have access to Board and governance") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Board and governance")
+    }
+    candidateChk: bdCandidates(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This candidate was not found in your organization") { id }
+  }
+  bdCandidate_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "candidate.remove", entity: "candidate", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation BdSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  bdSetting_upsert(data: {orgId: $orgId, fyEndMonth: 12, entityType: "religious", churchStatus: true, smallOrg: false, agRegistered: false, incMonth: 3, incYear: 2004, quorumKind: "majority", termYears: 2, termLimit: 3})
+  m1: bdMember_insert(data: {orgId: $orgId, name: "Khalid Mansour", office: "chair", status: "active", voting: true, termStart_date: {today: true, sub: {months: 13}}, termEnd_date: {today: true, add: {days: 40}}, termNumber: 3, email: "khalid.mansour@example.org"})
+  m2: bdMember_insert(data: {orgId: $orgId, name: "Huda Nasser", office: "vice", status: "active", voting: true, termStart_date: {today: true, sub: {months: 5}}, termEnd_date: {today: true, add: {months: 19}}, termNumber: 1, email: "huda.nasser@example.org"})
+  m3: bdMember_insert(data: {orgId: $orgId, name: "Yusuf Ibrahim", office: "secretary", status: "active", voting: true, termStart_date: {today: true, sub: {months: 5}}, termEnd_date: {today: true, add: {months: 19}}, termNumber: 2, email: "yusuf.ibrahim@example.org"})
+  m4: bdMember_insert(data: {orgId: $orgId, name: "Zainab Qureshi", office: "treasurer", status: "active", voting: true, termStart_date: {today: true, sub: {months: 13}}, termEnd_date: {today: true, add: {months: 11}}, termNumber: 1, email: "zainab.qureshi@example.org"})
+  m5: bdMember_insert(data: {orgId: $orgId, name: "Hamza Ali", office: "", status: "active", voting: true, termStart_date: {today: true, sub: {months: 13}}, termEnd_date: {today: true, add: {months: 11}}, termNumber: 1})
+  m6: bdMember_insert(data: {orgId: $orgId, name: "Mariam Khalil", office: "", status: "active", voting: true, termStart_date: {today: true, sub: {months: 5}}, termEnd_date: {today: true, add: {months: 19}}, termNumber: 1})
+  m7: bdMember_insert(data: {orgId: $orgId, name: "Imam Abdullah Rahman", office: "", status: "active", voting: false, notes: "Advisory seat, non-voting", termNumber: 1})
+  c1: bdCommittee_insert(data: {orgId: $orgId, name: "Finance committee", charter: "Reviews the budget, monthly statements and the annual review. Recommends the budget to the board.", chairId_expr: "response.m4.id"})
+  c1a: bdCommitteeMember_insert(data: {orgId: $orgId, committeeId_expr: "response.c1.id", memberId_expr: "response.m4.id"})
+  c1b: bdCommitteeMember_insert(data: {orgId: $orgId, committeeId_expr: "response.c1.id", memberId_expr: "response.m5.id"})
+  c2: bdCommittee_insert(data: {orgId: $orgId, name: "Nominating committee", charter: "Prepares the slate of candidates for the general assembly election.", chairId_expr: "response.m2.id"})
+  c2a: bdCommitteeMember_insert(data: {orgId: $orgId, committeeId_expr: "response.c2.id", memberId_expr: "response.m2.id"})
+  c2b: bdCommitteeMember_insert(data: {orgId: $orgId, committeeId_expr: "response.c2.id", memberId_expr: "response.m6.id"})
+  g1: bdMeeting_insert(data: {orgId: $orgId, title: "Regular board meeting", kind: "regular", startsAt_expr: "request.time - duration('500h')", location: "Conference room", status: "held", minutesStatus: "approved", minutesApprovedOn_date: {today: true, sub: {days: 1}}, minutes: "The chair opened the meeting with a reminder of the conflict-of-interest policy. Quorum was present. The treasurer presented the monthly statement. The board approved the parking lot repair contract."})
+  g1i1: bdAgendaItem_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", position: 1, title: "Opening and approval of the agenda", kind: "decision", presenter: "Chair", durationMin: 5})
+  g1i2: bdAgendaItem_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", position: 2, title: "Treasurer's report", kind: "info", presenter: "Treasurer", durationMin: 15})
+  g1i3: bdAgendaItem_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", position: 3, title: "Parking lot repair contract", kind: "decision", presenter: "Facilities", durationMin: 20})
+  g1a1: bdAttendance_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", memberId_expr: "response.m1.id", status: "present"})
+  g1a2: bdAttendance_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", memberId_expr: "response.m2.id", status: "present"})
+  g1a3: bdAttendance_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", memberId_expr: "response.m3.id", status: "present"})
+  g1a4: bdAttendance_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", memberId_expr: "response.m4.id", status: "remote"})
+  g1a5: bdAttendance_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", memberId_expr: "response.m5.id", status: "excused"})
+  g1v1: bdMotion_insert(data: {orgId: $orgId, meetingId_expr: "response.g1.id", text: "Approve the parking lot repair contract, not to exceed $18,500.", movedById_expr: "response.m4.id", secondedById_expr: "response.m2.id", votesFor: 4, votesAgainst: 0, votesAbstain: 0, result: "carried", resolutionNo: "R-2026-01"})
+  g2: bdMeeting_insert(data: {orgId: $orgId, title: "Regular board meeting", kind: "regular", startsAt_expr: "request.time + duration('200h')", location: "Conference room", status: "planned", minutesStatus: "none"})
+  g2i1: bdAgendaItem_insert(data: {orgId: $orgId, meetingId_expr: "response.g2.id", position: 1, title: "Approval of last meeting's minutes", kind: "consent", presenter: "Secretary", durationMin: 5})
+  g2i2: bdAgendaItem_insert(data: {orgId: $orgId, meetingId_expr: "response.g2.id", position: 2, title: "Ramadan program budget", kind: "decision", presenter: "Treasurer", durationMin: 20})
+  g2i3: bdAgendaItem_insert(data: {orgId: $orgId, meetingId_expr: "response.g2.id", position: 3, title: "General assembly preparations", kind: "discussion", presenter: "Nominating committee", durationMin: 15})
+  a1: bdAction_insert(data: {orgId: $orgId, title: "Send the signed repair contract to the contractor", ownerId_expr: "response.m3.id", dueOn_date: {today: true, sub: {days: 2}}, status: "open", meetingId_expr: "response.g1.id"})
+  a2: bdAction_insert(data: {orgId: $orgId, title: "Draft the Ramadan program budget", ownerId_expr: "response.m4.id", dueOn_date: {today: true, add: {days: 5}}, status: "open", meetingId_expr: "response.g1.id"})
+  p1: bdPolicy_insert(data: {orgId: $orgId, kind: "bylaws", title: "Bylaws", adoptedOn: "2004-03-20", reviewedOn: "2023-01-15", reviewMonths: 36})
+  p2: bdPolicy_insert(data: {orgId: $orgId, kind: "coi", title: "Conflict of interest policy", adoptedOn: "2015-06-10", reviewedOn: "2025-01-12", reviewMonths: 12})
+  p3: bdPolicy_insert(data: {orgId: $orgId, kind: "whistleblower", title: "Whistleblower policy", adoptedOn: "2015-06-10", reviewedOn: "2024-02-01", reviewMonths: 24})
+  d1: bdDisclosure_insert(data: {orgId: $orgId, memberId_expr: "response.m1.id", year: 2026, status: "received", sentOn: "2026-01-10", receivedOn: "2026-01-20", hasInterest: false})
+  d2: bdDisclosure_insert(data: {orgId: $orgId, memberId_expr: "response.m4.id", year: 2026, status: "received", sentOn: "2026-01-10", receivedOn: "2026-01-25", hasInterest: true, details: "Spouse owns a catering business that bids on community dinners. Will abstain on those votes."})
+  d3: bdDisclosure_insert(data: {orgId: $orgId, memberId_expr: "response.m5.id", year: 2026, status: "sent", sentOn: "2026-01-10", hasInterest: false})
+  f1: bdFiling_insert(data: {orgId: $orgId, kind: "si100", period: "2024", dueOn: "2024-03-31", filedOn: "2024-02-14", reference: "Filed online at bizfile"})
+  e1: bdElection_insert(data: {orgId: $orgId, title: "General assembly board election", heldOn_date: {today: true, add: {days: 38}}, seats: 3, status: "planned", notes: "Nominations close two weeks before the assembly."})
+  e1c1: bdCandidate_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Huda Nasser", seat: "Director", votes: 0, elected: false})
+  e1c2: bdCandidate_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Omar Haddad", seat: "Director", votes: 0, elected: false})
+  e1c3: bdCandidate_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Aisha Rahman", seat: "Director", votes: 0, elected: false})
+  e1c4: bdCandidate_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Ahmed Saleh", seat: "Director", votes: 0, elected: false})
+  e1v1: bdVoter_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Fatima Noor", note: "Member since 2019"})
+  e1v2: bdVoter_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Omar Haddad", note: "Member since 2012"})
+  e1v3: bdVoter_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Aisha Rahman", note: "Member since 2020"})
+  auditEvent_insert(data: {orgId: $orgId, module: "board", action: "seed.demo", entity: "org", summary: "Board sample data", actorEmail_expr: "auth.token.email"})
+}
