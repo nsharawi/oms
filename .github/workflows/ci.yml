@@ -106,4 +106,6 @@ jobs:
           # Bring the Cloud SQL tables in line with the schema first. Without --force, non-interactive
           # migrate applies only non-destructive changes and aborts if any change would drop data.
           npx firebase dataconnect:sql:migrate --non-interactive --project "$PROJECT"
-          npx firebase deploy --only hosting,dataconnect --non-interactive --force --project "$PROJECT"
+          # Re-running a job with "Enable debug logging" also turns on the Firebase CLI debug log.
+          DBG=""; if [ "${RUNNER_DEBUG:-}" = "1" ]; then DBG="--debug"; fi
+          npx firebase deploy --only hosting,dataconnect --non-interactive --force --project "$PROJECT" $DBG
