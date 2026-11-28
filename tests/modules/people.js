@@ -15,12 +15,6 @@ module.exports = async function (t) {
   const stepIs = async (id) => { await page.waitForSelector(`#dlg .wz-body[data-step="${id}"]`, { timeout: 10000 }); };
   let otherPersonId = null;
 
-  { // diagnostic: which People operations work on this emulator
-    const r1 = await t.m('PpAddPlan', { orgId: t.otherOrgId, name: 'Diag', priceCents: 0, coversHousehold: false });
-    console.log('[diag] PpAddPlan', JSON.stringify(r1).slice(0, 300));
-    const r2 = await t.q('PpData', { orgId: t.otherOrgId });
-    console.log('[diag] PpData', JSON.stringify(r2).slice(0, 300));
-  }
   await t.step('empty state for a brand-new organization', async () => {
     await t.go('people');
     await t.waitText(/No one in the directory yet/);
@@ -213,6 +207,7 @@ module.exports = async function (t) {
     await t.waitText(/Yusuf Haddad/);
     const p = (await data()).ppPersons.find((x) => x.id === yusuf);
     if (p.status !== 'active' || !p.expiresOn) throw new Error('existing applicant not activated: ' + JSON.stringify(p));
+    await click('#main [data-act="pp_back"]');
   });
 
   await t.step('membership wizard: new applicant saved as pending, draft resumes after closing', async () => {
@@ -247,6 +242,7 @@ module.exports = async function (t) {
     await t.waitText(/Bilal Ahmed/);
     const p = (await data()).ppPersons.find((x) => x.firstName === 'Bilal');
     if (!p || p.status !== 'pending' || !p.appliedOn || !p.plan) throw new Error('application not pending: ' + JSON.stringify(p));
+    await click('#main [data-act="pp_back"]');
   });
 
   await t.step('profile shows the workflow and documents cards', async () => {
