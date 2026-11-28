@@ -98,7 +98,7 @@ module.exports = async function (t) {
     await page.press(`#pj_qa_${phases.Permits}`, 'Enter');
     await until(async () => (await data()).pjTasks.some((x) => x.title === 'Get three paving bids'), 'first quick-add task');
     try { await until(async () => page.evaluate((id) => document.activeElement && document.activeElement.id === id, `pj_qa_${phases.Permits}`), 'focus kept in the quick-add row'); }
-    catch (e) { const why = await page.evaluate(() => { const a = document.activeElement; return { active: a ? a.tagName + '#' + a.id + '.' + a.className : null, dlg: MH.dlgIsOpen(), dlgText: MH.dlgIsOpen() ? document.querySelector('#dlg').textContent.slice(0, 200) : '', view: location.hash, qa: !!document.querySelector('[data-pjqa]') }; }); throw new Error(e.message + ' ' + JSON.stringify(why) + ' snack: ' + (await t.snackText())); }
+    catch (e) { const why = await page.evaluate((want) => { const a = document.activeElement; return { active: a ? a.tagName + '#' + a.id + '.' + a.className : null, dlg: MH.dlgIsOpen(), dlgText: MH.dlgIsOpen() ? document.querySelector('#dlg').textContent.slice(0, 200) : '', view: location.hash, qa: [...document.querySelectorAll('[data-pjqa]')].map((i) => i.id + '=' + JSON.stringify(i.value)).join(' '), want }; }, phases.Permits); throw new Error(e.message + ' ' + JSON.stringify(why) + ' snack: ' + (await t.snackText())); }
     await page.keyboard.type('Call the city planner');
     await page.keyboard.press('Enter');
     await until(async () => (await data()).pjTasks.some((x) => x.title === 'Call the city planner'), 'second quick-add task');

@@ -591,7 +591,7 @@ const A={
  pj_wzrow_del:d=>{const w=WZ_P;if(!w||!Array.isArray(w.v[d.k]))return;w.read();w.v[d.k].splice(+d.i,1);w.errs={};w.draw()},
  /* first-run checklist: open the right project and the right screen or wizard */
  pj_ob:d=>{const p=pickProj(d.v==='permit');if(!p)return A.pj_newproj();Object.assign(st,{page:'project',id:p.id,tchip:'all'});
-  if(d.v==='tasks'){st.tab='tasks';st.tview='list';go('projects');setTimeout(()=>{const i=MH.$('#main [data-pjqa]');if(i)i.focus();else taskDlg(null)},60)}
+  if(d.v==='tasks'){st.tab='tasks';st.tview='list';go('projects');setTimeout(()=>{const a=document.activeElement;if(a&&a!==document.body&&a.matches('input,textarea,select'))return;const i=MH.$('#main [data-pjqa]');if(i)i.focus();else taskDlg(null)},60)}
   else if(d.v==='budget'){st.tab='budget';go('projects');childDlg('budget')}
   else if(d.v==='permit'){st.tab='permits';go('projects');permitWizard(p).open()}
   else{st.tab='overview';go('projects');postWizard(p).open()}},
