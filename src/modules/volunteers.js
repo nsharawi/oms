@@ -56,7 +56,10 @@ function sync(){const a=LD(),p=LP();if(!a.data){/* keep the last data while a sa
  m.rec=new Set((d.vlRecognitions||[]).map(r=>r.volunteer.id+'|'+r.milestone));
  m.reqs=pd?pd.vlSignupRequests.map(q=>({id:q.id,sh:q.shift.id,name:q.name,email:q.email,ph:q.phone||'',waiver:!!q.waiver,minor:!!q.minor,gn:q.guardianName||'',ge:q.guardianEmail||'',at:new Date(q.createdAt)})):[];
  m.letters=pd?(pd.vlLetters||[]).map(l=>({id:l.id,v:l.volunteer.id,from:pISO(l.fromDate),to:pISO(l.toDate),h:l.hours,purpose:l.purpose,by:l.issuedBy||'',at:new Date(l.createdAt)})):[];
- cache={a:a.data,p:pd,m};M=m;return m}
+ const had=!!cache;cache={a:a.data,p:pd,m};M=m;
+ /* fresh data after a save: redraw the open dialog so it shows the change */
+ if(had&&st.redraw&&MH.$('#dlg').classList.contains('on')){const f=st.redraw;setTimeout(()=>{if(st.redraw===f&&MH.$('#dlg').classList.contains('on'))f()},0)}
+ return m}
 const myIds=()=>{const l=LM();return l.data?l.data.vlContacts.map(c=>c.volunteer.id):[]};
 
 /* ---------- derived data ---------- */
@@ -143,9 +146,7 @@ const PHA=(...a)=>{const h=a.filter(Boolean).join('');return h?`<div class="vl_p
 function view(){const a=LD();LP();LM();
  if(a.status==='error'&&!a.data)return'<div class="vl_root">'+deptHead(H1(t('mod_volunteers')),'go','departments')+MH.errorView(a.error,'vl_retry')+'</div>';
  if(!a.data)return'<div class="vl_root">'+deptHead(H1(t('mod_volunteers')),'go','departments')+MH.loadingView()+'</div>';
- const prev=M;sync();if(st.kiosk)setTimeout(kioskPaint,0);
- /* fresh data after a save: redraw the open dialog so it shows the change */
- if(M!==prev&&M!==EMPTY&&st.redraw&&MH.$('#dlg').classList.contains('on')){const f=st.redraw;setTimeout(()=>{if(st.redraw===f&&MH.$('#dlg').classList.contains('on'))f()},0)}
+ sync();if(st.kiosk)setTimeout(kioskPaint,0);
  if(st.page==='opp'&&opp(st.oppId))return oppPage();st.page='main';
  if(!TABS().includes(st.tab))st.tab='opps';
  const cnt={opps:M.opps.filter(o=>!o.arch).length,mine:M.shifts.filter(s=>upcoming(s)&&mySu(s)).length,ci:todayShifts().length,people:M.vols.length,teams:M.teams.length,hours:pend().length,rec:'',rep:''};
