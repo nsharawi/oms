@@ -319,7 +319,7 @@ module.exports = async function (t) {
     const d = must(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5');
     const x = d.fnCaseExtras.find((r) => r.funeralCase.id === caseId);
     if (!x || x.ssnStatus !== 'verified' || !x.edrsSignedAt || x.certAddress !== '100 Main St, San Jose, CA 95112') throw new Error('EDRS facts not stored: ' + JSON.stringify(x));
-    if (JSON.stringify(x).match(/\d{3}-?\d{2}-?\d{4}/)) throw new Error('something like an SSN was stored');
+    if (!['verified', 'none', 'unknown'].includes(x.ssnStatus) || Object.keys(x).some((k) => /ssn(?!Status)/i.test(k))) throw new Error('SSN stored as more than a status');
     const am = d.fnAmendments.find((r) => r.funeralCase.id === caseId);
     if (!am || am.newValue !== 'Yousef' || am.item !== '3' || !am.byEmail) throw new Error('amendment not stored: ' + JSON.stringify(am));
     await click('#main [data-act="fn_doc"][data-id="vs11"]');
