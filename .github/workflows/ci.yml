@@ -73,4 +73,8 @@ jobs:
         if: steps.cred.outputs.ok == 'true'
         env:
           PROJECT: "${{ vars.FIREBASE_PROJECT_ID || 'paltech-oms-app' }}"
-        run: npx firebase deploy --only hosting,dataconnect --non-interactive --force --project "$PROJECT"
+        run: |
+          # Bring the Cloud SQL tables in line with the schema first. Without --force, non-interactive
+          # migrate applies only non-destructive changes and aborts if any change would drop data.
+          npx firebase dataconnect:sql:migrate --non-interactive --project "$PROJECT"
+          npx firebase deploy --only hosting,dataconnect --non-interactive --force --project "$PROJECT"
