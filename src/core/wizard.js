@@ -57,7 +57,8 @@ function wizard(cfg){
    else body=`${s.sub?`<p class="t-body-m muted" style="margin:0 0 16px">${esc(s.sub)}</p>`:''}${errN?`<div class="si-err wz-err" role="alert">${ms('error')}<span>${t('wz_fix')}</span></div>`:''}<div class="form">${safe(()=>s.render(w.v,w.errs,w),'')}</div>`;
    foot=`${w.i>0?`<button class="btn text has-icon st" data-act="wzBack">${ms('arrow_back','flip')}${t('wz_back')}</button>`:''}<span style="flex:1"></span>${last?`<button class="btn filled st" data-act="wzFinish">${esc(R(cfg.finishLabel)||t('wz_finish'))}</button>`:`<button class="btn filled has-icon st wz-next" data-act="wzNext">${t('wz_next')}${ms('arrow_forward','flip')}</button>`}`;
    w.gen=openDlg(head(esc(w.title()))+`<div class="dlg-body wz">${stepper}<div class="wz-body" data-step="${esc(s.id)}">${body}</div></div><div class="dlg-foot wz-foot">${foot}</div>`,{onClose:w.closed});
-   if(errN)setTimeout(()=>{const e=$('#dlg .tf.err input,#dlg .tf.err select,#dlg .tf.err textarea');e&&e.focus()},60);
+   /* Focus the first field to fix, unless the person is already in a field of this dialog (see Pitfalls) */
+   if(errN){const g=w.gen;setTimeout(()=>{if(!dlgIsOpen()||dlgGen()!==g)return;const a=document.activeElement;if(a&&a.closest&&a.closest('#dlg')&&a.matches('input,textarea,select'))return;const e=$('#dlg .tf.err input,#dlg .tf.err select,#dlg .tf.err textarea');e&&e.focus()},60)}
    return w},
   next(){w.read();const S_=w.steps();const e=w.validate(S_[w.i]);if(e){w.errs=e;return w.draw()}w.errs={};w.i=Math.min(w.i+1,w.steps().length-1);w.draw();cfg.onStep&&safe(()=>cfg.onStep(w.steps()[w.i],w.v))},
   back(){w.read();w.errs={};w.i=Math.max(0,w.i-1);w.draw()},

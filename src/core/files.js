@@ -173,7 +173,7 @@ function scOpen(opt={}){Object.assign(SC,{on:true,view:'capture',pages:[],cur:-1
 const scSheetX=()=>{const el=scEl();if(!el)return false;const sh=el.querySelectorAll('.fl-sheet,.fl-sheet-scrim');sh.forEach(x=>x.remove());return sh.length>0};
 function scSheet(title,body,foot){const el=scEl();if(!el)return;scSheetX();
  el.insertAdjacentHTML('beforeend',`<div class="fl-sheet-scrim" data-act="fl_s_sheetx"></div><div class="fl-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dlg-head"><button class="icon-btn st" data-act="fl_s_sheetx" aria-label="${t('close')}">${ms('close')}</button><h2 class="t-title-l">${esc(title)}</h2></div><div class="dlg-body">${body}</div>${foot?`<div class="dlg-foot">${foot}</div>`:''}</div>`);
- setTimeout(()=>{const f=el.querySelector('.fl-sheet [data-autofocus]')||el.querySelector('.fl-sheet .dlg-head button');f&&f.focus()},30)}
+ setTimeout(()=>{const sh=el.querySelector('.fl-sheet');if(!sh||sh.contains(document.activeElement))return;const f=sh.querySelector('[data-autofocus]')||sh.querySelector('.dlg-head button');f&&f.focus()},30)}
 function scClose(cancelled=true){scStop();const cb=cancelled&&SC.on&&SC.opt.onCancel;SC.on=false;SC.pages=[];const el=scEl();if(el)el.remove();document.body.classList.remove('fl-scan-on');if(cb)safe(cb)}
 const scBar=(title,right='')=>`<div class="fl-sbar"><button class="icon-btn st" data-act="fl_s_close" aria-label="${t('close')}">${ms('close')}</button><div class="t-title-l grow">${esc(title)}</div>${right}</div>`;
 /* Full repaint of the scanner, used only when the structure changes (view, pages added, removed or moved). It keeps the
