@@ -104,3 +104,47 @@ The emulator cannot run in the agents' workspace (its download is blocked), so t
 3. Read results: `gh run view <id> -R nsharawi/oms --log | grep -E "PASS|FAIL|has errors|Cannot query|Errors:|\[sqlconnect\]|\[browser\]"`. Schema and connector compile errors appear under the step "Show SQL Connect emulator log on failure".
 4. To run only your module's tests in CI, the workflow passes `OMS_MODULE` from the branch name (`team/<key>` runs core plus your module).
 5. Before pushing, always run `python3 tools/build.py` and `node --check` on your JS files.
+
+## Files: documents for any module (`MH.files`)
+Core service (Files team): `src/core/files.js`, `dataconnect/schema/files.gql` (`FlFile`), connector `files`, Cloud Function `files` (`functions/files.js`).
+
+**Where bytes live.** Cloud Storage, `orgs/{orgId}/{module}/{fileId}`. `storage.rules` deny every client read and write, because Storage rules cannot read SQL Connect. All uploads, downloads and deletes go through the `files` function, which verifies the Firebase ID token, reads the caller's `Access` row with the Admin SDK, detects the real file type from the bytes, and writes an `AuditEvent` row.
+
+**Access** is checked on the module that owns the file:
+
+| Action | Needs |
+|---|---|
+| List or open a file | `view` |
+| Upload, rename | `edit` |
+| List or open a file marked sensitive | `edit` |
+| Delete, mark or unmark sensitive | `manage` |
+
+**Limits.** 20 MB per file. Allowed: PDF, JPEG, PNG, GIF, WebP, HEIC, Word/Excel/PowerPoint (`.docx .xlsx .pptx`, legacy `.doc .xls .ppt`), `.txt`, `.csv`. Macro-enabled Office files, HTML, SVG and executables are refused. The phone scanner makes up to 40 pages per PDF.
+
+**Module API** (all calls are scoped to the current organization):
+```js
+// An M3 "Files" card with Upload, Scan, the list, preview, download and (by level) rename / sensitive / delete.
+// Put the returned HTML in your view or a dialog; the card loads and repaints itself.
+MH.files.attach({module: 'funeral', entity: 'case', entityId: caseId,
+                 title: t('fn_docs'),       // optional, default "Files"
+                 sensitive: true,           // optional: new uploads are marked sensitive
+                 onChange: files => {} })   // optional: called with the list after each load
+await MH.files.list({module, entity, entityId})              // → [{id, name, type, size, pages, sensitive, source, createdAt}]
+await MH.files.upload({module, entity, entityId}, blob, {name, sensitive, source: 'upload'|'scan', progress: p => {}})
+                                                              // → {id, name, type, size, pages, sensitive}
+MH.files.refresh({module, entity, entityId})                  // reload a card after your own upload
+await MH.files.blob(fileId)                                   // → Blob (audited as file.view)
+MH.files.preview(fileId, {name, type})                        // preview dialog with Download
+await MH.files.download(fileId, name)                         // save to the device (audited as file.download)
+await MH.files.remove(fileId)                                 // manage only
+MH.files.scan({filter: 'color'|'gray'|'bw', name, onPdf: (blob, name, pages) => {}, onCancel})  // scanner → one PDF Blob
+await MH.files.pdfLib()                                       // pdf-lib 1.17.1, loaded on first use
+await MH.files.call('fax', '/status', {query, method, body, blob})  // call a Masjid Hub Cloud Function with the user's ID token
+```
+`entity` is a short word for the record type (`^[a-z][a-zA-Z0-9_-]{0,39}$`), `entityId` the record id (letters, digits, `_ . : -`, up to 100). Files stay when a record is deleted; delete them first if they must go.
+
+**Operations** (connector `files`): `FlListFiles`, `FlListSensitive`, `FlRecentPdfs`, `FlRename`, `FlSetSensitive`. **Function routes** (`files`): `POST /upload`, `GET /download`, `POST /delete`. Audit actions: `file.upload`, `file.view`, `file.download`, `file.rename`, `file.sensitive.on|off`, `file.delete`.
+
+**Documents library.** The optional module `files` ("Documents", off by default) is the organization's own file cabinet (`entity: 'library', entityId: 'org'`). Its `Access` key `files` also covers those files.
+
+**Fax module** (`fax`, prefix `Fx`, optional, off by default): sends PDFs through Telnyx Programmable Fax with a bilingual cover sheet, receives faxes into the organization's Received list, and keeps a log and monthly page counts. Secrets `TELNYX_API_KEY` and `TELNYX_PUBLIC_KEY` live in Secret Manager. Until the key is added, the module saves drafts only and says so.

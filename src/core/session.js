@@ -37,7 +37,7 @@ Object.assign(T.ar,{
 const SESSION={ready:false,user:null,orgs:[],org:null,levels:{},invites:[],mods:{},err:null,siState:'start',siEmail:'',siError:''};
 let FBX=null;
 const LV={view:1,edit:2,manage:3};
-const ACCESS_MODULES=['admin','events','giving','people','religious','facility','education','volunteers','funeral','finance','dawah','family','board','staff','vendors','projects'];
+const ACCESS_MODULES=['admin','events','giving','people','religious','facility','education','volunteers','funeral','finance','dawah','family','board','staff','vendors','projects','files','fax'];
 const can=(module,need='view')=>{const l=SESSION.levels[module];return !!l&&LV[l]>=LV[need]};
 const isLocal=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const isPlatformAdmin=()=>{const u=SESSION.user;return !!(u&&u.emailVerified&&/@paltechz\.com$/i.test(u.email||''))};
@@ -68,7 +68,8 @@ function normErr(e){
  const m=msg.match(/^(?:.*?:\s)?([A-Z][^:]{8,200})$/);const human=m?m[1]:'';
  return {__norm:true,kind,message:human&&kind!=='offline'?human:t(kind==='offline'?'offline':kind==='perm'?'permErr':'genericErr'),raw:msg,code}}
 /* Which connector an operation lives in: its module prefix (EvListEvents → events); anything else is core ('oms'). */
-const OP_CONNECTOR={Ev:'events',Gv:'giving',Pp:'people',Rl:'religious',Fc:'facility',Ed:'education',Vl:'volunteers',Fn:'funeral',Fi:'finance',Dw:'dawah',Fm:'family',Bd:'board',St:'staff',Vn:'vendors',Pj:'projects'};
+const OP_CONNECTOR={Ev:'events',Gv:'giving',Pp:'people',Rl:'religious',Fc:'facility',Ed:'education',Vl:'volunteers',Fn:'funeral',Fi:'finance',Dw:'dawah',Fm:'family',Bd:'board',St:'staff',Vn:'vendors',Pj:'projects',
+ Fl:'files',Fx:'fax'}; // Files team: documents service and Fax module
 const dcFor=name=>FBX.dcOf(/^[A-Z][a-z][A-Z]/.test(name)&&OP_CONNECTOR[name.slice(0,2)]||'oms');
 const db={
  async q(name,vars={},opts={}){if(!FBX)throw normErr({code:'cfg',message:'not ready'});const v=opts.org===false||!SESSION.org||'orgId' in vars?vars:{...vars,orgId:SESSION.org.id};

@@ -91,7 +91,7 @@ query Members($orgId: UUID!) @auth(level: USER) {
 }
 
 mutation InviteMember($orgId: UUID!, $email: String!, $module: String!, $level: String!)
-  @auth(expr: "vars.level in ['view', 'edit', 'manage'] && vars.module in ['admin', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral', 'finance', 'dawah', 'family', 'board', 'staff', 'vendors', 'projects']")
+  @auth(expr: "vars.level in ['view', 'edit', 'manage'] && vars.module in ['admin', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral', 'finance', 'dawah', 'family', 'board', 'staff', 'vendors', 'projects', 'files', 'fax']")
   @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
@@ -114,7 +114,7 @@ mutation CancelInvite($orgId: UUID!, $email: String!, $module: String!) @auth(le
 }
 
 mutation SetAccess($orgId: UUID!, $userUid: String!, $module: String!, $level: String!, $email: String)
-  @auth(expr: "vars.level in ['view', 'edit', 'manage'] && vars.module in ['admin', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral', 'finance', 'dawah', 'family', 'board', 'staff', 'vendors', 'projects']")
+  @auth(expr: "vars.level in ['view', 'edit', 'manage'] && vars.module in ['admin', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral', 'finance', 'dawah', 'family', 'board', 'staff', 'vendors', 'projects', 'files', 'fax']")
   @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})

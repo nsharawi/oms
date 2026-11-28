@@ -1,0 +1,103 @@
+# ───────────────────────── Fax connector (prefix Fx) ─────────────────────────
+# Drafts, settings and the fax log. Submitting to Telnyx, webhooks and inbound faxes are handled by the
+# `fax` Cloud Function (functions/fax.js), which writes status changes with the Admin SDK.
+
+query FxData($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "fax"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Fax") { level }
+  fxConfig(key: {orgId: $orgId}) { faxNumber connectionId senderName senderNameAr senderPhone updatedAt }
+  fxFaxes(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 500) {
+    id direction status toNumber fromNumber recipientName subject note coverSheet pages failureReason attempts
+    queuedAt finishedAt readAt createdAt createdByEmail
+    file { id name size pages type }
+    sourceFile { id name module entity entityId }
+  }
+}
+
+query FxEvents($orgId: UUID!, $faxId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "fax"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Fax") { level }
+  fxEvents(where: {orgId: {eq: $orgId}, faxId: {eq: $faxId}}, orderBy: [{occurredAt: ASC}], limit: 100) {
+    id eventType status detail occurredAt
+  }
+}
+
+mutation FxCreateDraft($orgId: UUID!, $toNumber: String!, $recipientName: String, $subject: String, $note: String, $coverSheet: Boolean!, $sourceFileId: UUID)
+  @auth(expr: "size(auth.uid) > 0 && vars.toNumber.matches('^[+][1-9][0-9]{6,14}$') && (!has(vars.note) || vars.note == null || size(vars.note) <= 1500)") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "fax"})
+      @check(expr: "this != null", message: "You do not have access to Fax") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Fax to prepare a fax")
+    }
+  }
+  fxFax_insert(data: {orgId: $orgId, direction: "outbound", status: "draft", toNumber: $toNumber, recipientName: $recipientName, subject: $subject, note: $note, coverSheet: $coverSheet, sourceFileId: $sourceFileId, createdByEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "fax", action: "fax.draft", entity: "fax", entityId_expr: "response.fxFax_insert.id", summary: $toNumber, actorEmail_expr: "auth.token.email"})
+}
+
+# Attach the final PDF (cover sheet + document) to a draft. The file must be an active Fax file of this organization.
+mutation FxSetDocument($orgId: UUID!, $id: UUID!, $fileId: UUID!, $pages: Int) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "fax"})
+      @check(expr: "this != null", message: "You do not have access to Fax") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Fax to prepare a fax")
+    }
+    fxFaxes(where: {id: {eq: $id}, orgId: {eq: $orgId}, direction: {eq: "outbound"}, status: {in: ["draft", "failed"]}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "Only drafts and failed faxes can change their document") { id }
+    flFiles(where: {id: {eq: $fileId}, orgId: {eq: $orgId}, module: {eq: "fax"}, status: {eq: "active"}, type: {eq: "application/pdf"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "Choose a PDF that was uploaded for this fax") { id }
+  }
+  fxFax_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, direction: {eq: "outbound"}, status: {in: ["draft", "failed"]}}}, data: {fileId: $fileId, pages: $pages, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "fax", action: "fax.document", entity: "fax", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FxDeleteDraft($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "fax"})
+      @check(expr: "this != null", message: "You do not have access to Fax") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Fax to delete a draft")
+    }
+    fxFaxes(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}}, limit: 1)
+      @check(expr: "this.size() == 1", message: "Only drafts can be deleted") { id }
+  }
+  fxFax_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}})
+  auditEvent_insert(data: {orgId: $orgId, module: "fax", action: "fax.draft.delete", entity: "fax", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FxMarkRead($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "fax"})
+      @check(expr: "this != null", message: "You do not have access to Fax") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Fax to mark faxes as read")
+    }
+  }
+  fxFax_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, direction: {eq: "inbound"}}}, data: {readAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "fax", action: "fax.read", entity: "fax", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
+}
+
+mutation FxSaveSettings($orgId: UUID!, $faxNumber: String, $connectionId: String, $senderName: String, $senderNameAr: String, $senderPhone: String)
+  @auth(expr: "size(auth.uid) > 0 && (!has(vars.faxNumber) || vars.faxNumber == null || vars.faxNumber.matches('^[+][1-9][0-9]{6,14}$')) && (!has(vars.connectionId) || vars.connectionId == null || vars.connectionId.matches('^[A-Za-z0-9_-]{1,64}$'))")
+  @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "fax"})
+      @check(expr: "this != null", message: "You do not have access to Fax") {
+      level @check(expr: "this == 'manage'", message: "You need Manage access to Fax to change fax settings")
+    }
+  }
+  fxConfig_upsert(data: {orgId: $orgId, faxNumber: $faxNumber, connectionId: $connectionId, senderName: $senderName, senderNameAr: $senderNameAr, senderPhone: $senderPhone, updatedAt_expr: "request.time", updatedBy_expr: "auth.uid"})
+  auditEvent_insert(data: {orgId: $orgId, module: "fax", action: "fax.settings", entity: "settings", summary: $faxNumber, actorEmail_expr: "auth.token.email"})
+}
+
+# Demo organizations only: fictional log entries (no documents are stored, nothing is sent).
+mutation FxSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  f1: fxFax_insert(data: {orgId: $orgId, direction: "outbound", status: "delivered", toNumber: "+14085550188", recipientName: "County Health Department", subject: "Food handler permit renewal", coverSheet: true, pages: 3, attempts: 1, queuedAt_expr: "request.time", finishedAt_expr: "request.time", createdByEmail: "office@example.org"})
+  f2: fxFax_insert(data: {orgId: $orgId, direction: "outbound", status: "failed", toNumber: "+14085550199", recipientName: "Valley Insurance Brokers", subject: "Certificate of insurance request", coverSheet: true, pages: 2, attempts: 1, failureReason: "user_busy", queuedAt_expr: "request.time", finishedAt_expr: "request.time", createdByEmail: "office@example.org"})
+  f3: fxFax_insert(data: {orgId: $orgId, direction: "inbound", status: "received", fromNumber: "+16505550142", toNumber: "+14085550100", pages: 1, finishedAt_expr: "request.time", createdBy: "system:telnyx"})
+  auditEvent_insert(data: {orgId: $orgId, module: "fax", action: "seed.demo", entity: "fax", summary: "Sample faxes", actorEmail_expr: "auth.token.email"})
+}

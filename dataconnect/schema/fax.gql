@@ -1,0 +1,69 @@
+# ───────────────────────── Fax (prefix Fx): optional module on Telnyx Programmable Fax ─────────────────────────
+# Sending and receiving run in the `fax` Cloud Function (functions/fax.js). The Telnyx API key and webhook
+# public key are Secret Manager secrets (TELNYX_API_KEY, TELNYX_PUBLIC_KEY), never stored here.
+#
+# Status sets:
+#   FxFax.direction  outbound | inbound
+#   FxFax.status     draft     saved, not submitted (also every fax while Telnyx is not connected)
+#                    queued    accepted by Telnyx (fax.queued / fax.media.processed)
+#                    sending   fax.sending.started
+#                    delivered fax.delivered (pages = page_count)
+#                    failed    fax.failed (failureReason = Telnyx failure_reason) or Telnyx refused the request
+#                    received  inbound fax stored (fax.received)
+#   FxEvent.eventType  the Telnyx event_type, or "submitted" / "rejected" written by the function
+
+# One row per organization: its Telnyx fax number and the Telnyx Fax Application (connection) it uses.
+type FxConfig @table(key: ["org"]) {
+  org: Org!
+  faxNumber: String @unique
+  connectionId: String
+  senderName: String
+  senderNameAr: String
+  senderPhone: String
+  updatedAt: Timestamp! @default(expr: "request.time")
+  updatedBy: String! @default(expr: "auth.uid")
+}
+
+type FxFax @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  direction: String!
+  status: String!
+  toNumber: String
+  fromNumber: String
+  recipientName: String
+  subject: String
+  note: String
+  coverSheet: Boolean! @default(value: true)
+  # The PDF that is (or was) transmitted: cover sheet + document for outbound, the received PDF for inbound.
+  file: FlFile
+  # The document the sender picked (before the cover sheet was added).
+  sourceFile: FlFile
+  pages: Int
+  telnyxId: String @unique
+  failureReason: String
+  attempts: Int! @default(value: 0)
+  # Short-lived capability for Telnyx to fetch the PDF: SHA-256 of a random token, never the token itself.
+  mediaTokenHash: String @unique
+  mediaTokenExpires: Timestamp
+  queuedAt: Timestamp
+  finishedAt: Timestamp
+  readAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  createdByEmail: String
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Status history from Telnyx webhooks. telnyxEventId makes webhook handling idempotent (Telnyx may resend).
+type FxEvent @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fax: FxFax!
+  eventType: String!
+  telnyxEventId: String @unique
+  status: String
+  detail: String
+  occurredAt: Timestamp! @default(expr: "request.time")
+  createdAt: Timestamp! @default(expr: "request.time")
+}
