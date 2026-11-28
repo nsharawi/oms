@@ -10,14 +10,10 @@ const VIEWS={dash:()=>vDash(),req:()=>vReq(),wo:()=>vWO(),my:()=>vMy(),pm:()=>vP
 let hydratedFrom=null;
 const load=()=>MH.loader('facility.all',()=>MH.db.q('FcLoad',{}));
 function ready(){const l=load();if(l.data&&l.data!==hydratedFrom){hydratedFrom=l.data;try{hydrate(l.data)}catch(e){console.error('[facility] hydrate',e)}
-  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)redrawKeep(st.dlgFn)},0)}
- if(!wfT)wfT=setTimeout(paintWf,0);return l}
+  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)redrawKeep(st.dlgFn)},0)} return l}
 /* a background redraw of an open record dialog keeps what the person was typing (fields marked data-keep, and form fields) */
 function redrawKeep(fn){const keep=[...document.querySelectorAll('#dlg [data-keep]')].map(e=>[e.id,e.value]);if(document.querySelector('#dlg [data-f]'))grab();fn();
  keep.forEach(([id,val])=>{const e=document.getElementById(id);if(e&&e.closest('#dlg')&&val!==''&&e.value!==val)e.value=val})}
-/* workflow cards inside a dialog load on their own; repaint them in place when their data arrives (they hold no inputs) */
-let wfT=0;function paintWf(){wfT=0;document.querySelectorAll('#dlg.on .fc_wfbox').forEach(el=>{let o;try{o=JSON.parse(el.dataset.wf)}catch(e){return}const h=MH.workflowCard(o);if(el.__h!==h){el.__h=h;el.innerHTML=h}})}
-const wfBox=o=>`<div class="fc_wfbox" data-wf="${esc(JSON.stringify(o))}">${MH.workflowCard(o)}</div>`;
 const filesCard=(entity,id,title,sensitive)=>MH.files.attach({module:'facility',entity,entityId:id,title,sensitive:!!sensitive,onChange:entity==='workorder'?(l=>{st.fileN[id]=l.length}):undefined});
 function view(){const l=ready();
  if(!l.data)return MH.deptHead(tt('mod'))+(l.status==='error'?MH.errorView(l.error,'fc_reload'):MH.loadingView());

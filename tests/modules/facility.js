@@ -40,6 +40,16 @@ module.exports = async function (t) {
   };
   const until = async (fn, what, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const r = await fn(); if (r) return r; await page.waitForTimeout(250); } throw new Error('timeout: ' + what); };
   const fire = (name, data = {}) => page.evaluate(([n, d]) => { const b = document.createElement('button'); b.dataset.act = n; Object.assign(b.dataset, d); document.body.appendChild(b); b.click(); b.remove(); }, [name, data]);
+  const wfRepaintsInDlg = async (module, entity, entityId, title) => {
+    const d = await t.q('WfDefs', { orgId: t.orgId }); if (!d.ok) throw new Error('WfDefs: ' + d.error);
+    const w = d.data.wfWorkflows.find((x) => x.module === module && x.active && (!x.entity || x.entity === entity) && d.data.wfStatuses.some((s) => s.workflow.id === x.id && s.isStart));
+    if (!w) throw new Error('no workflow to start for ' + module + '/' + entity);
+    const r = await t.m('WfStart', { orgId: t.orgId, workflowId: w.id, module, entity, entityId: String(entityId), entityLabel: title, title, dueOn: null, sensitive: false });
+    if (!r.ok) throw new Error('WfStart: ' + r.error);
+    await page.evaluate(() => MH.refresh('wf.'));
+    const t0 = Date.now();
+    while (!(await t.dlgText()).includes(title)) { if (Date.now() - t0 > 20000) throw new Error('the workflow card in the open dialog did not repaint with ' + title); await page.waitForTimeout(250); }
+  };
   const localDay = (n) => page.evaluate((k) => { const d = new Date(); d.setDate(d.getDate() + k); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, n);
   const next = () => act('#dlg [data-act="wzNext"]');
   let woId = null, roomId = null;
@@ -186,6 +196,7 @@ module.exports = async function (t) {
     await fire('wfOpenRecord', { m: 'facility', e: 'workorder', id: woId });
     await waitDlg(/WO-0001.*Photos and documents/);
     await waitDlg(/Workflow.*Start workflow/);
+    await wfRepaintsInDlg('facility', 'workorder', woId, 'Started from another tab');
     await act('#dlg [data-act="wfStartFor"]');
     await waitDlg(/Facility repair request/);
     await t.shot('02b-wo-workflow');

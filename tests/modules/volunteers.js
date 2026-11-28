@@ -1,5 +1,15 @@
 /* Volunteers module end-to-end test (run by tests/run.js). */
 module.exports = async function (t) {
+  const wfRepaintsInDlg = async (module, entity, entityId, title) => {
+    const d = await t.q('WfDefs', { orgId: t.orgId }); if (!d.ok) throw new Error('WfDefs: ' + d.error);
+    const w = d.data.wfWorkflows.find((x) => x.module === module && x.active && (!x.entity || x.entity === entity) && d.data.wfStatuses.some((s) => s.workflow.id === x.id && s.isStart));
+    if (!w) throw new Error('no workflow to start for ' + module + '/' + entity);
+    const r = await t.m('WfStart', { orgId: t.orgId, workflowId: w.id, module, entity, entityId: String(entityId), entityLabel: title, title, dueOn: null, sensitive: false });
+    if (!r.ok) throw new Error('WfStart: ' + r.error);
+    await page.evaluate(() => MH.refresh('wf.'));
+    const t0 = Date.now();
+    while (!(await t.dlgText()).includes(title)) { if (Date.now() - t0 > 20000) throw new Error('the workflow card in the open dialog did not repaint with ' + title); await page.waitForTimeout(250); }
+  };
   const { page } = t;
   const click = async (sel) => {
     await page.waitForSelector(sel, { state: 'visible', timeout: 15000 });
@@ -540,6 +550,7 @@ module.exports = async function (t) {
     await page.fill('#vl_pq', '');
     await click(`[data-act="vl_vol"][data-id="${volId}"]`);
     await page.waitForSelector('#dlg .wf-rec [data-act="wfStartFor"]', { timeout: 20000 });
+    await wfRepaintsInDlg('volunteers', 'volunteer', volId, 'Started from another tab');
     await t.shot('profile-workflow-files');
     await page.evaluate(() => MH.closeDlg());
   });
@@ -592,5 +603,7 @@ module.exports = async function (t) {
     const d = await t.q('VlData', { orgId: t.otherOrgId });
     if (!d.ok || d.data.vlVolunteers.length < 5 || d.data.vlShifts.length < 5) throw new Error('seed data missing');
     if (!d.data.vlConfig || d.data.vlTrainings.length < 2 || !d.data.vlSignups.some((x) => x.status === 'wait')) throw new Error('wave 2 sample data missing');
+    const again = await t.m('VlSeedDemo', { orgId: t.otherOrgId });
+    if (again.ok || !/already/i.test(again.error)) throw new Error('a second seed should say the sample data is already there: ' + (again.ok ? 'it was allowed' : again.error));
   });
 };

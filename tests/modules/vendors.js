@@ -421,5 +421,7 @@ module.exports = async function (t) {
     if (!s.ok) throw new Error('seed failed: ' + s.error);
     const d = await data(t.otherOrgId);
     if (d.vnVendors.length < 5 || d.vnOrders.length < 2 || d.vnRequests.length < 4) throw new Error('seed data missing');
+    const again = await t.m('VnSeedDemo', { orgId: t.otherOrgId });
+    if (again.ok || !/already/i.test(again.error)) throw new Error('a second seed should say the sample data is already there: ' + (again.ok ? 'it was allowed' : again.error));
   });
 };

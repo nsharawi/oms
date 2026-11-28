@@ -48,7 +48,7 @@ function woDlg(id){const w=wo(id);if(!w)return;const a=asset(w.asset),done=w.ste
   ${w.ven&&canE()?`<div class="fc_inl"><label class="tf fc_num"><input id="fc_vc" type="number" min="0" inputmode="decimal" value="${w.vcost||''}" data-id="${w.id}"><span class="lbl">${et('vendorCost')}</span></label></div>`:''}
   <div class="total-row fc_mt"><span class="t-title-s">${et('woCost')}</span><b class="num">${m2(woCost(w))}</b></div>
   ${w.sign?`<div class="fc_sign">${ms('verified')}<div><div class="t-title-s">${esc(tt('signed',{n:whoN(w.sign.by),d:fDay(w.sign.at)}))}</div>${w.sign.note?`<div class="t-body-m">${esc(tx(w.sign.note))}</div>`:''}</div></div>`:''}
-  ${wfBox({module:'facility',entity:'workorder',entityId:w.id,entityLabel:code(w)+' '+tx(w.title)})}
+  ${MH.workflowCard({module:'facility',entity:'workorder',entityId:w.id,entityLabel:code(w)+' '+tx(w.title)})}
   <div class="divider"></div><div class="t-title-m">${et('activity')}</div>
   <div class="fc_log">${w.log.slice().reverse().map(g=>`<div class="fc_lg"><span class="lead ${g.k==='comment'?'pri':'lo'} fc_smic">${ms({create:'add_circle',status:'sync_alt',assign:'person',comment:'chat',merge:'merge',time:'timer',part:'build'}[g.k]||'info')}</span><div><div class="t-body-m"><b>${esc(byN(g.by))}</b> · <span class="muted">${esc(fDT(g.at))}</span></div><div class="t-body-m${g.k==='comment'?'':' muted'}">${esc(logTxt(g))}</div></div></div>`).join('')}</div>
   ${canE()?`<div class="fc_cmt"><label class="tf ${st.cmErr?'err':''}"><textarea id="fc_cm" data-keep rows="2" placeholder=" "></textarea><span class="lbl">${et('comment')}</span>${st.cmErr?`<span class="help">${et('eComment')}</span>`:''}</label>${btn('tonal','fc_cmt',tt('post'),'send',{id:w.id})}</div>`:''}

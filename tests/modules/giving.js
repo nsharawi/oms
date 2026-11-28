@@ -1,5 +1,15 @@
 /* Giving module end-to-end test: real SQL Connect data, access rules and the public donation intent. */
 module.exports = async function (t) {
+  const wfRepaintsInDlg = async (module, entity, entityId, title) => {
+    const d = await t.q('WfDefs', { orgId: t.orgId }); if (!d.ok) throw new Error('WfDefs: ' + d.error);
+    const w = d.data.wfWorkflows.find((x) => x.module === module && x.active && (!x.entity || x.entity === entity) && d.data.wfStatuses.some((s) => s.workflow.id === x.id && s.isStart));
+    if (!w) throw new Error('no workflow to start for ' + module + '/' + entity);
+    const r = await t.m('WfStart', { orgId: t.orgId, workflowId: w.id, module, entity, entityId: String(entityId), entityLabel: title, title, dueOn: null, sensitive: false });
+    if (!r.ok) throw new Error('WfStart: ' + r.error);
+    await page.evaluate(() => MH.refresh('wf.'));
+    const t0 = Date.now();
+    while (!(await t.dlgText()).includes(title)) { if (Date.now() - t0 > 20000) throw new Error('the workflow card in the open dialog did not repaint with ' + title); await page.waitForTimeout(250); }
+  };
   const { page } = t;
   const dlg = async () => ((await page.textContent('#dlg')) || '').replace(/\s+/g, ' ');
   const waitDlg = async (re, ms = 15000) => {
@@ -177,6 +187,7 @@ module.exports = async function (t) {
     await waitDlg(/Gifts in this deposit.*Bilal Rashid.*Deposit slip and count sheet/);
     if (!(await page.$('#dlg .fl-card'))) throw new Error('files card missing on the deposit');
     await poll(async () => !!(await page.$('#dlg .wf-rec')), 'workflow card missing on the deposit');
+    await wfRepaintsInDlg('giving', 'batch', b.id, 'Started from another tab');
     await t.shot('04c-deposit');
     await page.click('#dlg .dlg-head [data-act="closeDlg"]');
     await waitClosed();

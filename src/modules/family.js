@@ -157,7 +157,7 @@ function casePage(c){const n=next(c);const mar=c.kind==='marriage';
  const cards=mar?marriageCards(c):divorceCards(c);
  return `<div class="fm_root">${deptHead(H1(esc(title(c))),'fm_back','')}
  <div class="t-body-m muted fm_meta">${esc(t(mar?'fm_kindM':'fm_kindD'))} · ${esc(t('fm_openedOn',{d:fDay(c.opened)}))}${c.coord?' · '+esc(t('fm_coordX',{n:c.coord})):''}${c.screenedAt?' · '+esc(t('fm_screenedOn',{d:fDay(c.screenedAt)})):''}</div>
- ${top}<div class="fm_grid">${cards}${apptCard(c)}${refCard(c)}${notesCard(c)}${filesCard(c)}${MH.workflowCard({module:'family',entity:c.kind,entityId:c.id,entityLabel:wfLabel(c)})}</div>
+ ${top}<div class="fm_grid">${cards}${apptCard(c)}${refCard(c)}${notesCard(c)}${filesCard(c)}${MH.workflowCard({module:'family',entity:c.kind,entityId:c.id,entityLabel:wfLabel(c),sensitive:true})}</div>
  <div class="btn-row fm_end">${statusBtns}${canE()&&isOpen(c)?BT('text','fm_status',t('fm_withdraw'),{id:c.id,v:'withdrawn'}):''}${canM()?BT('text','fm_del',t('fm_delete'),{id:c.id},'delete'):''}</div></div>`}
 
 /* "Finish the nikah" wizard is offered once the file is screened and, where the masjid requires it, the license is recorded */

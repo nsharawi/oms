@@ -1,5 +1,15 @@
 /* Finance module end-to-end test (run by tests/run.js). */
 module.exports = async function (t) {
+  const wfRepaintsInDlg = async (module, entity, entityId, title) => {
+    const d = await t.q('WfDefs', { orgId: t.orgId }); if (!d.ok) throw new Error('WfDefs: ' + d.error);
+    const w = d.data.wfWorkflows.find((x) => x.module === module && x.active && (!x.entity || x.entity === entity) && d.data.wfStatuses.some((s) => s.workflow.id === x.id && s.isStart));
+    if (!w) throw new Error('no workflow to start for ' + module + '/' + entity);
+    const r = await t.m('WfStart', { orgId: t.orgId, workflowId: w.id, module, entity, entityId: String(entityId), entityLabel: title, title, dueOn: null, sensitive: false });
+    if (!r.ok) throw new Error('WfStart: ' + r.error);
+    await page.evaluate(() => MH.refresh('wf.'));
+    const t0 = Date.now();
+    while (!(await t.dlgText()).includes(title)) { if (Date.now() - t0 > 20000) throw new Error('the workflow card in the open dialog did not repaint with ' + title); await page.waitForTimeout(250); }
+  };
   const { page } = t;
   const click = async (sel) => {
     await page.waitForSelector(sel, { state: 'visible', timeout: 15000 });
@@ -310,9 +320,12 @@ module.exports = async function (t) {
   await step('workflow and files cards on finance records', async () => {
     const w = await t.m('WfCreateWorkflow', { sensitive: false, name: 'Finance review test', description: 'Card test', module: 'finance', entity: '', template: '' });
     if (!w.ok) throw new Error('WfCreateWorkflow: ' + w.error);
+    const ws = await t.m('WfAddStatus', { workflowId: w.data.wfWorkflow_insert.id, name: 'To review', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
+    if (!ws.ok) throw new Error('WfAddStatus: ' + ws.error);
     await page.evaluate(() => { MH.invalidate('wf.'); });
     await act('fi_bill', { id: bigBill.id });
     await page.waitForSelector('#dlg .wf-rec', { timeout: 20000 });
+    await wfRepaintsInDlg('finance', 'bill', bigBill.id, 'Started from another tab');
     await page.waitForSelector('#dlg .fl-card', { timeout: 15000 });
     await t.shot('bill-cards');
     await page.evaluate(() => MH.closeDlg());
@@ -464,6 +477,8 @@ module.exports = async function (t) {
     if (!s.ok) throw new Error('seed failed: ' + s.error);
     const d = await data(t.otherOrgId);
     if (d.fiJournals.length < 10 || d.fiBills.length < 3 || d.fiBudgetLines.length < 10) throw new Error('seed data missing');
+    const again = await t.m('FiSeedDemo', { orgId: t.otherOrgId });
+    if (again.ok || !/already/i.test(again.error)) throw new Error('a second seed should say the sample data is already there: ' + (again.ok ? 'it was allowed' : again.error));
     const tb = d.fiLines.filter((l) => l.posted).reduce((s, l) => s + l.debit - l.credit, 0);
     if (tb !== 0) throw new Error('seeded ledger does not balance: ' + tb);
   });
