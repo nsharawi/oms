@@ -149,7 +149,13 @@ module.exports = async function (t) {
     expect((await list()).some((f) => f.id === bylawsId), 'file deleted by a forged call');
   });
 
+  const cleanUi = async () => {
+    await ev(() => { const el = document.getElementById('fl_scan'); if (el) el.remove(); document.body.classList.remove('fl-scan-on'); if (document.getElementById('dlg').classList.contains('on')) MH.closeDlg(); if (MH.lang === 'ar') { const b = document.createElement('button'); b.dataset.act = 'toggleLang'; document.body.appendChild(b); b.click(); b.remove(); } });
+    await page.setViewportSize({ width: 1366, height: 860 });
+  };
+  const scanState = () => ev(() => { const el = document.getElementById('fl_scan'); return (el ? el.innerText.replace(/\s+/g, ' ').slice(0, 300) : '(scanner closed)') + ' | snackbar: ' + document.getElementById('snack').innerText; });
   await step('scan two pages with the phone scanner at 400px, reorder, and save one PDF', async () => {
+   try {
     await page.setViewportSize({ width: 400, height: 860 });
     await page.click('.fl-card [data-act="fl_scan"]');
     await page.waitForSelector('#fl_scan [data-sc-in="pick"]', { state: 'attached', timeout: 15000 });
@@ -157,7 +163,7 @@ module.exports = async function (t) {
     await page.setInputFiles('#fl_scan [data-sc-in="pick"]', [
       { name: 'p1.png', mimeType: 'image/png', buffer: Buffer.from(await mk('#000'), 'base64') },
       { name: 'p2.png', mimeType: 'image/png', buffer: Buffer.from(await mk('#c00'), 'base64') }]);
-    await page.waitForSelector('#fl_scan .fl-pg[data-act="fl_s_page"]:nth-child(2) img', { timeout: 20000 });
+    try { await page.waitForSelector('#fl_scan .fl-pg[data-act="fl_s_page"]:nth-child(2) img', { timeout: 20000 }); } catch (e) { throw new Error('pages did not appear: ' + await scanState()); }
     await t.shot('scan-review-400');
     await page.click('#fl_scan [data-act="fl_s_page"][data-i="1"]');
     await page.click('#dlg [data-act="fl_s_up"]');
@@ -168,21 +174,24 @@ module.exports = async function (t) {
     const f = await waitFile('Signed lease.pdf');
     await t.waitText(/Signed lease\.pdf/, 20000);
     expect(f && f.source === 'scan' && f.pages === 2, 'scan metadata wrong ' + JSON.stringify(f));
+   } finally { await cleanUi(); }
   });
 
   await step('Arabic (RTL) Files card and scanner at 400px', async () => {
+   try {
+    await page.setViewportSize({ width: 400, height: 860 });
     await page.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'toggleLang'; document.body.appendChild(b); b.click(); b.remove(); });
     await t.waitText(/ملفات المؤسسة/);
     expect((await page.getAttribute('html', 'dir')) === 'rtl', 'not RTL');
+    const over = await ev(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(!over, 'horizontal overflow at 400px in Arabic');
     await t.shot('files-ar-400');
     await page.click('.fl-card [data-act="fl_scan"]');
     await page.waitForSelector('#fl_scan', { timeout: 10000 });
     await t.shot('scan-ar-400');
     await page.click('#fl_scan [data-act="fl_s_close"]');
-    await page.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'toggleLang'; document.body.appendChild(b); b.click(); b.remove(); });
-    await page.setViewportSize({ width: 1366, height: 860 });
-    const over = await ev(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-    expect(!over, 'horizontal overflow');
+    await page.waitForSelector('#fl_scan', { state: 'detached', timeout: 10000 });
+   } finally { await cleanUi(); }
   });
 
   await step('view-only user: lists and opens files, cannot upload, rename, delete or open sensitive files', async () => {
