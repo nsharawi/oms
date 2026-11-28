@@ -34,7 +34,7 @@ const LG=()=>canM()?MH.loader('staff.manage',()=>MH.db.q('StManage',{})):null;
 const LME=()=>MH.loader('staff.me',()=>MH.db.q('StMe',{}));
 const wkStart=()=>{const d=today();return addD(d,-d.getDay()+st.wk*7)};
 const LS=()=>{const a=wkStart(),b=addD(a,7);return MH.loader('staff.shifts.'+iso(a),()=>MH.db.q('StShifts',{from:a.toISOString(),to:b.toISOString()}))};
-const EMPTY={staff:[],pols:[],appr:[],ctypes:[],ec:{},tasks:[],reqs:[],entries:[],creds:[],docs:[],tpls:[],items:[],cons:[],cks:[],pay:{},me:null,mine:[],myEnt:[],myCreds:[],team:[],teamEnt:[],teamTaken:[],priv:false,mg:false};
+const EMPTY={staff:[],pols:[],appr:[],ctypes:[],ec:{},tasks:[],reqs:[],entries:[],creds:[],docs:[],tpls:[],items:[],cons:[],cks:[],pay:{},me:null,mine:[],myEnt:[],myCreds:[],team:[],priv:false,mg:false};
 let M=EMPTY;
 const reqOf=r=>({id:r.id,s:r.staff.id,p:r.policy?r.policy.id:null,a:pISO(r.startDate),b:pISO(r.endDate),h:r.hours||0,note:r.note||'',status:r.status||'approved',dnote:r.decisionNote||'',by:r.decidedBy||'',at:r.createdAt?new Date(r.createdAt):null});
 const entOf=e=>({id:e.id,s:e.staff.id,p:e.policy.id,kind:e.kind,h:e.hours,wh:e.workedHours||null,on:pISO(e.onDate),note:e.note||''});
@@ -42,7 +42,8 @@ function sync(){const a=LD(),p=LP(),g=LG(),me=LME();if(!a.data){M=EMPTY;return n
  const pd=p&&p.data,gd=g&&g.data,md=me.data;
  if(cache&&cache.a===a.data&&cache.p===pd&&cache.g===gd&&cache.me===md){M=cache.m;return M}
  const d=a.data,m={priv:!!pd,mg:!!gd};
- m.staff=d.stStaffs.map(s=>({id:s.id,n:s.name,pos:s.position,dept:s.department||'',type:s.empType,hourly:!!s.hourly,sup:!!s.supervisor,start:pISO(s.startDate),end:pISO(s.endDate),status:s.status,mgr:s.manager?s.manager.id:'',email:s.workEmail||'',ph:s.workPhone||''}));
+ const mgrOf={};(d.stReports||[]).forEach(r=>mgrOf[r.staff.id]=r.manager.id);
+ m.staff=d.stStaffs.map(s=>({id:s.id,n:s.name,pos:s.position,dept:s.department||'',type:s.empType,hourly:!!s.hourly,sup:!!s.supervisor,start:pISO(s.startDate),end:pISO(s.endDate),status:s.status,mgr:mgrOf[s.id]||'',email:s.workEmail||'',ph:s.workPhone||''}));
  m.pols=d.stLeavePolicies.map(x=>({id:x.id,n:x.name,kind:x.kind,method:x.method,paid:!!x.paid,acc:x.accrueHours,per:x.perHours,grant:x.grantHours,cap:x.capHours,useCap:x.useCapHours,wait:x.waitDays||0,types:x.forTypes||[]}));
  m.appr=d.stLeaveRequests.map(reqOf);
  m.ctypes=d.stCredTypes.map(x=>({id:x.id,n:x.name,months:x.validMonths,warn:x.warnDays,req:x.requiredFor,note:x.note||''}));
@@ -59,7 +60,7 @@ function sync(){const a=LD(),p=LP(),g=LG(),me=LME();if(!a.data){M=EMPTY;return n
  m.pay={};if(gd)gd.stPays.forEach(x=>m.pay[x.contract.id]={c:x.amountCents,per:x.period||'',note:x.note||''});
  m.me=md&&md.stStaffs[0]?md.stStaffs[0].id:null;
  m.mine=md?md.mine.map(reqOf):[];m.myEnt=md?md.entries.map(entOf):[];m.myCreds=md?md.creds.map(x=>({s:x.staff.id,t:x.credType.id,on:pISO(x.completedOn),exp:pISO(x.expiresOn)})):[];
- m.team=md?md.team.map(reqOf):[];m.teamEnt=md?md.teamEntries.map(entOf):[];m.teamTaken=md?md.teamTaken.map(reqOf):[];
+ m.team=md?md.team.map(reqOf):[];
  cache={a:a.data,p:pd,g:gd,me:md,m};M=m;return m}
 
 /* ---------- derived ---------- */
@@ -74,9 +75,9 @@ const outToday=()=>active().filter(s=>outOn(s.id,today()));
 const tasksOf=(sid,kind)=>M.tasks.filter(x=>x.s===sid&&(!kind||x.kind===kind)).sort((a,b)=>a.sort-b.sort);
 const openTasks=sid=>M.tasks.filter(x=>x.s===sid&&!x.done);
 const overdue=x=>!x.done&&x.due&&x.due<today();
-const entriesOf=sid=>(M.priv?M.entries:[...M.myEnt,...M.teamEnt]).filter(e=>e.s===sid);
-const takenOf=sid=>(M.priv?M.reqs.filter(r=>r.status==='approved'):[...M.mine.filter(r=>r.status==='approved'),...M.teamTaken]).filter(r=>r.s===sid);
-const canSeeBal=sid=>M.priv||sid===M.me||M.teamEnt.some(e=>e.s===sid)||M.team.some(r=>r.s===sid);
+const entriesOf=sid=>(M.priv?M.entries:M.myEnt).filter(e=>e.s===sid);
+const takenOf=sid=>(M.priv?M.reqs.filter(r=>r.status==='approved'):M.mine.filter(r=>r.status==='approved')).filter(r=>r.s===sid);
+const canSeeBal=sid=>M.priv||sid===M.me;
 const bal=(sid,pid)=>entriesOf(sid).filter(e=>e.p===pid).reduce((a,e)=>a+e.h,0)-takenOf(sid).filter(r=>r.p===pid).reduce((a,r)=>a+r.h,0);
 const yearTaken=(sid,pid,y)=>takenOf(sid).filter(r=>r.p===pid&&r.a.getFullYear()===y).reduce((a,r)=>a+r.h,0);
 const polsFor=s=>M.pols.filter(p=>!p.types.length||p.types.includes(s.type));
@@ -441,7 +442,8 @@ const A={
   if(s&&p&&a&&p.wait&&s.start){const from=addD(s.start,p.wait);if(a<from)e.a=t('st_e_wait',{d:fD(from),n:p.wait})}
   if(Object.keys(e).length)return reqDlg(d.id,e);
   const v={policyId:p.id,startDate:iso(a),endDate:iso(b),hours:h,note:S('note')||null};
-  await MH.mutate(self?'StRequestMyLeave':'StRequestLeave',self?v:{staffId:s.id,...v},{btn:el,success:t('st_req_sent'),invalidate:['staff.'],close:true,icon:'event_busy'})},
+  const via=s.mgr&&stf(s.mgr)?'ViaManager':'';
+  await MH.mutate((self?'StRequestMyLeave':'StRequestLeave')+via,self?v:{staffId:s.id,...v},{btn:el,success:t('st_req_sent'),invalidate:['staff.'],close:true,icon:'event_busy'})},
  st_cancelmine:async(d,el)=>{await MH.mutate('StCancelMyLeave',{id:d.id},{btn:el,success:t('st_withdrawn'),invalidate:['staff.']})},
  st_decide:d=>{if(!pendingForMe().some(r=>r.id===d.id))return;st.f={dn:''};decideDlg(d.id)},
  st_decok:async(d,el)=>{const op=canM()?'StDecideLeave':'StManagerDecideLeave';

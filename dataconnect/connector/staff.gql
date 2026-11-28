@@ -10,7 +10,8 @@
 query StData($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"}) @redact
     @check(expr: "this != null", message: "You do not have access to Staff") { level }
-  stStaffs(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name position department empType hourly supervisor startDate endDate status workEmail workPhone manager { id } }
+  stStaffs(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name position department empType hourly supervisor startDate endDate status workEmail workPhone }
+  stReports(where: {orgId: {eq: $orgId}}, limit: 5000) { staff { id } manager { id } }
   stLeavePolicies(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind method paid accrueHours perHours grantHours capHours useCapHours waitDays forTypes }
   stLeaveRequests(where: {orgId: {eq: $orgId}, status: {eq: "approved"}}, orderBy: [{startDate: ASC}], limit: 5000) { id startDate endDate staff { id } }
   stCredTypes(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name validMonths warnDays requiredFor note }
@@ -31,9 +32,7 @@ query StMe($orgId: UUID!) @auth(level: USER) {
   mine: stLeaveRequests(where: {orgId: {eq: $orgId}, staff: {workEmail: {eq_expr: "auth.token.email"}}}, orderBy: [{startDate: DESC}], limit: 5000) { id startDate endDate hours note status decisionNote createdAt staff { id } policy { id } }
   entries: stLeaveEntries(where: {orgId: {eq: $orgId}, staff: {workEmail: {eq_expr: "auth.token.email"}}}, limit: 5000) { id hours kind onDate staff { id } policy { id } }
   creds: stCredentials(where: {orgId: {eq: $orgId}, staff: {workEmail: {eq_expr: "auth.token.email"}}}, limit: 5000) { id completedOn expiresOn staff { id } credType { id } }
-  team: stLeaveRequests(where: {orgId: {eq: $orgId}, status: {eq: "pending"}, staff: {manager: {workEmail: {eq_expr: "auth.token.email"}}}}, orderBy: [{startDate: ASC}], limit: 5000) { id startDate endDate hours note status createdAt staff { id } policy { id } }
-  teamEntries: stLeaveEntries(where: {orgId: {eq: $orgId}, staff: {manager: {workEmail: {eq_expr: "auth.token.email"}}}}, limit: 5000) { id hours kind onDate staff { id } policy { id } }
-  teamTaken: stLeaveRequests(where: {orgId: {eq: $orgId}, status: {eq: "approved"}, staff: {manager: {workEmail: {eq_expr: "auth.token.email"}}}}, limit: 5000) { id startDate endDate hours staff { id } policy { id } }
+  team: stLeaveRequests(where: {orgId: {eq: $orgId}, status: {eq: "pending"}, approver: {workEmail: {eq_expr: "auth.token.email"}}}, orderBy: [{startDate: ASC}], limit: 5000) { id startDate endDate hours note status createdAt staff { id } policy { id } }
 }
 
 query StPrivate($orgId: UUID!) @auth(level: USER) {
@@ -43,7 +42,7 @@ query StPrivate($orgId: UUID!) @auth(level: USER) {
   }
   stEmergencies(where: {orgId: {eq: $orgId}}, limit: 5000) { name relation phone altPhone staff { id } }
   stTasks(where: {orgId: {eq: $orgId}}, orderBy: [{sort: ASC}], limit: 5000) { id kind label help dueOn sort doneAt doneBy staff { id } }
-  stLeaveRequests(where: {orgId: {eq: $orgId}}, orderBy: [{startDate: DESC}], limit: 5000) { id startDate endDate hours note status decidedBy decidedAt decisionNote createdAt staff { id } policy { id } }
+  stLeaveRequests(where: {orgId: {eq: $orgId}}, orderBy: [{startDate: DESC}], limit: 5000) { id startDate endDate hours note status decidedBy decidedAt decisionNote createdAt staff { id } policy { id } approver { id } }
   stLeaveEntries(where: {orgId: {eq: $orgId}}, orderBy: [{onDate: DESC}], limit: 5000) { id kind hours workedHours onDate note createdAt staff { id } policy { id } }
   stCredentials(where: {orgId: {eq: $orgId}}, orderBy: [{completedOn: DESC}], limit: 5000) { id completedOn expiresOn hours note staff { id } credType { id } }
   stDocs(where: {orgId: {eq: $orgId}}, orderBy: [{label: ASC}], limit: 5000) { id label kind url note staff { id } }
@@ -95,7 +94,8 @@ mutation StSetManager($orgId: UUID!, $id: UUID!, $managerId: UUID!) @auth(expr: 
     stStaffs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
     mgr: stStaffs(where: {id: {eq: $managerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
   }
-  stStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {managerId: $managerId, updatedAt_expr: "request.time"})
+  stReport_deleteMany(where: {staffId: {eq: $id}, orgId: {eq: $orgId}})
+  stReport_insert(data: {orgId: $orgId, staffId: $id, managerId: $managerId})
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.manager", entity: "staff", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
@@ -107,7 +107,7 @@ mutation StClearManager($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
       }
     stStaffs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
   }
-  stStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {managerId: null, updatedAt_expr: "request.time"})
+  stReport_deleteMany(where: {staffId: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.manager.clear", entity: "staff", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
@@ -291,6 +291,32 @@ mutation StRequestMyLeave($orgId: UUID!, $policyId: UUID!, $startDate: Date!, $e
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.request.self", entity: "leave", entityId_expr: "string(response.stLeaveRequest_insert.id)", actorEmail_expr: "auth.token.email"})
 }
 
+mutation StRequestLeaveViaManager($orgId: UUID!, $staffId: UUID!, $policyId: UUID!, $startDate: Date!, $endDate: Date!, $hours: Float!, $note: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    stLeavePolicies(where: {id: {eq: $policyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This time-off policy was not found in your organization") { id }
+    rep: stReports(where: {orgId: {eq: $orgId}, staffId: {eq: $staffId}}, limit: 1) @check(expr: "this.size() > 0", message: "No direct manager is set for this person") { manager { id } }
+  }
+  stLeaveRequest_insert(data: {orgId: $orgId, staffId: $staffId, policyId: $policyId, startDate: $startDate, endDate: $endDate, hours: $hours, note: $note, status: "pending", approverId_expr: "response.query.rep[0].manager.id"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.request", entity: "leave", entityId_expr: "string(response.stLeaveRequest_insert.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StRequestMyLeaveViaManager($orgId: UUID!, $policyId: UUID!, $startDate: Date!, $endDate: Date!, $hours: Float!, $note: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") { level }
+    stStaffs(where: {orgId: {eq: $orgId}, workEmail: {eq_expr: "auth.token.email"}}, limit: 1) @check(expr: "this.size() > 0", message: "Your sign-in email is not on a staff profile. Ask an administrator to add it as your work email.") { id }
+    stLeavePolicies(where: {id: {eq: $policyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This time-off policy was not found in your organization") { id }
+    rep: stReports(where: {orgId: {eq: $orgId}, staff: {workEmail: {eq_expr: "auth.token.email"}}}, limit: 1) @check(expr: "this.size() > 0", message: "No direct manager is set for this person") { manager { id } }
+  }
+  stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.query.stStaffs[0].id", policyId: $policyId, startDate: $startDate, endDate: $endDate, hours: $hours, note: $note, status: "pending", approverId_expr: "response.query.rep[0].manager.id"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.request.self", entity: "leave", entityId_expr: "string(response.stLeaveRequest_insert.id)", actorEmail_expr: "auth.token.email"})
+}
+
 mutation StCancelMyLeave($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
@@ -317,7 +343,7 @@ mutation StManagerDecideLeave($orgId: UUID!, $id: UUID!, $status: String!, $note
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") { level }
-    stLeaveRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}, staff: {manager: {workEmail: {eq_expr: "auth.token.email"}}}}) @check(expr: "this.size() > 0", message: "Only the direct manager or a Staff manager can decide this request") { id }
+    stLeaveRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}, approver: {workEmail: {eq_expr: "auth.token.email"}}}) @check(expr: "this.size() > 0", message: "Only the direct manager or a Staff manager can decide this request") { id }
   }
   stLeaveRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, decisionNote: $note, decidedAt_expr: "request.time", decidedBy_expr: "auth.token.email", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.decide", entity: "leave", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
@@ -526,12 +552,18 @@ mutation StSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
     org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
   }
   s1: stStaff_insert(data: {orgId: $orgId, name: "Hamza Idris", position: "Resident imam", department: "Religious services", empType: "ft", hourly: false, supervisor: true, startDate_date: {today: true, sub: {years: 4}}, status: "active", workEmail: "imam.demo@example.org", workPhone: "(408) 555-0301"})
-  s2: stStaff_insert(data: {orgId: $orgId, name: "Leila Mansour", position: "Office manager", department: "Administration", empType: "ft", hourly: false, supervisor: true, startDate_date: {today: true, sub: {years: 2}}, status: "active", workEmail: "office.demo@example.org", workPhone: "(408) 555-0302", managerId_expr: "response.s1.id"})
-  s3: stStaff_insert(data: {orgId: $orgId, name: "Bashir Omar", position: "Custodian", department: "Facilities", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {years: 1}}, status: "active", workPhone: "(408) 555-0303", managerId_expr: "response.s2.id"})
-  s4: stStaff_insert(data: {orgId: $orgId, name: "Samira Aziz", position: "Weekend school teacher", department: "Education", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {months: 8}}, status: "active", workEmail: "samira.demo@example.org", managerId_expr: "response.s2.id"})
-  s5: stStaff_insert(data: {orgId: $orgId, name: "Daniel Reyes", position: "Security officer", department: "Facilities", empType: "contractor", hourly: true, supervisor: false, startDate_date: {today: true, sub: {months: 14}}, status: "active", workPhone: "(408) 555-0305", managerId_expr: "response.s2.id"})
-  s6: stStaff_insert(data: {orgId: $orgId, name: "Yahya Karimi", position: "Youth coordinator", department: "Youth", empType: "stipend", hourly: false, supervisor: false, startDate_date: {today: true, sub: {days: 12}}, status: "active", workEmail: "youth.demo@example.org", managerId_expr: "response.s1.id"})
-  s7: stStaff_insert(data: {orgId: $orgId, name: "Huda Saleem", position: "Bookkeeper", department: "Administration", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {years: 3}}, endDate_date: {today: true, add: {days: 10}}, status: "leaving", managerId_expr: "response.s2.id"})
+  s2: stStaff_insert(data: {orgId: $orgId, name: "Leila Mansour", position: "Office manager", department: "Administration", empType: "ft", hourly: false, supervisor: true, startDate_date: {today: true, sub: {years: 2}}, status: "active", workEmail: "office.demo@example.org", workPhone: "(408) 555-0302"})
+  s3: stStaff_insert(data: {orgId: $orgId, name: "Bashir Omar", position: "Custodian", department: "Facilities", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {years: 1}}, status: "active", workPhone: "(408) 555-0303"})
+  s4: stStaff_insert(data: {orgId: $orgId, name: "Samira Aziz", position: "Weekend school teacher", department: "Education", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {months: 8}}, status: "active", workEmail: "samira.demo@example.org"})
+  s5: stStaff_insert(data: {orgId: $orgId, name: "Daniel Reyes", position: "Security officer", department: "Facilities", empType: "contractor", hourly: true, supervisor: false, startDate_date: {today: true, sub: {months: 14}}, status: "active", workPhone: "(408) 555-0305"})
+  s6: stStaff_insert(data: {orgId: $orgId, name: "Yahya Karimi", position: "Youth coordinator", department: "Youth", empType: "stipend", hourly: false, supervisor: false, startDate_date: {today: true, sub: {days: 12}}, status: "active", workEmail: "youth.demo@example.org"})
+  s7: stStaff_insert(data: {orgId: $orgId, name: "Huda Saleem", position: "Bookkeeper", department: "Administration", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {years: 3}}, endDate_date: {today: true, add: {days: 10}}, status: "leaving"})
+  m2: stReport_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", managerId_expr: "response.s1.id"})
+  m3: stReport_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", managerId_expr: "response.s2.id"})
+  m4: stReport_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", managerId_expr: "response.s2.id"})
+  m5: stReport_insert(data: {orgId: $orgId, staffId_expr: "response.s5.id", managerId_expr: "response.s2.id"})
+  m6: stReport_insert(data: {orgId: $orgId, staffId_expr: "response.s6.id", managerId_expr: "response.s1.id"})
+  m7: stReport_insert(data: {orgId: $orgId, staffId_expr: "response.s7.id", managerId_expr: "response.s2.id"})
   e1: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", name: "Family contact", relation: "spouse", phone: "(408) 555-0401"})
   e2: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", name: "Family contact", relation: "sibling", phone: "(408) 555-0402"})
   e3: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", name: "Family contact", relation: "spouse", phone: "(408) 555-0403"})
@@ -548,7 +580,7 @@ mutation StSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   b4: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", policyId_expr: "response.p1.id", kind: "accrue", hours: 9, workedHours: 270, onDate_date: {today: true, sub: {days: 20}}})
   b5: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", policyId_expr: "response.p1.id", kind: "accrue", hours: 64, workedHours: 1920, onDate_date: {today: true, sub: {months: 2}}})
   b6: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", policyId_expr: "response.p2.id", kind: "grant", hours: 80, onDate_date: {today: true, sub: {months: 10}}, note: "Yearly vacation"})
-  r1: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", policyId_expr: "response.p1.id", startDate_date: {today: true, add: {days: 5}}, endDate_date: {today: true, add: {days: 5}}, hours: 5, note: "Medical appointment", status: "pending"})
+  r1: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", policyId_expr: "response.p1.id", startDate_date: {today: true, add: {days: 5}}, endDate_date: {today: true, add: {days: 5}}, hours: 5, note: "Medical appointment", status: "pending", approverId_expr: "response.s2.id"})
   r2: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", policyId_expr: "response.p2.id", startDate_date: {today: true, add: {days: 9}}, endDate_date: {today: true, add: {days: 11}}, hours: 24, note: "Family trip", status: "approved", decidedBy: "admin@example.org", decidedAt_expr: "request.time"})
   r3: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", policyId_expr: "response.p1.id", startDate_date: {today: true, sub: {days: 6}}, endDate_date: {today: true, sub: {days: 6}}, hours: 4, status: "approved", decidedBy: "office.demo@example.org", decidedAt_expr: "request.time"})
   r4: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", policyId_expr: "response.p2.id", startDate_date: {today: true, add: {days: 24}}, endDate_date: {today: true, add: {days: 28}}, hours: 40, note: "Umrah", status: "pending"})

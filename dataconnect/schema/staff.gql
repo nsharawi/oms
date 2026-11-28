@@ -30,9 +30,19 @@ type StStaff @table(plural: "stStaffs") {
   startDate: Date!
   endDate: Date
   status: String!
-  manager: StStaff
   workEmail: String
   workPhone: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Who each person reports to (a separate link table: SQL Connect self-references are avoided on purpose).
+type StReport @table(plural: "stReports") {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff! @unique
+  manager: StStaff!
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -139,6 +149,8 @@ type StLeaveRequest @table(plural: "stLeaveRequests") {
   hours: Float!
   note: String
   status: String!
+  # The direct manager at the time of the request, set by the server from StReport; they may decide it.
+  approver: StStaff
   decidedBy: String
   decidedAt: Timestamp
   decisionNote: String

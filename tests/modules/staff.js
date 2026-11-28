@@ -184,7 +184,7 @@ module.exports = async function (t) {
     if ((await t.m('StDecideLeave', { orgId: t.orgId, id: reqId, status: 'declined' })).ok) throw new Error('viewer decided a request');
     const me = await t.q('StMe', { orgId: t.orgId });
     if (!me.ok || me.data.stStaffs[0].id !== staffId) throw new Error('viewer not linked by work email');
-    const own = await t.m('StRequestMyLeave', { orgId: t.orgId, policyId, startDate: dayOff(20), endDate: dayOff(20), hours: 8, note: 'Appointment' });
+    const own = await t.m('StRequestMyLeaveViaManager', { orgId: t.orgId, policyId, startDate: dayOff(20), endDate: dayOff(20), hours: 8, note: 'Appointment' });
     if (!own.ok) throw new Error('viewer could not request own time off: ' + own.error);
     await t.go('staff');
     await act('st_retry');
