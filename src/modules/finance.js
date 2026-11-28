@@ -47,7 +47,7 @@ const monthEnd=(y,i)=>{const d=fyMonth(y,i);return isoD(new Date(d.getFullYear()
 
 /* ---------- data model ---------- */
 const EMPTY={cfg:null,accts:[],funds:[],js:[],lines:[],bills:[],recons:[],budgets:[],blines:[],A:{},F:{},J:{},PL:[]};
-function sync(){const l=LD();if(!l.data){M=null;return null}
+function sync(){const l=LD();if(!l.data){M=cache?cache.m:null;return M}
  if(cache&&cache.d===l.data){M=cache.m;return M}
  const d=l.data,m={...EMPTY};
  m.cfg=d.fiConfigs[0]||null;
@@ -114,6 +114,8 @@ const incomeFor=fid=>{const k=fund(fid).kind;return byCode({zakat:'4020',fitr:'4
 const srcIcon={manual:'edit_note',deposit:'savings',expense:'payments',opening:'flag',transfer:'swap_horiz',bill:'receipt_long',payment:'outbound',reversal:'undo'};
 async function run(fn,btn){if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true')}try{return await fn()}finally{if(btn&&btn.isConnected){btn.disabled=false;btn.removeAttribute('aria-busy')}}}
 const reload=()=>{MH.invalidate('finance.');render()};
+/* Run an action once fresh data has loaded (deep links from Home, search and notifications). */
+function whenReady(fn,tries=60){const l=LD();if(l.status==='ready'&&sync())return fn();if(l.status==='error')return snack(l.error.message,'error');if(tries>0)setTimeout(()=>whenReady(fn,tries-1),150)}
 
 /* ---------- main view ---------- */
 const TABS=['overview','txns','bills','banking','budgets','reports','setup'];
@@ -575,7 +577,7 @@ const A={
   else await MH.mutate('FiCreateFund',v,{btn:el,success:t('fi_fund_added',{n:name}),invalidate:['finance.'],close:true})},
  /* journal */
  fi_je:()=>{if(!M||!M.accts.length)return snack(t('fi_e_coa'),'info');jeOpen()},
- fi_jview:d=>{if(MH.view!=='finance'){st.tab='txns';go('finance')}sync();jView(d.id)},
+ fi_jview:d=>{if(MH.view!=='finance'){st.tab='txns';go('finance')}whenReady(()=>jView(d.id))},
  fi_jedit:d=>jeOpen(d.id),
  fi_jl_add:()=>{readRows();st.jl.push(blankLine());jeDlg()},
  fi_jl_del:d=>{readRows();if(st.jl.length<=2){st.jl[+d.i]=blankLine()}else st.jl.splice(+d.i,1);jeDlg()},
@@ -612,7 +614,7 @@ const A={
  /* bills */
  fi_bill_new:()=>{if(!M||!M.accts.length)return snack(t('fi_e_coa'),'info');if(MH.view!=='finance')go('finance');billOpen('bill')},
  fi_reimb_new:()=>{if(!M||!M.accts.length)return snack(t('fi_e_coa'),'info');if(MH.view!=='finance')go('finance');billOpen('reimb')},
- fi_bill:d=>{if(MH.view!=='finance'){st.tab='bills';go('finance')}sync();billView(d.id)},
+ fi_bill:d=>{if(MH.view!=='finance'){st.tab='bills';go('finance')}whenReady(()=>billView(d.id))},
  fi_bill_edit:d=>billOpen(null,d.id),
  fi_bkind:d=>{st.f.kind=d.v;if(d.v==='reimb'){st.f.due='';st.f.receipt=true}billDlg()},
  fi_receipt:(d,el)=>{st.f.receipt=!st.f.receipt;el.classList.toggle('on',st.f.receipt);el.setAttribute('aria-checked',st.f.receipt)},

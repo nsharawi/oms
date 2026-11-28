@@ -17,6 +17,11 @@ module.exports = async function (t) {
   const d0 = new Date(); const todayIso = iso(d0); const us = `${pad(d0.getMonth() + 1)}/${pad(d0.getDate())}/${d0.getFullYear()}`;
   const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
   let D, acc, fund, jeId, smallBill, bigBill, checking;
+  const backToOrg = async (email, pw) => {
+    await t.signInAs(email, pw); await t.waitText(/Welcome|Assalamu alaikum/);
+    await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId);
+    await page.reload(); await t.waitText(/Assalamu alaikum/);
+  };
   const load = async () => { D = await data(); acc = (code) => D.fiAccounts.find((a) => a.code === code).id; fund = (kind) => D.fiFunds.find((f) => f.kind === kind).id; checking = acc('1000'); };
 
   await step('empty state before setup', async () => {
@@ -197,8 +202,7 @@ module.exports = async function (t) {
     await t.waitText(/Assalamu alaikum/);
     const r = await t.m('FiApproveBill', { orgId: t.orgId, id: bigBill.id, billDate: bigBill.billDate });
     if (!r.ok) throw new Error('second manager could not approve: ' + r.error);
-    await t.signInAs(t.admin.email, t.admin.password);
-    await t.waitText(/Assalamu alaikum/);
+    await backToOrg(t.admin.email, t.admin.password);
     await load();
     if (D.fiBills.find((b) => b.id === bigBill.id).status !== 'approved') throw new Error('large bill not approved');
   });
@@ -300,8 +304,7 @@ module.exports = async function (t) {
   });
 
   await step('demo sample data seeds a demo organization', async () => {
-    await t.signInAs(t.admin.email, t.admin.password);
-    await t.waitText(/Assalamu alaikum/);
+    await backToOrg(t.admin.email, t.admin.password);
     const s = await t.m('FiSeedDemo', { orgId: t.otherOrgId });
     if (!s.ok) throw new Error('seed failed: ' + s.error);
     const d = await data(t.otherOrgId);
