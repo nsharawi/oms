@@ -19,30 +19,73 @@ module.exports = async function (t) {
   await step('empty state for a new organization', async () => {
     await t.go('volunteers');
     await t.waitText(/No volunteer opportunities yet/);
+    // "Get started" checklist in the empty state, first item opens the onboarding wizard
+    await t.waitText(/Get started with Volunteers.*0 of 5 done.*Add your first volunteer.*Create a team.*Post an opportunity.*Set training and safety rules.*Check volunteers in/);
+    const first = await page.$eval('#main .ob-card .ob-item [data-act]', (b) => b.dataset.act);
+    if (first !== 'vl_edit') throw new Error('first checklist action should open the volunteer wizard, got ' + first);
     await tab('people'); await t.waitText(/No volunteers yet/);
     await tab('teams'); await t.waitText(/No teams yet/);
     await tab('hours'); await t.waitText(/All caught up/);
     await t.shot('empty');
   });
 
-  await step('add a volunteer (validation, then save) and see the profile', async () => {
+  await step('onboard a volunteer with the wizard (validation per step, review, then the profile opens)', async () => {
     await tab('people');
     await click('.page-head [data-act="vl_edit"]');
-    await click('[data-act="vl_save"]');
-    await waitDlg(/Enter a full name/);
-    await page.fill('#vl_f_name', 'Bilal Rahim');
-    await page.fill('#vl_f_email', 'bilal.rahim@example.org');
-    await page.fill('#vl_f_ph', '(408) 555-0170');
-    await click('[data-act="vl_ftog"][data-g="sk"][data-k="parking"]');
-    await click('[data-act="vl_ftog"][data-g="av"][data-k="5"]');
-    await page.fill('#vl_f_ecn', 'Hana Rahim');
-    await page.fill('#vl_f_ecp', '(408) 555-0171');
-    await click('[data-act="vl_save"]');
-    await dlgClosed();
-    await t.waitText(/Bilal Rahim/);
-    const d = await data(); volId = d.vlVolunteers.find((v) => v.name === 'Bilal Rahim').id;
+    await waitDlg(/Add volunteer.*Profile.*Emergency contact.*Skills and availability.*Checks and training.*Review/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Fix the highlighted fields.*Enter a full name/);
+    await page.fill('#vlw_name', 'Bilal Rahim');
+    await page.fill('#vlw_email', 'bilal.rahim@example.org');
+    await page.fill('#vlw_ph', '(408) 555-0170');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Who to call/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Add who we should call/);
+    await page.fill('#vlw_ecn', 'Hana Rahim');
+    await page.fill('#vlw_ecp', '(408) 555-0171');
+    await page.press('#vlw_ecp', 'Enter'); // Enter moves to the next step
+    await waitDlg(/Used to suggest the right people/);
+    await click('#dlg [data-act="vl_wchip"][data-g="sk"][data-k="parking"]');
+    await click('#dlg [data-act="vl_wchip"][data-g="av"][data-k="5"]');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Record what is already done.*never type ID numbers/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*Bilal Rahim.*bilal\.rahim@example\.org.*Hana Rahim.*Parking.*Fri/);
+    // Change goes back to a step and keeps the answers
+    await click('#dlg .wz-rev [data-act="wzGo"][data-i="0"]');
+    if ((await page.inputValue('#vlw_name')) !== 'Bilal Rahim') throw new Error('answers lost when going back');
+    for (let k = 0; k < 4; k++) await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers/);
+    await click('#dlg [data-act="wzFinish"]');
+    await page.waitForSelector('#dlg .fl-card', { timeout: 20000 }); // the new profile opens with its files card
+    await waitDlg(/bilal\.rahim@example\.org.*Hana Rahim.*Documents/);
+    const d = await data(); const v = d.vlVolunteers.find((x) => x.name === 'Bilal Rahim');
+    if (!v || !v.skills.includes('parking') || !v.availDays.includes(5)) throw new Error('wizard values not saved: ' + JSON.stringify(v));
+    volId = v.id;
+    await t.shot('onboard-wizard-profile');
+  });
+
+  await step('the onboarding wizard refuses a duplicate email and keeps a draft after an accidental close', async () => {
+    await page.evaluate(() => MH.closeDlg());
+    await click('.page-head [data-act="vl_edit"]');
+    await waitDlg(/Profile/);
+    await page.fill('#vlw_name', 'Someone Else');
+    await page.fill('#vlw_email', 'BILAL.RAHIM@example.org');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Another volunteer already uses this email/);
+    await page.evaluate(() => MH.closeDlg());
+    await click('.page-head [data-act="vl_edit"]');
+    await waitDlg(/Pick up where you left off/);
+    await click('#dlg [data-act="wzResume"]');
+    if ((await page.inputValue('#vlw_name')) !== 'Someone Else') throw new Error('draft not resumed');
+    await click('#dlg [data-act="closeDlg"]').catch(() => page.evaluate(() => MH.closeDlg()));
+    await click('.page-head [data-act="vl_edit"]');
+    await click('#dlg [data-act="wzRestart"]');
+    if ((await page.inputValue('#vlw_name')) !== '') throw new Error('start over kept old answers');
+    await page.evaluate(() => MH.closeDlg());
     await click(`[data-act="vl_vol"][data-id="${volId}"]`);
-    await waitDlg(/bilal\.rahim@example\.org.*Hana Rahim/);
+    await waitDlg(/bilal\.rahim@example\.org/);
   });
 
   await step('record a background check (sensitive, edit level)', async () => {
@@ -83,24 +126,42 @@ module.exports = async function (t) {
     await t.waitText(/Parking team.*1 members.*Lead: Bilal/);
   });
 
-  await step('create a one-time opportunity with a role and a shift today', async () => {
+  await step('create a one-time opportunity with the wizard (roles, schedule, rules, review)', async () => {
     await tab('opps');
     await click('.page-head [data-act="vl_newopp"]');
-    await click('[data-act="vl_oppok"]');
-    await waitDlg(/Enter a name/);
-    await page.fill('#vl_f_on', 'Community dinner');
-    await page.fill('#vl_f_od', todayIso);
-    await page.fill('#vl_f_os', '00:30');
-    await page.fill('#vl_f_oe', '23:30');
-    await page.fill('#vl_f_oloc', 'Main hall');
-    await page.fill('#vl_f_rn1', 'Serving');
-    await page.fill('#vl_f_rs1', '3');
-    await click('[data-act="vl_oppok"]');
+    await waitDlg(/New opportunity.*What and where.*Roles.*Schedule.*Who can serve.*Review/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Enter a name \(at least 3 letters\)/);
+    await page.fill('#vlw_on', 'Community dinner');
+    await page.fill('#vlw_oloc', 'Main hall');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Each role is its own slot/);
+    await page.fill('#vlw_rn0', '');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Name at least one role/);
+    await page.fill('#vlw_rn0', 'Serving');
+    await page.fill('#vlw_rs0', '3');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/How often/);
+    await page.fill('#vlw_od', todayIso);
+    await page.fill('#vlw_os', '23:30');
+    await page.fill('#vlw_oe', '00:30');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/End time must be after the start time|after the start/);
+    await page.fill('#vlw_os', '00:30');
+    await page.fill('#vlw_oe', '23:30');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/checked at sign-up and again at check-in/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*Shifts to create: 1.*Community dinner.*Main hall.*Serving.*3 spots/);
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await t.waitText(/Community dinner.*Serving/);
     const d = await data();
     oppId = d.vlOpps.find((o) => o.name === 'Community dinner').id;
     shiftId = d.vlShifts.find((s) => s.opportunity.id === oppId).id;
+    if (!(await page.$('#main .fl-card'))) throw new Error('files card missing on the opportunity page');
+    await t.waitText(/Flyers and forms/);
     await t.shot('opportunity');
   });
 
@@ -168,6 +229,25 @@ module.exports = async function (t) {
     await t.waitText(/Bilal A\. Rahim/);
     await click('[data-act="vl_appr"]');
     await t.waitText(/All caught up/);
+    const ob = await page.evaluate(() => MH.onboardingCard('volunteers'));
+    if (!/4 of 5 done/.test(ob.replace(/<[^>]+>/g, ' '))) throw new Error('checklist progress wrong: ' + ob.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 300));
+  });
+
+  await step('bulk: accept all sign-up requests on an opportunity at once', async () => {
+    for (const n of ['Amina Yusuf', 'Omar Faruq']) {
+      const r = await t.m('VlPublicSignUp', { orgId: t.orgId, shiftId, name: n, email: n.split(' ')[0].toLowerCase() + '@example.org', phone: '', waiver: true });
+      if (!r.ok) throw new Error('public sign-up failed: ' + r.error);
+    }
+    await page.evaluate((id) => { MH.invalidate('volunteers.'); const b = document.createElement('button'); b.dataset.act = 'vl_opp'; b.dataset.id = id; document.body.appendChild(b); b.click(); b.remove(); }, oppId);
+    await click('[data-act="vl_mode"][data-v="manage"]');
+    await click('[data-act="vl_rqall"]');
+    const t0 = Date.now(); let left = 1;
+    while (Date.now() - t0 < 25000) { const p = (await t.q('VlPrivate', {})).data; left = p.vlSignupRequests.filter((q) => q.shift.id === shiftId).length; if (!left) break; await page.waitForTimeout(500); }
+    if (left) throw new Error('requests left after Accept all: ' + left);
+    await page.waitForTimeout(1000);
+    const d = await data();
+    const mine = d.vlSignups.filter((x) => x.shift.id === shiftId);
+    if (!mine.some((x) => x.status === 'wait')) throw new Error('the full shift should send extra people to the waitlist: ' + JSON.stringify(mine.map((x) => x.status)));
   });
 
   await step('log hours and see the leaderboard and milestones', async () => {
@@ -193,21 +273,27 @@ module.exports = async function (t) {
   await step('recurring shifts: edit this and following, cancel one date, add dates', async () => {
     await tab('opps');
     await click('.page-head [data-act="vl_newopp"]');
-    await page.fill('#vl_f_on', 'Jumuah parking crew');
-    await click('[data-act="vl_fseg"][data-g="ot"][data-k="rec"]');
+    await waitDlg(/What and where/);
+    await page.fill('#vlw_on', 'Jumuah parking crew');
+    await click('#dlg [data-act="wzNext"]');
+    await page.fill('#vlw_rn0', 'Lot attendant');
+    await page.fill('#vlw_rs0', '2');
+    await click('#dlg [data-act="wzNext"]');
+    await click('#dlg [data-act="vl_wseg"][data-g="ot"][data-k="rec"]');
     const nx = new Date(); nx.setDate(nx.getDate() + 2);
-    await page.fill('#vl_f_od', isoOf(nx));
-    await page.fill('#vl_f_ow', '3');
-    await page.fill('#vl_f_os', '12:30');
-    await page.fill('#vl_f_oe', '14:00');
-    await page.fill('#vl_f_rn1', 'Lot attendant');
-    await page.fill('#vl_f_rs1', '2');
-    await click('[data-act="vl_fseg"][data-g="og"][data-k="b"]');
-    await page.fill('#vl_f_omin', '3');
-    await click('[data-act="vl_oppok"]');
+    await page.fill('#vlw_od', isoOf(nx));
+    await page.fill('#vlw_ow', '3');
+    await page.fill('#vlw_os', '12:30');
+    await page.fill('#vlw_oe', '14:00');
+    await click('#dlg [data-act="wzNext"]');
+    await click('#dlg [data-act="vl_wseg"][data-g="og"][data-k="b"]');
+    await page.fill('#vlw_omin', '3');
+    await click('#dlg [data-act="wzNext"]');
     await waitDlg(/Enter an age from 5 to 21/);
-    await page.fill('#vl_f_omin', '16');
-    await click('[data-act="vl_oppok"]');
+    await page.fill('#vlw_omin', '16');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Shifts to create: 3.*Every .*Brothers only.*Age 16\+/);
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await t.waitText(/Jumuah parking crew.*Brothers only.*Age 16\+/);
     let d = await data();
@@ -430,6 +516,29 @@ module.exports = async function (t) {
     await click('[data-act="vl_rp"][data-v="youth"]');
     await t.waitText(/Business and Professions Code section 18975/);
     await t.shot('reports');
+  });
+
+  await step('workflow card on the volunteer profile (from the core onboarding template)', async () => {
+    await t.go('workflows');
+    await page.waitForTimeout(800);
+    await page.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'wfNew'; document.body.appendChild(b); b.click(); b.remove(); });
+    await waitDlg(/New volunteer onboarding/);
+    await click('#dlg [data-act="wfPickTpl"][data-k="volunteer"]');
+    await click('#dlg [data-act="wzNext"]');
+    await page.waitForSelector('#wn_mod');
+    if ((await page.inputValue('#wn_mod')) !== 'volunteers') throw new Error('template should belong to Volunteers');
+    await click('#dlg [data-act="wzNext"]');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    await page.waitForTimeout(1500);
+    await t.go('volunteers');
+    await tab('people');
+    await click(`[data-act="vl_vol"][data-id="${volId}"]`);
+    await page.waitForSelector('#dlg .wf-rec [data-act="wfStartFor"]', { timeout: 20000 });
+    await t.shot('profile-workflow-files');
+    await page.evaluate(() => MH.closeDlg());
   });
 
   await step('view-only member can read but not write or see sensitive data', async () => {

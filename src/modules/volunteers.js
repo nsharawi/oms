@@ -27,7 +27,9 @@ const L=MH.L;
 /* ---------- state and data ---------- */
 const st=MH.state.volunteers={tab:'opps',page:'main',oppId:null,mode:'signup',sel:[],chip:'all',pq:'',pf:'all',ciq:'',hseg:'pending',rseg:'month',rp:'hours',f:{},redraw:null,kiosk:false,kq:'',kcode:'',kmsg:''};
 let cache=null;
-MH.onOrgChange(()=>{kioskOff();Object.assign(st,{tab:'opps',page:'main',oppId:null,mode:'signup',sel:[],chip:'all',pq:'',pf:'all',ciq:'',f:{},redraw:null,kq:'',kcode:'',kmsg:''});cache=null});
+/* choices remembered for this session (cleared on organization switch), used as defaults the next time */
+let LAST={};let WZC=null;
+MH.onOrgChange(()=>{LAST={};WZC=null;kioskOff();Object.assign(st,{tab:'opps',page:'main',oppId:null,mode:'signup',sel:[],chip:'all',pq:'',pf:'all',ciq:'',f:{},redraw:null,kq:'',kcode:'',kmsg:''});cache=null});
 const canM=()=>MH.can('volunteers','manage');
 const canE=()=>MH.can('volunteers','edit');
 const LD=()=>MH.loader('volunteers.data',()=>MH.db.q('VlData',{}));
@@ -57,8 +59,8 @@ function sync(){const a=LD(),p=LP();if(!a.data){/* keep the last data while a sa
  m.reqs=pd?pd.vlSignupRequests.map(q=>({id:q.id,sh:q.shift.id,name:q.name,email:q.email,ph:q.phone||'',waiver:!!q.waiver,minor:!!q.minor,gn:q.guardianName||'',ge:q.guardianEmail||'',at:new Date(q.createdAt)})):[];
  m.letters=pd?(pd.vlLetters||[]).map(l=>({id:l.id,v:l.volunteer.id,from:pISO(l.fromDate),to:pISO(l.toDate),h:l.hours,purpose:l.purpose,by:l.issuedBy||'',at:new Date(l.createdAt)})):[];
  const had=!!cache;cache={a:a.data,p:pd,m};M=m;
- /* fresh data after a save: redraw the open dialog so it shows the change */
- if(had&&st.redraw&&MH.$('#dlg').classList.contains('on')){const f=st.redraw;setTimeout(()=>{if(st.redraw===f&&MH.$('#dlg').classList.contains('on'))f()},0)}
+ /* fresh data after a save: redraw an open list dialog so it shows the change (form dialogs are never rebuilt under the person typing) */
+ if(had&&st.redraw&&st.live&&MH.$('#dlg').classList.contains('on')){const f=st.redraw;setTimeout(()=>{if(st.redraw===f&&MH.$('#dlg').classList.contains('on'))f()},0)}
  return m}
 const myIds=()=>{const l=LM();return l.data?l.data.vlContacts.map(c=>c.volunteer.id):[]};
 
@@ -137,6 +139,8 @@ const emailOk=s=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s||'');
 const phoneOk=s=>!s||String(s).replace(/\D/g,'').length>=10;
 const vOpts=(blank)=>[...(blank?[['',blank]]:[]),...M.vols.slice().sort((a,b)=>vn(a).localeCompare(vn(b))).map(v=>[v.id,vn(v)])];
 const atNoon=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate(),12,0).toISOString();
+/* RD(fn, live): the open dialog's redraw. Live (list) dialogs redraw when fresh data arrives; forms redraw only on the person's own actions. */
+const RD=(fn,live)=>{st.redraw=fn;st.live=!!live;st.dyn=null};
 
 /* ---------- views ---------- */
 const TABS=()=>['opps','mine',...(canE()?['ci']:[]),'people','teams','hours','rec','rep'];
@@ -147,7 +151,8 @@ function view(){const a=LD();LP();LM();
  if(a.status==='error'&&!a.data)return'<div class="vl_root">'+deptHead(H1(t('mod_volunteers')),'go','departments')+MH.errorView(a.error,'vl_retry')+'</div>';
  if(!a.data)return'<div class="vl_root">'+deptHead(H1(t('mod_volunteers')),'go','departments')+MH.loadingView()+'</div>';
  sync();if(st.kiosk)setTimeout(kioskPaint,0);
- if(st.page==='opp'&&opp(st.oppId))return oppPage();st.page='main';
+ if(st.dyn&&st.redraw&&MH.dlgIsOpen()){const x=st.dyn();if(x!==st.dynS){st.dynS=x;const f=st.redraw;setTimeout(()=>{if(st.redraw===f&&MH.dlgIsOpen())f()},0)}}
+ if(st.page==='opp'){if(opp(st.oppId))return oppPage();if(a.refreshing)return'<div class="vl_root">'+deptHead(H1(t('mod_volunteers')),'go','departments')+MH.loadingView()+'</div>'}st.page='main';
  if(!TABS().includes(st.tab))st.tab='opps';
  const cnt={opps:M.opps.filter(o=>!o.arch).length,mine:M.shifts.filter(s=>upcoming(s)&&mySu(s)).length,ci:todayShifts().length,people:M.vols.length,teams:M.teams.length,hours:pend().length,rec:'',rep:''};
  const d=deskAct(st.tab);const btn=PHA(canM()?IB('vl_cfg','settings',t('vl_settings'),{}):'',d?`<button class="btn filled has-icon st desk-only" data-act="${d[2]}" data-v="opps">${ms(d[0])}${t(d[1])}</button>`:'');
@@ -155,7 +160,7 @@ function view(){const a=LD();LP();LM();
  `<div class="tabs section" role="tablist">${TABS().map(k=>`<button class="tab st ${st.tab===k?'on':''}" role="tab" aria-selected="${st.tab===k}" data-act="vl_tab" data-v="${k}">${t('vl_tab_'+k)}${cnt[k]!==''?`<span class="count num">${cnt[k]}</span>`:''}</button>`).join('')}</div>`+
  ({opps:oppsTab,mine:mineTab,ci:ciTab,people:peopleTab,teams:teamsTab,hours:hoursTab,rec:recTab,rep:repTab}[st.tab]||oppsTab)()+'</div>'}
 
-function oppsTab(){if(!M.opps.length)return EV('volunteer_activism','vl_e_opps','vl_e_opps_s',canE()?BTN('vl_newopp','add','vl_new_opp'):'');
+function oppsTab(){if(!M.opps.length)return MH.onboardingCard('volunteers')+EV('volunteer_activism','vl_e_opps','vl_e_opps_s',canE()?BTN('vl_newopp','add','vl_new_opp'):'');
  const act=o=>!o.arch;
  const F={all:act,week:o=>act(o)&&shiftsOf(o.id).some(inWeek),need:o=>act(o)&&shiftsOf(o.id).some(s=>upcoming(s)&&openN(s)>0),rec:o=>act(o)&&!!o.rec,one:o=>act(o)&&!o.rec,...(M.opps.some(o=>o.arch)?{arch:o=>o.arch}:{})};
  if(!F[st.chip])st.chip='all';
@@ -174,11 +179,12 @@ function oppPage(){const o=opp(st.oppId),up=shiftsOf(o.id).filter(upcoming),tm=t
   body=Object.values(days).map(list=>`<div class="section-h vl_dayh"><h2 class="t-title-s vl_h num">${esc(fFull(list[0].s))}</h2></div><div class="list">${list.map(slotRow).join('')}</div>`).join('')||EV('event_busy','vl_e_shifts','vl_e_shifts_s');
   if(st.sel.length)body+=`<div class="vl_bar" role="region" aria-live="polite"><span class="grow t-label-l">${t('vl_sel_n',{n:st.sel.length})}</span><button class="btn text st" data-act="vl_selclr">${t('vl_clear')}</button><button class="btn filled st" data-act="vl_go">${t('vl_continue')}${ms('arrow_forward','flip')}</button></div>`;
  }else{const rqs=M.reqs.filter(q=>(shift(q.sh)||{}).o===o.id);const all=M.shifts.filter(s=>s.o===o.id&&s.s>=today());
-  body=(rqs.length?`<div class="section-h"><h2 class="t-title-m vl_h">${t('vl_requests')}</h2></div><div class="list" style="margin-bottom:16px">${rqs.map(q=>{const s=shift(q.sh);const full=openN(s)<=0;return`<div class="li vl_mrow"><span class="lead sq md">${ms('inbox')}</span><span class="grow"><div class="t-body-l">${esc(q.name)}${q.minor?` <span class="tag warn">${t('vl_under18')}</span>`:''}</div><div class="t-body-m muted num">${E(role(s).name)} · ${esc(fDay(s.s))} · ${esc(q.email)}${q.waiver?' · '+t('vl_waiver_yes'):''}${q.minor&&q.gn?' · '+esc(t('vl_guardian_x',{n:q.gn})):''}</div>${full?`<div class="t-body-s muted">${t('vl_rq_full')}</div>`:''}</span><span class="vl_act">${IB('vl_rqno','close',t('vl_decline'),{id:q.id})}<button class="btn tonal st" data-act="vl_rqok" data-id="${q.id}">${t(full?'vl_to_wait':'vl_accept')}</button></span></div>`}).join('')}</div>`:'')+
+  body=(rqs.length?`<div class="section-h"><h2 class="t-title-m vl_h">${t('vl_requests')}</h2>${rqs.length>1?`<button class="btn text has-icon st" data-act="vl_rqall" data-id="${o.id}">${ms('done_all')}${t('vl_rq_all',{n:rqs.length})}</button>`:''}</div><div class="list" style="margin-bottom:16px">${rqs.map(q=>{const s=shift(q.sh);const full=openN(s)<=0;return`<div class="li vl_mrow"><span class="lead sq md">${ms('inbox')}</span><span class="grow"><div class="t-body-l">${esc(q.name)}${q.minor?` <span class="tag warn">${t('vl_under18')}</span>`:''}</div><div class="t-body-m muted num">${E(role(s).name)} · ${esc(fDay(s.s))} · ${esc(q.email)}${q.waiver?' · '+t('vl_waiver_yes'):''}${q.minor&&q.gn?' · '+esc(t('vl_guardian_x',{n:q.gn})):''}</div>${full?`<div class="t-body-s muted">${t('vl_rq_full')}</div>`:''}</span><span class="vl_act">${IB('vl_rqno','close',t('vl_decline'),{id:q.id})}<button class="btn tonal st" data-act="vl_rqok" data-id="${q.id}">${t(full?'vl_to_wait':'vl_accept')}</button></span></div>`}).join('')}</div>`:'')+
   `<div class="vl_modebar"><button class="btn tonal has-icon st" data-act="vl_addd" data-id="${o.id}">${ms('add')}${t('vl_add_dates')}</button></div>`+
   `<div class="list">${all.map(s=>{const r=role(s),w=waitL(s).length;if(s.cx)return`<div class="li vl_mrow vl_cx">${DB(s.s)}<span class="grow"><div class="t-body-l">${esc(r.name)}</div><div class="t-body-m muted num">${esc(tr(s))}</div></span><span class="vl_act"><span class="tag bad">${t('vl_cancelled_t')}</span><button class="btn text st" data-act="vl_shrestore" data-id="${s.id}">${t('vl_restore')}</button></span></div>`;
    return`<div class="li vl_mrow">${DB(s.s)}<span class="grow"><div class="t-body-l">${esc(r.name)}</div><div class="t-body-m muted num">${esc(tr(s))} · ${t('vl_filled_of',{a:filled(s),b:s.need})}${w?' · '+t('vl_wait_n',{n:w}):''}</div>${bar(filled(s),s.need)}${kidsWarn(s)}</span><span class="vl_act">
-  ${IB('vl_roster','group',t('vl_roster'),{id:s.id})}${IB('vl_fill','person_add',t('vl_fill'),{id:s.id})}${IB('vl_remind','notifications',t('vl_remind'),{id:s.id})}${IB('vl_shedit','edit_calendar',t('vl_edit_shift'),{id:s.id})}</span></div>`}).join('')||`<div class="empty">${t('vl_e_shifts')}</div>`}</div>`}
+  ${IB('vl_roster','group',t('vl_roster'),{id:s.id})}${IB('vl_fill','person_add',t('vl_fill'),{id:s.id})}${IB('vl_remind','notifications',t('vl_remind'),{id:s.id})}${IB('vl_shedit','edit_calendar',t('vl_edit_shift'),{id:s.id})}</span></div>`}).join('')||`<div class="empty">${t('vl_e_shifts')}</div>`}</div>`+
+  `<div class="vl_cards">${MH.workflowCard({module:'volunteers',entity:'opportunity',entityId:o.id,entityLabel:o.name})}${MH.files.attach({module:'volunteers',entity:'opportunity',entityId:o.id,title:t('vl_opp_docs')})}</div>`}
  return '<div class="vl_root">'+deptHead(H1(esc(o.name)),'vl_back','',PHA(ed?`<button class="btn outlined has-icon st" data-act="vl_oppedit" data-id="${o.id}">${ms('edit')}${t('vl_edit')}</button>`:''))+`<div class="card outlined vl_info">
   ${kv('event_repeat',t('vl_when'),esc(o.rec?recTxt(o):up[0]?fFull(up[0].s):t('vl_past')))}${o.loc?kv('location_on',t('vl_where'),esc(o.loc)):''}${tm?kv(tm.icon,t('vl_team'),esc(tm.name)):''}${tn?kv('school',t('vl_training_req'),esc(tn.name)):''}
   <div class="vl_tags">${o.arch?`<span class="tag neutral">${ms('archive')}${t('vl_archived')}</span>`:''}${fillTag(up)}${gTag(o)}${o.min?`<span class="tag neutral">${t('vl_age_plus',{n:o.min})}</span>`:''}${o.roles.some(r=>r.kids)?`<span class="tag neutral">${ms('shield')}${t('vl_needs_check')}</span>`:''}${o.waiver?`<span class="tag neutral">${ms('draw')}${t('vl_waiver_req')}</span>`:''}</div></div>
@@ -291,7 +297,7 @@ function repTab(){const segs=['hours','ret',...(M.cfg.youth&&canE()?['youth']:[]
  return`<div class="vl_modebar">${SEG(st.rp,segs,'vl_rp','vl_rp_')}</div>${body}`}
 
 /* ---------- dialogs ---------- */
-function signupDlg(e={}){st.redraw=()=>signupDlg(e);const list=st.sel.map(shift).filter(Boolean);const needW=list.some(s=>(opp(s.o)||{}).waiver);const kids=list.some(s=>role(s).kids);const full=list.some(s=>openN(s)<=0);
+function signupDlg(e={}){RD(()=>signupDlg(e));const list=st.sel.map(shift).filter(Boolean);const needW=list.some(s=>(opp(s.o)||{}).waiver);const kids=list.some(s=>role(s).kids);const full=list.some(s=>openN(s)<=0);
  const gs=[...new Set(list.map(s=>(opp(s.o)||{}).g).filter(Boolean))];const mins=list.map(s=>(opp(s.o)||{}).min||0);const minAge=Math.max(0,...mins);
  openDlg(head(t('vl_su_title'))+`<div class="dlg-body vl_db"><div class="t-label-l vl_flbl">${t('vl_su_slots',{n:list.length})}</div>
  <div class="list vl_sum">${list.map(s=>`<div class="li"><span class="lead sq ter">${ms((opp(s.o)||{icon:"event"}).icon)}</span><span class="grow"><div class="t-body-l">${esc(role(s).name)}</div><div class="t-body-m muted num">${esc(oName(s))} · ${esc(fDay(s.s))} · ${esc(tr(s))}</div></span>${openN(s)<=0?`<span class="tag neutral">${t('vl_join_wait')}</span>`:''}</div>`).join('')}</div>
@@ -304,28 +310,30 @@ function signupDlg(e={}){st.redraw=()=>signupDlg(e);const list=st.sel.map(shift)
  ${st.f.minor?`<div class="t-body-s muted">${t('vl_minor_help')}</div>${tf('gn',t('vl_gname'),{err:e.gn})}${tf('ge',t('vl_gemail'),{type:'email',err:e.ge})}`:''}
  ${needW?`<div class="vl_waiver ${e.waiver?'err':''}"><div class="t-body-s muted">${t('vl_waiver_txt')}</div><button type="button" class="check-row st" data-act="vl_waiver" role="checkbox" aria-checked="${!!st.f.waiver}"><span class="cb ${st.f.waiver?'on':''}">${st.f.waiver?ms('check'):''}</span><span class="t-body-m">${t(st.f.minor?'vl_waiver_ok_g':'vl_waiver_ok')}</span></button>${e.waiver?`<div class="t-body-s vl_errt">${esc(e.waiver)}</div>`:''}</div>`:''}
  </div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('vl_back')}</button><button class="btn filled st" data-act="vl_submit">${t('vl_confirm_su')}</button></div>`)}
-function doneDlg(added){st.redraw=null;openDlg(head(t('vl_su_done_t'))+`<div class="dlg-body vl_db" style="text-align:center"><div class="success-ic">${ms('mark_email_read')}</div><div class="t-title-l">${t('vl_su_done',{n:added.length})}</div><p class="t-body-m muted">${t('vl_su_remind')}</p>
+function doneDlg(added){RD(null);openDlg(head(t('vl_su_done_t'))+`<div class="dlg-body vl_db" style="text-align:center"><div class="success-ic">${ms('mark_email_read')}</div><div class="t-title-l">${t('vl_su_done',{n:added.length})}</div><p class="t-body-m muted">${t('vl_su_remind')}</p>
  <div class="list vl_sum" style="text-align:start">${added.map(s=>`<div class="li">${DB(s.s)}<span class="grow"><div class="t-body-l">${esc(role(s).name)}</div><div class="t-body-m muted num">${esc(oName(s))} · ${esc(tr(s))}</div></span></div>`).join('')}</div></div>
  <div class="dlg-foot"><button class="btn filled st" data-act="closeDlg">${t('vl_done')}</button></div>`)}
-function confirmDlg(title,body,btn,act,data){st.redraw=null;openDlg(head(esc(title))+`<div class="dlg-body vl_db"><p class="t-body-l" style="margin:0">${esc(body)}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('vl_keep')}</button><button class="btn filled st" data-act="${act}" ${dataAttrs(data)}>${esc(btn)}</button></div>`)}
-function rosterDlg(id){const s=shift(id);if(!s)return closeDlg();st.redraw=()=>rosterDlg(id);const soon=s.s<=new Date(Date.now()+12*36e5);const on=s.su.filter(x=>x.st!=='wait'),w=waitL(s);
+function confirmDlg(title,body,btn,act,data){RD(null);openDlg(head(esc(title))+`<div class="dlg-body vl_db"><p class="t-body-l" style="margin:0">${esc(body)}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('vl_keep')}</button><button class="btn filled st" data-act="${act}" ${dataAttrs(data)}>${esc(btn)}</button></div>`)}
+function rosterDlg(id){const s=shift(id);if(!s)return closeDlg();RD(()=>rosterDlg(id),1);const soon=s.s<=new Date(Date.now()+12*36e5);const on=s.su.filter(x=>x.st!=='wait'),w=waitL(s);
  const row=x=>soon?suRow(s,x,'roster'):`<div class="li vl_mrow">${AV(vol(x.v))}<span class="grow"><div class="t-body-l">${esc(vn(vol(x.v)))}</div><div class="t-body-m muted">${esc((vol(x.v)||{}).ph||'')}</div></span>${IB('vl_surm','person_remove',t('vl_remove'),{id:x.id,sh:s.id})}</div>`;
  openDlg(head(esc(role(s).name)+' · '+esc(fDay(s.s)))+`<div class="dlg-body vl_db"><p class="t-body-m muted" style="margin-top:0">${esc(oName(s))} · ${esc(tr(s))} · ${t('vl_filled_of',{a:filled(s),b:s.need})}</p>
  <div class="list">${on.map(row).join('')||`<div class="empty">${t('vl_nobody')}</div>`}</div>
  ${w.length?`<div class="section-h" style="margin-top:16px"><h3 class="t-title-s vl_h">${t('vl_waitlist')}</h3></div><div class="list">${w.map((x,i)=>`<div class="li vl_mrow"><span class="vl_rank num">${i+1}</span>${AV(vol(x.v))}<span class="grow"><div class="t-body-l">${esc(vn(vol(x.v)))}</div></span><span class="vl_act">${IB('vl_surm','person_remove',t('vl_remove'),{id:x.id,sh:s.id})}<button class="btn tonal st" data-act="vl_promote" data-id="${x.id}" data-sh="${s.id}" data-v="${x.v}">${t('vl_promote')}</button></span></div>`).join('')}</div>`:''}</div>
  <div class="dlg-foot"><button class="btn text st" data-act="vl_fill" data-id="${s.id}">${t(openN(s)?'vl_fill':'vl_add_wait')}</button><button class="btn filled st" data-act="closeDlg">${t('vl_done')}</button></div>`)}
-function fillDlg(id){const s=shift(id);if(!s)return closeDlg();const o=opp(s.o)||{};st.redraw=()=>fillDlg(id);const wd=s.s.getDay();const full=openN(s)<=0;
+function fillDlg(id){const s=shift(id);if(!s)return closeDlg();const o=opp(s.o)||{};RD(()=>fillDlg(id),1);const wd=s.s.getDay();const full=openN(s)<=0;
  const cand=M.vols.filter(v=>!s.su.some(x=>x.v===v.id)&&(!o.g||v.g===o.g)).map(v=>{const bl=blocks(v,s);return{v,bl,sc:(v.tm.includes(o.team)?2:0)+(v.av.includes(wd)?1:0),ok:!bl.length}}).sort((a,b)=>(b.ok-a.ok)||(b.sc-a.sc)).slice(0,12);
  openDlg(head(t(full?'vl_add_wait':'vl_fill'))+`<div class="dlg-body vl_db"><div class="phone-note">${ms(full?'hourglass_top':'person_search')}<div><div class="t-title-s">${esc(role(s).name)} · ${esc(fDay(s.s))}</div><div class="t-body-m muted num">${full?t('vl_full_wait'):t('vl_open_n',{n:openN(s)})} · ${t('vl_fill_help')}</div></div></div>
  <div class="list">${cand.map(c=>`<div class="li vl_mrow">${AV(c.v)}<span class="grow"><div class="t-body-l">${esc(vn(c.v))}</div><div class="skills">${c.v.tm.includes(o.team)?`<span class="tag info">${t('vl_on_team')}</span>`:''}${c.v.av.includes(wd)?`<span class="tag neutral">${t('vl_avail_day')}</span>`:''}${c.bl.map(b=>`<span class="tag bad">${esc(b)}</span>`).join('')}</div></span><span class="vl_act">${c.ok?`<button class="btn tonal st" data-act="${full?'vl_waitadd':'vl_assign'}" data-v="${c.v.id}" data-sh="${s.id}">${t(full?'vl_to_wait':'vl_assign')}</button>`:''}</span></div>`).join('')||`<div class="empty">${t('vl_no_cand')}</div>`}</div></div>
  <div class="dlg-foot"><button class="btn filled st" data-act="closeDlg">${t('vl_done')}</button></div>`)}
-function remindDlg(id,e={}){const s=shift(id);st.redraw=()=>remindDlg(id,e);
+function remindDlg(id,e={}){const s=shift(id);RD(()=>remindDlg(id,e));
  openDlg(head(t('vl_remind'))+`<div class="dlg-body vl_db"><div class="phone-note">${ms('notifications')}<div><div class="t-title-s">${esc(role(s).name)} · ${esc(fDay(s.s))}</div><div class="t-body-m muted">${t('vl_rem_to',{n:s.su.filter(x=>x.st!=='noshow'&&x.st!=='wait').length})}</div></div></div>
  <div class="phone-note vl_note" style="margin-bottom:16px">${ms('info')}<div class="t-body-m">${t('vl_not_connected')}</div></div>
  <div class="form">${chipSet('ch',[['email',t('vl_ch_email')],['sms',t('vl_ch_sms')]],t('vl_send_by'))}${e.ch?`<div class="t-body-s vl_errt">${esc(e.ch)}</div>`:''}${ta('msg',t('vl_message'),{err:e.msg})}</div></div>${foot(t('vl_save_rem'),'vl_remindok',{id})}`)}
 const trLabel=s=>({ok:'vl_tr_ok',expiring:'vl_tr_expiring',expired:'vl_tr_expired',missing:'vl_tr_missing'})[s];
 const trTone=s=>({ok:'ok',expiring:'warn',expired:'bad',missing:'neutral'})[s];
-function volDlg(id){const v=vol(id);if(!v)return;st.redraw=()=>volDlg(id);const tot=totalH(id);const pv=v.priv,ed=canE()&&pv;const a=ageOf(v);const lt=M.letters.filter(l=>l.v===id);
+function volDlg(id){const v=vol(id);if(!v)return;RD(()=>volDlg(id),1);const tot=totalH(id);const pv=v.priv,ed=canE()&&pv;
+ /* the workflow card loads on its own; redraw this dialog when what it shows changes */
+ const wfo={module:'volunteers',entity:'volunteer',entityId:id,entityLabel:vn(v)};const wfc=ed?MH.workflowCard(wfo):'';if(ed){st.dyn=()=>MH.workflowCard(wfo);st.dynS=wfc}const a=ageOf(v);const lt=M.letters.filter(l=>l.v===id);
  const trRows=M.trs.map(k=>{const s=trStat(v,k.id),r=v.tr[k.id];return`<div class="li vl_mrow vl_tight"><span class="grow"><div class="t-body-m">${esc(k.name)}</div><div class="t-body-s muted num">${r?esc(t('vl_tr_done',{d:fDay(r.done)})+(r.exp?' · '+t('vl_exp_on',{d:fDay(r.exp)}):'')):''}</div></span><span class="tag ${trTone(s)}">${t(trLabel(s))}</span>${ed?IB('vl_trrec','edit',t('vl_tr_record'),{v:id,k:k.id}):''}</div>`}).join('');
  openDlg(head(esc(vn(v)))+`<div class="dlg-body vl_db"><div class="vl_ph">${AV(v)}<div><div class="t-title-l">${esc(vn(v))}</div><div class="vl_tags">${clTag(v)}${v.g?`<span class="tag neutral">${t(v.g==='b'?'vl_brother':'vl_sister')}</span>`:''}${isMinor(v)?`<span class="tag warn">${t('vl_under18')}</span>`:''}</div></div></div>
  ${pv?kv('mail',t('vl_email'),esc(v.email||'—'))+kv('call',t('vl_phone'),esc(v.ph||'—'))+(a!==null?kv('cake',t('vl_age'),esc(t('vl_age_x',{n:a,d:fDay(v.dob)}))):''):''}
@@ -339,83 +347,75 @@ function volDlg(id){const v=vol(id);if(!v)return;st.redraw=()=>volDlg(id);const 
   +kv('draw',t('vl_waiver'),esc(t(v.waiver?'vl_waiver_yes':'vl_waiver_no'))):`<div class="phone-note vl_note">${ms('lock')}<div class="t-body-m">${t('vl_private_note')}</div></div>`}
  ${pv&&M.trs.length?`<div class="section-h" style="margin-top:12px"><h3 class="t-title-s vl_h">${t('vl_training')}</h3></div><div class="list">${trRows}</div>`:''}
  <div class="mini-stats"><div><b class="num">${fmtH(monthH(id))}</b><span>${t('vl_t_hours')}</span></div><div><b class="num">${fmtH(tot)}</b><span>${t('vl_total')}</span></div><div><b class="num">${MILES.filter(m=>tot>=m).pop()||0}</b><span>${t('vl_mile')}</span></div></div>
- ${pv&&lt.length?`<div class="t-body-s muted" style="margin-top:8px">${esc(t('vl_letters_n',{n:lt.length,d:fDay(lt[0].at)}))}</div>`:''}</div>
+ ${pv&&lt.length?`<div class="t-body-s muted" style="margin-top:8px">${esc(t('vl_letters_n',{n:lt.length,d:fDay(lt[0].at)}))}</div>`:''}
+ ${ed?`<div class="vl_cards">${wfc}${MH.files.attach({module:'volunteers',entity:'volunteer',entityId:id,title:t('vl_vol_docs'),sensitive:true})}</div>`:''}</div>
  ${ed?`<div class="dlg-foot vl_wrapf"><button class="btn text st" data-act="vl_letter" data-id="${id}">${t('vl_letter')}</button><button class="btn tonal st" data-act="vl_clr" data-id="${id}">${t('vl_upd_cl')}</button><button class="btn filled st" data-act="vl_edit" data-id="${id}">${t('vl_edit')}</button></div>`:''}`)}
-function editDlg(id,e={}){st.redraw=()=>editDlg(id,e);
+function editDlg(id,e={}){RD(()=>editDlg(id,e));
  openDlg(head(t(id?'vl_edit_vol':'vl_add_vol'))+`<div class="dlg-body vl_db"><div class="form">${tf('name',t('vl_name'),{err:e.name,a:'data-autofocus'})}${tf('email',t('vl_email'),{type:'email',err:e.email})}${tf('ph',t('vl_phone_opt'),{type:'tel',err:e.ph})}
  <div><div class="t-label-l vl_flbl">${t('vl_gender_opt')}</div>${segF('g',[['b',t('vl_brother')],['s',t('vl_sister')]])}</div>
  ${tf('dob',t('vl_dob'),{type:'date',err:e.dob,help:t('vl_dob_h'),a:`max="${iso(new Date())}"`})}
  ${chipSet('sk',Object.keys(SK).map(k=>[k,L(SK[k])]),t('vl_skills'))}${chipSet('in',Object.keys(IN).map(k=>[k,L(IN[k])]),t('vl_interests'))}${chipSet('av',DAYS.map((d,i)=>[i,L(d)]),t('vl_avail'))}${M.teams.length?chipSet('tm',M.teams.map(x=>[x.id,x.name]),t('vl_teams')):''}
  <div class="t-title-s">${t('vl_ec')}</div>${tf('ecn',t('vl_ec_name'),{err:e.ecn})}<div class="row2">${tf('ecp',t('vl_phone'),{type:'tel',err:e.ecp})}${sel('ecr',t('vl_rel'),REL.map(r=>[r,t('vl_rel_'+r)]))}</div>
  <div><div class="t-title-s">${t('vl_guardian')}</div><div class="t-body-s muted">${t('vl_guardian_h')}</div></div>${tf('gn',t('vl_gname'),{err:e.gn})}<div class="row2">${tf('gp',t('vl_phone'),{type:'tel',err:e.gp})}${tf('ge',t('vl_email'),{type:'email',err:e.ge})}</div></div></div>${foot(t('vl_save'),'vl_save',{id:id||''})}`)}
-function clrDlg(id,e={}){const v=vol(id);st.redraw=()=>clrDlg(id,e);const s=st.f.cls;
+function clrDlg(id,e={}){const v=vol(id);RD(()=>clrDlg(id,e));const s=st.f.cls;
  openDlg(head(t('vl_upd_cl'))+`<div class="dlg-body vl_db"><div class="phone-note">${ms('shield')}<div class="t-body-m">${t('vl_cl_info')}</div></div><div class="form">
  <div class="t-title-s">${esc(vn(v))}</div>${sel('cls',t('vl_status'),[['none',t('vl_cl_none')],['pending',t('vl_cl_pending')],['cleared',t('vl_cl_cleared')]])}
  ${s==='cleared'?tf('exp',t('vl_exp_date'),{type:'date',err:e.exp,help:t('vl_exp_help')}):s==='pending'?tf('at',t('vl_sub_date'),{type:'date',err:e.at}):''}</div></div>${foot(t('vl_save'),'vl_clrok',{id})}`)}
-function trRecDlg(vid,e={}){const v=vol(vid);st.redraw=()=>trRecDlg(vid,e);const k=trn(st.f.tk);
+function trRecDlg(vid,e={}){const v=vol(vid);RD(()=>trRecDlg(vid,e));const k=trn(st.f.tk);
  openDlg(head(t('vl_tr_record'))+`<div class="dlg-body vl_db"><div class="form"><div class="t-title-s">${esc(vn(v))}</div>
  ${sel('tk',t('vl_course'),M.trs.map(x=>[x.id,x.name]),e.tk)}
  <div class="row2">${tf('tdone',t('vl_tr_done_l'),{type:'date',err:e.tdone,a:`max="${iso(new Date())}"`})}${tf('texp',t('vl_exp_date'),{type:'date',err:e.texp,help:k&&k.months?t('vl_tr_auto',{n:k.months}):t('vl_tr_never')})}</div></div></div>
  <div class="dlg-foot">${canM()&&v.tr[st.f.tk]?`<button class="btn text st vl_lft" data-act="vl_trdel" data-v="${vid}" data-k="${st.f.tk}">${t('vl_remove')}</button>`:''}<button class="btn text st" data-act="closeDlg">${t('vl_cancel')}</button><button class="btn filled st" data-act="vl_trok" data-v="${vid}">${t('vl_save')}</button></div>`)}
-function teamDlg(id){const x=team(id);if(!x)return closeDlg();st.redraw=()=>teamDlg(id);const mem=M.vols.filter(v=>v.tm.includes(id));const others=M.vols.filter(v=>!v.tm.includes(id)&&(!x.g||!v.g||v.g===x.g));const ed=canE();
+function teamDlg(id){const x=team(id);if(!x)return closeDlg();RD(()=>teamDlg(id),1);const mem=M.vols.filter(v=>v.tm.includes(id));const others=M.vols.filter(v=>!v.tm.includes(id)&&(!x.g||!v.g||v.g===x.g));const ed=canE();
  openDlg(head(esc(x.name))+`<div class="dlg-body vl_db"><div class="vl_tags" style="margin-bottom:12px">${x.g?`<span class="tag info">${t(x.g==='b'?'vl_brothers':'vl_sisters')}</span>`:''}<span class="tag neutral">${t('vl_members_n',{n:mem.length})}</span></div>
  <div class="list">${mem.map(v=>`<div class="li vl_mrow">${AV(v)}<span class="grow"><div class="t-body-l">${esc(vn(v))}${x.lead===v.id?` <span class="tag ok">${t('vl_lead')}</span>`:''}</div></span>${ed?`<span class="vl_act">${x.lead!==v.id?IB('vl_tmlead','star',t('vl_make_lead'),{t:id,v:v.id}):''}${IB('vl_tmrm','person_remove',t('vl_remove'),{t:id,v:v.id})}</span>`:''}</div>`).join('')||`<div class="empty">${t('vl_nobody')}</div>`}</div>
  ${ed&&others.length?`<div class="vl_addrow">${sel('tmv',t('vl_add_member'),[['',t('vl_choose')],...others.map(v=>[v.id,vn(v)])])}<button class="btn tonal st" data-act="vl_tmadd" data-t="${id}">${t('vl_add')}</button></div>`:''}</div>
  <div class="dlg-foot"><button class="btn filled st" data-act="closeDlg">${t('vl_done')}</button></div>`)}
-function newTeamDlg(e={}){st.redraw=()=>newTeamDlg(e);
+function newTeamDlg(e={}){RD(()=>newTeamDlg(e));
  openDlg(head(t('vl_new_team'))+`<div class="dlg-body vl_db"><div class="form">${tf('tn',t('vl_team_name'),{err:e.tn,help:t('vl_team_name_h'),a:'data-autofocus'})}${segF('tg',[['',t('vl_everyone')],['b',t('vl_brothers')],['s',t('vl_sisters')]])}
  <div><div class="t-label-l vl_flbl">${t('vl_icon')}</div><div class="chips vl_wrap">${ICONS.map(i=>`<button type="button" class="chip st vl_ic ${st.f.ti===i?'on':''}" data-act="vl_fseg" data-g="ti" data-k="${i}" aria-pressed="${st.f.ti===i}" aria-label="${t('vl_icon')}">${ms(i)}</button>`).join('')}</div></div>
  ${M.vols.length?sel('tl',t('vl_lead'),vOpts(t('vl_none_yet'))):''}</div></div>${foot(t('vl_create'),'vl_teamok')}`)}
-function logDlg(e={}){st.redraw=()=>logDlg(e);
+function logDlg(e={}){RD(()=>logDlg(e));
  openDlg(head(t('vl_log'))+`<div class="dlg-body vl_db"><div class="form">${sel('lv',t('vl_volunteer'),vOpts(t('vl_choose')),e.lv)}${sel('lo',t('vl_opportunity'),[['',t('vl_general')],...M.opps.filter(o=>!o.arch).map(o=>[o.id,o.name])])}
  <div class="row2">${tf('ld',t('vl_date'),{type:'date',err:e.ld,a:`max="${iso(new Date())}"`})}${tf('lh',t('vl_hours'),{type:'number',err:e.lh,help:e.lh?'':t('vl_hours_h'),a:'min="0.5" max="16" step="0.5" inputmode="decimal"'})}</div>${ta('ln',t('vl_notes_opt'))}</div></div>${foot(t('vl_save'),'vl_logok')}`)}
-function myHoursDlg(vid,e={}){st.redraw=()=>myHoursDlg(vid,e);
+function myHoursDlg(vid,e={}){RD(()=>myHoursDlg(vid,e));
  openDlg(head(t('vl_report_hours'))+`<div class="dlg-body vl_db"><p class="t-body-m muted" style="margin-top:0">${t('vl_myh_help')}</p><div class="form">
  <div class="row2">${tf('ld',t('vl_date'),{type:'date',err:e.ld,a:`max="${iso(new Date())}"`})}${tf('lh',t('vl_hours'),{type:'number',err:e.lh,help:e.lh?'':t('vl_hours_h'),a:'min="0.5" max="16" step="0.5" inputmode="decimal"'})}</div>${ta('ln',t('vl_myh_what'),{err:e.ln})}</div></div>${foot(t('vl_send_appr'),'vl_myhok',{v:vid})}`)}
-function walkDlg(e={}){st.redraw=()=>walkDlg(e);const ts=todayShifts();
+function walkDlg(e={}){RD(()=>walkDlg(e));const ts=todayShifts();
  openDlg(head(t('vl_walkup'))+`<div class="dlg-body vl_db"><p class="t-body-m muted" style="margin-top:0">${t('vl_walk_help')}</p><div class="form">${sel('wv',t('vl_volunteer'),vOpts(t('vl_choose')),e.wv)}${sel('ws',t('vl_shift'),[['',t('vl_choose')],...ts.map(s=>[s.id,role(s).name+' · '+tr(s)])],e.ws)}</div></div>${foot(t('vl_checkin'),'vl_walkok')}`)}
 const trOpts=()=>[['',t('vl_none_yet')],...M.trs.map(k=>[k.id,k.name])];
-function oppDlg(e={}){st.redraw=()=>oppDlg(e);const f=st.f;
- openDlg(head(t('vl_new_opp'))+`<div class="dlg-body vl_db"><div class="form">${tf('on',t('vl_opp_name'),{err:e.on,help:t('vl_opp_name_h'),a:'data-autofocus'})}
- ${segF('ot',[['one',t('vl_one')],['rec',t('vl_weekly')]])}
- <div class="row2">${tf('od',t(f.ot==='rec'?'vl_first_date':'vl_date'),{type:'date',err:e.od})}${f.ot==='rec'?tf('ow',t('vl_weeks'),{type:'number',err:e.ow,a:'min="2" max="12"'}):tf('oloc',t('vl_where'))}</div>
- <div class="row2">${tf('os',t('vl_start'),{type:'time',err:e.os})}${tf('oe',t('vl_end'),{type:'time',err:e.oe})}</div>
- ${f.ot==='rec'?tf('oloc',t('vl_where')):''}${M.teams.length?sel('otm',t('vl_team'),[['',t('vl_none_yet')],...M.teams.map(x=>[x.id,x.name])]):''}
- <div><div class="t-title-s">${t('vl_roles')}</div><div class="t-body-s muted">${t('vl_roles_h')}</div></div>
- ${[1,2,3].map(i=>`<div class="vl_rolerow">${tf('rn'+i,t('vl_role_n',{n:i}),{err:i===1?e.rn:null})}${tf('rs'+i,t('vl_spots'),{type:'number',err:i===1?e.rs:null,a:'min="1" max="99"'})}</div>`).join('')}
- ${oppRules(e)}</div></div>${foot(t('vl_publish'),'vl_oppok')}`)}
-/* Fields shared by the new and edit opportunity dialogs: who may serve, and safety rules. */
+/* Fields of the edit opportunity dialog: who may serve, and safety rules (the new-opportunity wizard asks the same in its own step). */
 function oppRules(e){const f=st.f;return`<div><div class="t-title-s">${t('vl_who')}</div><div class="t-body-s muted">${t('vl_who_h')}</div></div>
  ${segF('og',[['',t('vl_everyone')],['b',t('vl_brothers')],['s',t('vl_sisters')]])}
  <div class="row2">${tf('omin',t('vl_min_age'),{type:'number',err:e.omin,help:e.omin?'':t('vl_min_age_h'),a:'min="5" max="21" inputmode="numeric"'})}${M.trs.length?sel('otr',t('vl_training_req'),trOpts()):'<span></span>'}</div>
  <div class="switch-row"><div><div class="t-body-l">${t('vl_kids_sw')}</div><div class="t-body-s muted">${t('vl_kids_sw_h')}</div></div><button type="button" class="switch ${f.kids?'on':''}" role="switch" aria-checked="${!!f.kids}" data-act="vl_fsw" data-g="kids" aria-label="${t('vl_kids_sw')}"></button></div>
  <div class="switch-row"><div><div class="t-body-l">${t('vl_waiver_sw')}</div><div class="t-body-s muted">${t('vl_waiver_sw_h')}</div></div><button type="button" class="switch ${f.wv?'on':''}" role="switch" aria-checked="${!!f.wv}" data-act="vl_fsw" data-g="wv" aria-label="${t('vl_waiver_sw')}"></button></div>`}
-function oppEditDlg(id,e={}){const o=opp(id);if(!o)return closeDlg();st.redraw=()=>oppEditDlg(id,e);
+function oppEditDlg(id,e={}){const o=opp(id);if(!o)return closeDlg();RD(()=>oppEditDlg(id,e));
  openDlg(head(t('vl_edit_opp'))+`<div class="dlg-body vl_db"><div class="form">${tf('on',t('vl_opp_name'),{err:e.on,a:'data-autofocus'})}${tf('oloc',t('vl_where'))}
  ${M.teams.length?sel('otm',t('vl_team'),[['',t('vl_none_yet')],...M.teams.map(x=>[x.id,x.name])]):''}${oppRules(e)}</div></div>
  <div class="dlg-foot"><button class="btn text st vl_lft" data-act="vl_opparch" data-id="${id}">${t(o.arch?'vl_unarchive':'vl_archive')}</button><button class="btn text st" data-act="closeDlg">${t('vl_cancel')}</button><button class="btn filled st" data-act="vl_oppsave" data-id="${id}">${t('vl_save')}</button></div>`)}
-function shiftDlg(id,e={}){const s=shift(id);if(!s)return closeDlg();st.redraw=()=>shiftDlg(id,e);const later=M.shifts.filter(x=>x.o===s.o&&x.r===s.r&&!x.cx&&x.s>s.s).length;const ser=st.f.sc==='fwd';
+function shiftDlg(id,e={}){const s=shift(id);if(!s)return closeDlg();RD(()=>shiftDlg(id,e));const later=M.shifts.filter(x=>x.o===s.o&&x.r===s.r&&!x.cx&&x.s>s.s).length;const ser=st.f.sc==='fwd';
  openDlg(head(t('vl_edit_shift'))+`<div class="dlg-body vl_db"><div class="phone-note">${ms('event')}<div><div class="t-title-s">${esc(role(s).name)} · ${esc(oName(s))}</div><div class="t-body-m muted num">${esc(fFull(s.s))} · ${esc(tr(s))}</div></div></div><div class="form">
  ${later?`<div><div class="t-label-l vl_flbl">${t('vl_apply_to')}</div>${segF('sc',[['one',t('vl_sc_one')],['fwd',t('vl_sc_fwd',{n:later+1})]])}</div>`:''}
  ${ser?'':tf('sd',t('vl_date'),{type:'date',err:e.sd})}
  <div class="row2">${tf('ss',t('vl_start'),{type:'time',err:e.ss})}${tf('se',t('vl_end'),{type:'time',err:e.se})}</div>
  ${tf('sn',t('vl_spots'),{type:'number',err:e.sn,help:e.sn?'':t('vl_spots_h'),a:'min="1" max="99"'})}${ser?`<div class="t-body-s muted">${t('vl_series_h')}</div>`:''}</div></div>
  <div class="dlg-foot"><button class="btn text st vl_lft vl_dang" data-act="vl_shcx" data-id="${id}">${t(ser?'vl_cancel_these':'vl_cancel_date')}</button><button class="btn text st" data-act="closeDlg">${t('vl_keep')}</button><button class="btn filled st" data-act="vl_shok" data-id="${id}">${t('vl_save')}</button></div>`)}
-function addDatesDlg(oid,e={}){const o=opp(oid);st.redraw=()=>addDatesDlg(oid,e);
+function addDatesDlg(oid,e={}){const o=opp(oid);RD(()=>addDatesDlg(oid,e));
  openDlg(head(t('vl_add_dates'))+`<div class="dlg-body vl_db"><div class="form">${sel('ar',t('vl_role'),[['*',t('vl_all_roles')],...o.roles.map(r=>[r.id,r.name])])}
  <div class="row2">${tf('ad',t('vl_first_date'),{type:'date',err:e.ad})}${tf('aw',t('vl_weeks_n'),{type:'number',err:e.aw,help:t('vl_weeks_h'),a:'min="1" max="12"'})}</div>
  <div class="row2">${tf('as',t('vl_start'),{type:'time',err:e.as})}${tf('ae',t('vl_end'),{type:'time',err:e.ae})}</div>${tf('an',t('vl_spots'),{type:'number',err:e.an,a:'min="1" max="99"'})}</div></div>${foot(t('vl_add'),'vl_adddok',{id:oid})}`)}
-function gcDlg(id){const v=vol(id);st.redraw=null;
+function gcDlg(id){const v=vol(id);RD(null);
  openDlg(head(t('vl_gc_record'))+`<div class="dlg-body vl_db"><div class="phone-note">${ms('family_restroom')}<div class="t-body-m">${t('vl_gc_body',{n:vn(v),g:v.gd.n||t('vl_guardian_l')})}</div></div><p class="t-body-s muted">${t('vl_gc_why')}</p></div>
  <div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('vl_cancel')}</button><button class="btn filled st" data-act="vl_gcok" data-id="${id}">${t('vl_gc_confirm')}</button></div>`)}
 function lettersFor(v,from,to){const hs=appr(v).filter(h=>h.d>=from&&h.d<new Date(+to+DAYMS));const by={};hs.forEach(h=>{const k=h.o||'-';const r=by[k]=by[k]||{name:h.o?(opp(h.o)||{name:t('vl_general')}).name:t('vl_general'),h:0,d:new Set()};r.h+=h.h;r.d.add(iso(h.d))});
  return{hs,rows:Object.values(by).sort((a,b)=>b.h-a.h),total:hs.reduce((a,h)=>a+h.h,0),by:[...new Set(hs.map(h=>h.rby).filter(Boolean))]}}
-function letterDlg(id,e={}){const v=vol(id);st.redraw=()=>letterDlg(id,e);const f=st.f,from=pISO(f.lf),to=pISO(f.lt);const L2=from&&to&&from<=to?lettersFor(id,from,to):null;
+function letterDlg(id,e={}){const v=vol(id);RD(()=>letterDlg(id,e));const f=st.f,from=pISO(f.lf),to=pISO(f.lt);const L2=from&&to&&from<=to?lettersFor(id,from,to):null;
  openDlg(head(t('vl_letter'))+`<div class="dlg-body vl_db"><p class="t-body-m muted" style="margin-top:0">${t('vl_letter_help')}</p><div class="form">
  <div class="row2">${tf('lf',t('vl_from'),{type:'date',err:e.lf})}${tf('lt',t('vl_to'),{type:'date',err:e.lt,a:`max="${iso(new Date())}"`})}</div>${tf('lp',t('vl_purpose'),{err:e.lp,help:t('vl_purpose_h')})}
  <div class="phone-note">${ms('fact_check')}<div class="t-body-m num">${L2?t('vl_letter_sum',{h:fmtH(L2.total),n:L2.hs.length}):t('vl_e_range')}</div></div>
  ${M.cfg.signer?'':`<div class="t-body-s muted">${t('vl_no_signer')}</div>`}</div></div>${foot(t('vl_issue'),'vl_letterok',{id})}`)}
-function letterView(id,l){const v=vol(id),r=lettersFor(id,l.from,l.to),org=MH.org||{};st.redraw=null;
+function letterView(id,l){const v=vol(id),r=lettersFor(id,l.from,l.to),org=MH.org||{};RD(null);
  openDlg(head(t('vl_letter'))+`<div class="dlg-body vl_db"><div class="vl_letterdoc"><div class="t-title-l">${esc(org.name||'')}</div><div class="t-body-s muted">${esc([org.city,org.region].filter(Boolean).join(', '))}</div>
  <p class="num">${esc(fFull(new Date()))} · ${t('vl_ref',{n:String(l.id||'').slice(0,8).toUpperCase()})}</p><p>${t('vl_twimc')}</p>
  <p>${esc(t('vl_letter_body',{n:vn(v),h:fmtH(r.total),o:org.name||'',a:fFull(l.from),b:fFull(l.to)}))}</p>
@@ -424,7 +424,7 @@ function letterView(id,l){const v=vol(id),r=lettersFor(id,l.from,l.to),org=MH.or
  <div class="vl_sign"><div class="vl_signl"></div><div>${esc(M.cfg.signer||t('vl_signer_blank'))}</div><div class="t-body-s muted">${esc(M.cfg.title||'')}</div></div></div>
  <div class="phone-note vl_note">${ms('info')}<div class="t-body-m">${t('vl_letter_nc')}</div></div></div>
  <div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('vl_done')}</button><button class="btn filled has-icon st" data-act="vl_print">${ms('print')}${t('vl_print')}</button></div>`)}
-function cfgDlg(e={}){st.redraw=()=>cfgDlg(e);const f=st.f;
+function cfgDlg(e={}){RD(()=>cfgDlg(e));const f=st.f;
  openDlg(head(t('vl_settings'))+`<div class="dlg-body vl_db"><div class="form">
  <div class="switch-row"><div><div class="t-body-l">${t('vl_youth_sw')}</div><div class="t-body-s muted">${t('vl_youth_sw_h')}</div></div><button type="button" class="switch ${f.cy?'on':''}" role="switch" aria-checked="${!!f.cy}" data-act="vl_fsw" data-g="cy" aria-label="${t('vl_youth_sw')}"></button></div>
  ${tf('cm',t('vl_miles_f'),{err:e.cm,help:e.cm?'':t('vl_miles_h')})}
@@ -432,14 +432,14 @@ function cfgDlg(e={}){st.redraw=()=>cfgDlg(e);const f=st.f;
  <div><div class="t-title-s">${t('vl_courses')}</div><div class="t-body-s muted">${t('vl_courses_h')}</div></div>
  <div class="list">${M.trs.map(k=>`<div class="li vl_mrow vl_tight"><span class="lead sq md">${ms(k.kids?'child_care':'school')}</span><span class="grow"><div class="t-body-m">${esc(k.name)}</div><div class="t-body-s muted">${esc(k.months?t('vl_valid_m',{n:k.months}):t('vl_tr_never'))}${k.kids?' · '+t('vl_counts_mr'):''}</div></span>${IB('vl_tredit','edit',t('vl_edit'),{id:k.id})}</div>`).join('')||`<div class="empty">${t('vl_e_courses')}</div>`}</div>
  <button class="btn tonal has-icon st" data-act="vl_tredit" data-id="">${ms('add')}${t('vl_add_course')}</button></div></div>${foot(t('vl_save'),'vl_cfgok')}`)}
-function courseDlg(id,e={}){st.redraw=()=>courseDlg(id,e);const f=st.f;
+function courseDlg(id,e={}){RD(()=>courseDlg(id,e));const f=st.f;
  openDlg(head(t(id?'vl_edit_course':'vl_add_course'),'arrow_back','vl_cfgback')+`<div class="dlg-body vl_db"><div class="form">${tf('kn',t('vl_course_name'),{err:e.kn,help:t('vl_course_name_h'),a:'data-autofocus'})}
  ${tf('km',t('vl_valid_f'),{type:'number',err:e.km,help:e.km?'':t('vl_valid_h'),a:'min="1" max="120"'})}
  <div class="switch-row"><div><div class="t-body-l">${t('vl_mr_sw')}</div><div class="t-body-s muted">${t('vl_mr_sw_h')}</div></div><button type="button" class="switch ${f.kk?'on':''}" role="switch" aria-checked="${!!f.kk}" data-act="vl_fsw" data-g="kk" aria-label="${t('vl_mr_sw')}"></button></div></div></div>
  ${foot(t('vl_save'),'vl_courseok',{id:id||''},'vl_cfgback')}`)}
-function kStartDlg(e={}){st.redraw=()=>kStartDlg(e);
+function kStartDlg(e={}){RD(()=>kStartDlg(e));
  openDlg(head(t('vl_kiosk'))+`<div class="dlg-body vl_db"><div class="phone-note">${ms('tablet')}<div class="t-body-m">${t('vl_k_intro')}</div></div><div class="form" style="margin-top:16px">${tf('kc',t('vl_k_code'),{type:'password',err:e.kc,help:e.kc?'':t('vl_k_code_h'),a:'inputmode="numeric" maxlength="4" autocomplete="off" data-autofocus'})}</div></div>${foot(t('vl_k_start'),'vl_kgo')}`)}
-function kExitDlg(e={}){st.redraw=()=>kExitDlg(e);
+function kExitDlg(e={}){RD(()=>kExitDlg(e));
  openDlg(head(t('vl_k_exit'))+`<div class="dlg-body vl_db"><div class="form">${tf('kx',t('vl_k_code'),{type:'password',err:e.kx,a:'inputmode="numeric" maxlength="4" autocomplete="off" data-autofocus'})}</div></div>${foot(t('vl_k_exit'),'vl_kexitok')}`)}
 
 /* ---------- kiosk: a shared tablet at the door. Shows today's shifts only, first name and last initial, no contact details or hours. ---------- */
@@ -470,11 +470,127 @@ function kioskList(){const q=st.kq.trim().toLowerCase();const ts=todayShifts();
   return`<div class="vl_krow"><span class="avatar">${esc(initials(vn(v)))}</span><div class="grow"><div class="t-title-m">${esc(kName(v))}</div><div class="t-body-m muted num">${esc(role(s).name)} · ${esc(tr(s))}</div></div>${right}</div>`}).join('')}
 function kioskIdle(){clearTimeout(kTimer);kTimer=setTimeout(()=>{st.kq='';st.kmsg='';const i=document.getElementById('vl_kq');if(i)i.value='';kioskPaint()},45000)}
 
+/* ---------- guided flows (MH.wizard) ----------
+   New opportunity: modeled on VolunteerHub's event wizard and SignUpGenius' create flow (what → slots → dates → settings → review).
+   Onboard a volunteer: modeled on Better Impact's application → screening → training sequence. */
+const FLD=(k,lbl,o={})=>MH.field({id:'vlw_'+k,label:lbl,...o});
+const WV=k=>MH.val('vlw_'+k);
+const wSeg=(g,v,items,lbl)=>`<div><div class="t-label-l vl_flbl">${esc(lbl)}</div><div class="seg full" role="radiogroup" aria-label="${esc(lbl)}">${items.map(([k,l])=>`<button type="button" class="st ${v[g]===k?'on':''}" role="radio" aria-checked="${v[g]===k}" data-act="vl_wseg" data-g="${g}" data-k="${k}">${v[g]===k?ms('check'):''}${esc(l)}</button>`).join('')}</div></div>`;
+const wSw=(g,on,lbl,sub)=>`<div class="switch-row"><div><div class="t-body-l">${esc(lbl)}</div>${sub?`<div class="t-body-s muted">${esc(sub)}</div>`:''}</div><button type="button" id="vlw_${g}" class="switch ${on?'on':''}" role="switch" aria-checked="${!!on}" data-act="vl_wsw" aria-label="${esc(lbl)}"></button></div>`;
+const wChips=(g,v,items,lbl,help)=>`<div><div class="t-label-l vl_flbl">${esc(lbl)}</div>${help?`<div class="t-body-s muted">${esc(help)}</div>`:''}<div class="chips vl_wrap" role="group" aria-label="${esc(lbl)}">${items.map(([k,l])=>{const on=(v[g]||[]).map(String).includes(String(k));return`<button type="button" class="chip st ${on?'on':''}" data-act="vl_wchip" data-g="${g}" data-k="${k}" data-l="${esc(l)}" aria-pressed="${on}">${on?ms('check'):''}${esc(l)}</button>`}).join('')}</div></div>`;
+const wChipsRead=(g,num)=>[...document.querySelectorAll(`#dlg .chip[data-g="${g}"].on`)].map(b=>num?+b.dataset.k:b.dataset.k);
+const tmName=id=>(team(id)||{name:''}).name;
+/* the dates a new opportunity creates: one, or one per week */
+function wDates(v){const d=pISO(v.od);if(!d)return[];const n=v.ot==='rec'?intOr(v.ow,0):1;const out=[];for(let k=0;k<Math.min(Math.max(n,0),12);k++)out.push(new Date(d.getFullYear(),d.getMonth(),d.getDate()+k*7));return out}
+const wRoles=v=>(v.roles||[]).filter(r=>r.n);
+function oppWizard(){RD(null);const nx=new Date(Date.now()+7*DAYMS);
+ return MH.wizard({id:'volunteers.newopp',title:t('vl_new_opp'),finishLabel:t('vl_publish'),
+  initial:{on:'',oloc:LAST.oloc||'',otm:LAST.otm&&team(LAST.otm)?LAST.otm:'',ot:LAST.ot||'one',od:iso(nx),ow:LAST.ow||'4',os:LAST.os||'10:00',oe:LAST.oe||'13:00',roles:[{n:'',s:'4'},{n:'',s:''}],og:'',omin:'',otr:'',kids:false,wv:true},
+  steps:[
+   {id:'what',title:t('vl_wz_what'),sub:t('vl_wz_what_s'),
+    render:(v,e,w)=>{WZC=w;return FLD('on',t('vl_opp_name'),{value:v.on,err:e.on,help:t('vl_opp_name_h'),autofocus:true,attrs:'maxlength="120"'})+FLD('oloc',t('vl_where'),{value:v.oloc,optional:true,help:t('vl_wz_loc_h'),attrs:'maxlength="120"'})+(M.teams.length?FLD('otm',t('vl_team'),{kind:'select',value:v.otm,options:[['',t('vl_none_yet')],...M.teams.map(x=>[x.id,x.name])],help:t('vl_wz_team_h')}):'')},
+    read:()=>({on:WV('on'),oloc:WV('oloc'),...(M.teams.length?{otm:WV('otm')}:{})}),
+    validate:v=>{const e={};oppVars(v,e);return e},
+    summary:v=>[[t('vl_opp_name'),esc(v.on)],[t('vl_where'),esc(v.oloc)],...(M.teams.length?[[t('vl_team'),esc(tmName(v.otm))]]:[])]},
+   {id:'roles',title:t('vl_roles'),sub:t('vl_wz_roles_s'),
+    render:(v,e,w)=>{WZC=w;return v.roles.map((r,i)=>`<div class="vl_rolerow">${FLD('rn'+i,t('vl_role_n',{n:i+1}),{value:r.n,err:i===0?e.rn:(e['rn'+i]||''),autofocus:i===0,attrs:'maxlength="80"'})}${FLD('rs'+i,t('vl_spots'),{kind:'number',value:r.s,err:e['rs'+i]||'',attrs:'min="1" max="99" inputmode="numeric"'})}</div>`).join('')+(v.roles.length<6?`<div><button type="button" class="btn text has-icon st" data-act="vl_wrole">${ms('add')}${t('vl_wz_add_role')}</button></div>`:'')},
+    read:v=>({roles:v.roles.map((r,i)=>({n:WV('rn'+i)||'',s:WV('rs'+i)||''}))}),
+    validate:v=>{const e={};if(!wRoles(v).length)e.rn=t('vl_e_role');v.roles.forEach((r,i)=>{const n=parseInt(r.s,10);if(r.n&&!(n>=1&&n<=99))e['rs'+i]=t('vl_e_spots');if(!r.n&&r.s&&i>0)e['rn'+i]=t('vl_wz_e_rname')});
+     const names=wRoles(v).map(r=>r.n.toLowerCase());if(new Set(names).size!==names.length)e.rn=t('vl_wz_e_rdup');return e},
+    summary:v=>wRoles(v).map(r=>[r.n,esc(t('vl_wz_spots_n',{n:r.s}))])},
+   {id:'when',title:t('vl_wz_when'),sub:t('vl_wz_when_s'),
+    render:(v,e,w)=>{WZC=w;return wSeg('ot',v,[['one',t('vl_one')],['rec',t('vl_weekly')]],t('vl_wz_repeat'))+
+     `<div class="row2">${FLD('od',t(v.ot==='rec'?'vl_first_date':'vl_date'),{kind:'date',value:v.od,err:e.od,attrs:`min="${iso(new Date())}"`})}${v.ot==='rec'?FLD('ow',t('vl_weeks'),{kind:'number',value:v.ow,err:e.ow,help:t('vl_wz_weeks_h'),attrs:'min="2" max="12" inputmode="numeric"'}):'<span></span>'}</div>
+     <div class="row2">${FLD('os',t('vl_start'),{kind:'time',value:v.os,err:e.os})}${FLD('oe',t('vl_end'),{kind:'time',value:v.oe,err:e.oe})}</div>`},
+    read:v=>({od:WV('od'),os:WV('os'),oe:WV('oe'),...(v.ot==='rec'?{ow:WV('ow')}:{})}),
+    validate:v=>{const e={};const dt=pISO(v.od),s=hm(v.os),en=hm(v.oe),w=parseInt(v.ow,10);
+     if(!dt)e.od=t('vl_e_date');else if(dt<today())e.od=t('vl_e_future_or');if(!s)e.os=t('vl_e_time');if(!en)e.oe=t('vl_e_time');else if(s&&en[0]*60+en[1]<=s[0]*60+s[1])e.oe=t('vl_e_end');
+     if(v.ot==='rec'&&!(w>=2&&w<=12))e.ow=t('vl_e_weeks');return e},
+    summary:v=>{const ds=wDates(v),s=hm(v.os),en=hm(v.oe);const tm=s&&en&&ds[0]?fTime(new Date(at(ds[0],s)))+' – '+fTime(new Date(at(ds[0],en))):'';
+     return[[t('vl_wz_repeat'),esc(v.ot==='rec'?(ds[0]?t('vl_every',{d:wdLong(ds[0])}):t('vl_weekly')):t('vl_one'))],[t('vl_wz_dates'),esc(ds.map(d=>fDay(d)).join(' · '))],[t('vl_wz_time'),esc(tm)]]}},
+   {id:'who',title:t('vl_who'),sub:t('vl_wz_who_s'),
+    render:(v,e,w)=>{WZC=w;return wSeg('og',v,[['',t('vl_everyone')],['b',t('vl_brothers')],['s',t('vl_sisters')]],t('vl_wz_who_l'))+`<div class="t-body-s muted">${t('vl_who_h')}</div>`+
+     `<div class="row2">${FLD('omin',t('vl_min_age'),{kind:'number',value:v.omin,err:e.omin,optional:true,help:t('vl_min_age_h'),attrs:'min="5" max="21" inputmode="numeric"'})}${M.trs.length?FLD('otr',t('vl_training_req'),{kind:'select',value:v.otr,options:trOpts()}):'<span></span>'}</div>`+
+     wSw('kids',v.kids,t('vl_kids_sw'),t('vl_kids_sw_h'))+wSw('wv',v.wv,t('vl_waiver_sw'),t('vl_waiver_sw_h'))},
+    read:()=>({omin:WV('omin')||'',...(M.trs.length?{otr:WV('otr')}:{}),kids:!!WV('kids'),wv:!!WV('wv')}),
+    validate:v=>{const e={};oppVars({on:'xxx',omin:v.omin},e);return e},
+    summary:v=>[[t('vl_wz_who_l'),esc(t(v.og==='b'?'vl_b_only':v.og==='s'?'vl_s_only':'vl_everyone'))],[t('vl_min_age'),esc(v.omin?t('vl_age_plus',{n:v.omin}):'')],...(M.trs.length?[[t('vl_training_req'),esc((trn(v.otr)||{name:''}).name)]]:[]),[t('vl_kids_sw'),esc(t(v.kids?'vl_yes':'vl_no'))],[t('vl_waiver_sw'),esc(t(v.wv?'vl_yes':'vl_no'))]]}],
+  review:{render:v=>{const n=wDates(v).length*wRoles(v).length;return`<div class="phone-note vl_note" style="margin-bottom:12px">${ms('event_available')}<div class="t-body-m num">${esc(t('vl_wz_creates',{n,r:wRoles(v).length,d:wDates(v).length}))}</div></div>`}},
+  onFinish:async(v,btn)=>{const e={};const{n,min}=oppVars(v,e);const dt=pISO(v.od),s=hm(v.os),en=hm(v.oe);
+   Object.assign(LAST,{oloc:v.oloc,otm:v.otm,ot:v.ot,ow:v.ow,os:v.os,oe:v.oe});
+   let oid=null;try{const r=await MH.db.m('VlCreateOpp',{name:n,location:v.oloc||null,recurrence:v.ot==='rec'?'weekly':null,icon:'volunteer_activism',waiver:!!v.wv,gender:v.og||'',minAge:min});oid=r.vlOpp_insert.id;
+    if(v.otm)await MH.db.m('VlSetOppTeam',{oppId:oid,teamId:v.otm});if(v.otr)await MH.db.m('VlSetOppTraining',{oppId:oid,trainingId:v.otr});
+    for(const ro of wRoles(v)){const rr=await MH.db.m('VlAddRole',{oppId:oid,name:ro.n,kids:!!v.kids});
+     for(const day of wDates(v))await MH.db.m('VlAddShift',{oppId:oid,roleId:rr.vlRole_insert.id,startsAt:at(day,s),endsAt:at(day,en),need:parseInt(ro.s,10)})}
+    snack(t('vl_opp_added',{n}),'campaign')}
+   catch(x){snack(x.message||t('vl_err'),'error');if(!oid)return null}
+   await MH.refresh('volunteers.');st.page='opp';st.oppId=oid;st.mode='manage';st.sel=[];st.tab='opps';go('volunteers');return true}})}
+
+function onboardWizard(){RD(null);
+ const minor=v=>{const d=pISO(v.dob);return!!d&&ageOf({dob:d})<18};
+ return MH.wizard({id:'volunteers.onboard',title:t('vl_add_vol'),finishLabel:t('vl_wz_add'),
+  initial:{name:'',email:'',ph:'',g:'',dob:'',ecn:'',ecp:'',ecr:'spouse',gn:'',gp:'',ge:'',sk:[],in:[],av:[],tm:[],cls:'none',exp:'',at:iso(new Date()),wv:false,trs:[],trd:iso(new Date())},
+  steps:[
+   {id:'profile',title:t('vl_wz_profile'),sub:t('vl_wz_profile_s'),
+    render:(v,e,w)=>{WZC=w;return FLD('name',t('vl_name'),{value:v.name,err:e.name,autofocus:true,attrs:'autocomplete="off" maxlength="100"'})+FLD('email',t('vl_email'),{kind:'email',value:v.email,err:e.email,attrs:'autocomplete="off"'})+FLD('ph',t('vl_phone_opt'),{kind:'tel',value:v.ph,err:e.ph,attrs:'inputmode="tel"'})+
+     wSeg('g',v,[['',t('vl_wz_unsaid')],['b',t('vl_brother')],['s',t('vl_sister')]],t('vl_gender_opt'))+FLD('dob',t('vl_dob'),{kind:'date',value:v.dob,err:e.dob,optional:true,help:t('vl_dob_h'),attrs:`max="${iso(new Date())}"`})},
+    read:()=>({name:WV('name'),email:WV('email'),ph:WV('ph'),dob:WV('dob')}),
+    validate:v=>{const e={};const dob=v.dob?pISO(v.dob):null;if(String(v.name||'').length<2)e.name=t('vl_e_name');if(!emailOk(v.email))e.email=t('vl_e_email');else if(M.vols.some(x=>x.email&&x.email.toLowerCase()===v.email.toLowerCase()))e.email=t('vl_e_dup');
+     if(!phoneOk(v.ph))e.ph=t('vl_e_phone');if(v.dob&&(!dob||dob>today()||dob.getFullYear()<1900))e.dob=t('vl_e_dob');return e},
+    summary:v=>[[t('vl_name'),esc(v.name)],[t('vl_email'),esc(v.email)],[t('vl_phone'),esc(v.ph)],[t('vl_gender_opt'),esc(v.g?t(v.g==='b'?'vl_brother':'vl_sister'):'')],[t('vl_dob'),esc(v.dob?fDay(pISO(v.dob)):'')]]},
+   {id:'contact',title:t('vl_ec'),sub:t('vl_wz_ec_s'),
+    render:(v,e,w)=>{WZC=w;return FLD('ecn',t('vl_ec_name'),{value:v.ecn,err:e.ecn,autofocus:true,attrs:'maxlength="100"'})+`<div class="row2">${FLD('ecp',t('vl_phone'),{kind:'tel',value:v.ecp,err:e.ecp,attrs:'inputmode="tel"'})}${FLD('ecr',t('vl_rel'),{kind:'select',value:v.ecr,options:REL.map(r=>[r,t('vl_rel_'+r)])})}</div>`+
+     (minor(v)?`<div><div class="t-title-s">${t('vl_guardian')}</div><div class="t-body-s muted">${t('vl_wz_minor_h')}</div></div>${FLD('gn',t('vl_gname'),{value:v.gn,err:e.gn})}<div class="row2">${FLD('gp',t('vl_phone'),{kind:'tel',value:v.gp,err:e.gp})}${FLD('ge',t('vl_email'),{kind:'email',value:v.ge,err:e.ge})}</div>`:'')},
+    read:v=>({ecn:WV('ecn'),ecp:WV('ecp'),ecr:WV('ecr'),...(minor(v)?{gn:WV('gn'),gp:WV('gp'),ge:WV('ge')}:{gn:'',gp:'',ge:''})}),
+    validate:v=>{const e={};if(String(v.ecn||'').length<2)e.ecn=t('vl_e_ecn');if(!v.ecp||!phoneOk(v.ecp))e.ecp=t('vl_e_ecp');
+     if(minor(v)){if(String(v.gn||'').length<2)e.gn=t('vl_e_gname');if(v.gp&&!phoneOk(v.gp))e.gp=t('vl_e_phone');if(v.ge&&!emailOk(v.ge))e.ge=t('vl_e_email');if(!v.gp&&!v.ge)e.gp=t('vl_e_gcontact')}return e},
+    summary:v=>[[t('vl_ec'),esc([v.ecn,t('vl_rel_'+v.ecr),v.ecp].filter(Boolean).join(' · '))],...(minor(v)?[[t('vl_guardian'),esc([v.gn,v.gp,v.ge].filter(Boolean).join(' · '))]]:[])]},
+   {id:'match',title:t('vl_wz_match'),sub:t('vl_wz_match_s'),
+    render:(v,e,w)=>{WZC=w;return wChips('sk',v,Object.keys(SK).map(k=>[k,L(SK[k])]),t('vl_skills'))+wChips('in',v,Object.keys(IN).map(k=>[k,L(IN[k])]),t('vl_interests'))+wChips('av',v,DAYS.map((d,i)=>[i,L(d)]),t('vl_avail'))+(M.teams.length?wChips('tm',v,M.teams.map(x=>[x.id,x.name]),t('vl_teams')):'')},
+    read:()=>({sk:wChipsRead('sk'),in:wChipsRead('in'),av:wChipsRead('av',1),...(M.teams.length?{tm:wChipsRead('tm')}:{})}),
+    summary:v=>[[t('vl_skills'),esc(v.sk.map(k=>L(SK[k])).join(' · '))],[t('vl_interests'),esc(v.in.map(k=>L(IN[k])).join(' · '))],[t('vl_avail'),esc(v.av.map(d=>L(DAYS[d])).join(' · '))],...(M.teams.length?[[t('vl_teams'),esc(v.tm.map(tmName).join(' · '))]]:[])]},
+   {id:'checks',title:t('vl_wz_checks'),sub:t('vl_wz_checks_s'),
+    render:(v,e,w)=>{WZC=w;return FLD('cls',t('vl_clearance'),{kind:'select',value:v.cls,options:[['none',t('vl_cl_none')],['pending',t('vl_cl_pending')],['cleared',t('vl_cl_cleared')]],help:t('vl_cl_info')})+
+     (v.cls==='cleared'?FLD('exp',t('vl_exp_date'),{kind:'date',value:v.exp,err:e.exp,help:t('vl_exp_help')}):v.cls==='pending'?FLD('at',t('vl_sub_date'),{kind:'date',value:v.at,err:e.at,attrs:`max="${iso(new Date())}"`}):'')+
+     wSw('wv',v.wv,t('vl_wz_waiver'),t('vl_wz_waiver_h'))+
+     (M.trs.length?wChips('trs',v,M.trs.map(k=>[k.id,k.name]),t('vl_wz_trained'),t('vl_wz_trained_h'))+FLD('trd',t('vl_tr_done_l'),{kind:'date',value:v.trd,err:e.trd,attrs:`max="${iso(new Date())}"`}):'')+
+     `<div class="phone-note vl_note">${ms('attach_file')}<div class="t-body-m">${t('vl_wz_files_h')}</div></div>`},
+    read:v=>({cls:WV('cls'),...(v.cls==='cleared'?{exp:WV('exp')}:{}),...(v.cls==='pending'?{at:WV('at')}:{}),wv:!!WV('wv'),...(M.trs.length?{trs:wChipsRead('trs'),trd:WV('trd')}:{})}),
+    validate:v=>{const e={};if(v.cls==='cleared'){const x=pISO(v.exp);if(!x)e.exp=t('vl_e_date');else if(x<=today())e.exp=t('vl_e_future')}
+     if(v.cls==='pending'){const x=pISO(v.at);if(!x)e.at=t('vl_e_date');else if(x>today())e.at=t('vl_e_past')}
+     if((v.trs||[]).length){const x=pISO(v.trd);if(!x)e.trd=t('vl_e_date');else if(x>today())e.trd=t('vl_e_past')}return e},
+    summary:v=>[[t('vl_clearance'),esc(t('vl_cl_'+v.cls)+(v.cls==='cleared'&&v.exp?' · '+t('vl_exp_on',{d:fDay(pISO(v.exp))}):''))],[t('vl_waiver'),esc(t(v.wv?'vl_waiver_yes':'vl_waiver_no'))],...(M.trs.length?[[t('vl_training'),esc((v.trs||[]).map(id=>(trn(id)||{name:''}).name).join(' · '))]]:[])]}],
+  onFinish:async v=>{const dob=v.dob?pISO(v.dob):null;let id=null;
+   try{const r=await MH.db.m('VlCreateVolunteer',{name:v.name,gender:v.g||'',skills:v.sk,interests:v.in,availDays:v.av.map(Number),email:v.email,phone:v.ph||null,ecName:v.ecn,ecPhone:v.ecp,ecRelation:v.ecr||null,birthDate:dob?iso(dob):null,guardianName:v.gn||null,guardianPhone:v.gp||null,guardianEmail:v.ge||null,waiverAt:v.wv?new Date().toISOString():null});id=r.vlVolunteer_insert.id;
+    for(const tid of v.tm)await MH.db.m('VlAddTeamMember',{teamId:tid,volunteerId:id});
+    if(v.cls!=='none')await MH.db.m('VlSetClearance',{volunteerId:id,status:v.cls,expiresOn:v.cls==='cleared'?v.exp:null,submittedOn:v.cls==='pending'?v.at:null});
+    const done=pISO(v.trd);for(const kid of v.trs||[]){const k=trn(kid);if(!k)continue;await MH.db.m('VlRecordTraining',{volunteerId:id,trainingId:k.id,completedOn:iso(done),expiresOn:k.months?iso(addMonths(done,k.months)):null})}
+    snack(t('vl_vol_added',{n:v.name}),'person_add')}
+   catch(x){snack(x.message||t('vl_err'),'error');if(!id)return null}
+   await MH.refresh('volunteers.');st.tab='people';st.page='main';st.pq='';st.pf='all';if(MH.view!=='volunteers')go('volunteers');else render();
+   /* open the new profile once the wizard has closed: files and the onboarding workflow live there */
+   setTimeout(()=>{sync();if(!MH.dlgIsOpen()&&vol(id))volDlg(id)},0);return true}})}
+
+/* Accept one sign-up request: creates the volunteer if new, then puts them on the shift (or its waitlist if full). */
+async function acceptReq(q){const s=shift(q.sh);const ex=M.vols.find(v=>v.email&&v.email.toLowerCase()===q.email.toLowerCase());const full=!s||openN(s)<=0;let vid=ex&&ex.id;
+ if(!vid){const r=await MH.db.m('VlCreateVolunteer',{name:q.name,gender:'',skills:[],interests:[],availDays:[],email:q.email,phone:q.ph||null,ecName:q.minor&&q.gn?q.gn:null,ecPhone:null,ecRelation:q.minor&&q.gn?'guardian':null,waiverAt:q.waiver&&!q.minor?new Date().toISOString():null,...(q.minor?{guardianName:q.gn||null,guardianEmail:q.ge||null}:{})});vid=r.vlVolunteer_insert.id}
+ else if(q.waiver&&!q.minor&&!ex.waiver)await MH.db.m('VlRecordWaiver',{volunteerId:vid});
+ await MH.db.m(full?'VlAcceptRequestWait':'VlAcceptRequest',{id:q.id,volunteerId:vid,shiftId:q.sh});return full}
+
+/* Enter in a one-line field of a Volunteers dialog presses its main button (wizards handle Enter themselves). */
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing||!e.target.matches||!e.target.matches('#dlg .vl_db input:not([type=search]):not([type=checkbox])'))return;const b=document.querySelector('#dlg .dlg-foot .btn.filled');if(b&&!b.disabled){e.preventDefault();b.click()}});
+
 /* ---------- actions ---------- */
 const INV=['volunteers.'];
-const run=(op,vars,el,success,icon)=>MH.mutate(op,vars,{btn:el,success,icon,invalidate:INV});
+/* run(..., close): close=1 closes the dialog the save started from, and only that one (close:'own'). Data reloads in place (refresh). */
+const run=(op,vars,el,success,icon,close)=>MH.mutate(op,vars,{btn:el,success,icon,refresh:INV,...(close?{close:'own'}:{})});
+/* runR: save, then wait for the fresh data (for a follow-up dialog that must show the change). */
+const runR=async(op,vars,el,success,icon)=>{const r=await MH.mutate(op,vars,{btn:el,success,icon});if(r)await MH.refresh('volunteers.');return r};
+/* own(): remembers the open dialog; the returned check is true only while that same dialog is still open. */
+const own=()=>{const g=MH.dlgGen(),on=MH.dlgIsOpen();return()=>on&&MH.dlgIsOpen()&&MH.dlgGen()===g};
+const closeOwn=k=>{if(k())closeDlg()};
 const after=()=>{st.redraw&&MH.$('#dlg').classList.contains('on')&&st.redraw()};
-const busy=async(el,fn)=>{if(el)el.disabled=true;try{await fn();return true}catch(e){snack(e.message||t('vl_err'),'error');return false}finally{MH.invalidate('volunteers.');render();if(el&&el.isConnected)el.disabled=false}};
+const busy=async(el,fn)=>{if(el){el.disabled=true;el.setAttribute('aria-busy','true')}try{await fn();return true}catch(e){snack(e.message||t('vl_err'),'error');return false}finally{await MH.refresh('volunteers.');render();if(el&&el.isConnected){el.disabled=false;el.removeAttribute('aria-busy')}}};
 const at=(d,h)=>new Date(d.getFullYear(),d.getMonth(),d.getDate(),h[0],h[1]).toISOString();
 const hhmm=d=>`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 const intOr=(x,n)=>{const v=parseInt(x,10);return isNaN(v)?n:v};
@@ -486,6 +602,10 @@ async function promoteNext(sid){const s=shift(sid);if(!s)return;const w=waitL(s)
 function oppVars(f,e){const n=String(f.on||'').trim();if(n.length<3)e.on=t('vl_e_opp');const mn=String(f.omin||'').trim();let min=null;if(mn){min=parseInt(mn,10);if(!(min>=5&&min<=21))e.omin=t('vl_e_min')}return{n,min}}
 const A={
  vl_retry:()=>{MH.invalidate('volunteers.');render()},
+ vl_wseg:d=>{const w=WZC;if(!w)return;w.read();w.v[d.g]=d.k;w.draw()},
+ vl_wsw:(d,el)=>{const on=!el.classList.contains('on');el.classList.toggle('on',on);el.setAttribute('aria-checked',String(on))},
+ vl_wchip:(d,el)=>{const on=!el.classList.contains('on');el.classList.toggle('on',on);el.setAttribute('aria-pressed',String(on));el.innerHTML=(on?ms('check'):'')+esc(el.dataset.l||'')},
+ vl_wrole:()=>{const w=WZC;if(!w)return;w.read();w.v.roles.push({n:'',s:''});w.draw();setTimeout(()=>{const i=document.getElementById('vlw_rn'+(w.v.roles.length-1));i&&i.focus()},80)},
  vl_tab:d=>{closeDlg();st.tab=d.v;st.page='main';if(MH.view!=='volunteers')go('volunteers');else render();const o=MH.$('.tab.on');o&&o.scrollIntoView({inline:'center',block:'nearest'})},
  vl_chip:d=>{st.chip=d.v;render()},
  vl_opp:d=>{closeDlg();st.page='opp';st.oppId=d.id;st.sel=[];st.mode='signup';go('volunteers')},
@@ -501,11 +621,11 @@ const A={
   if(f.minor){if(gn.length<2)e.gn=t('vl_e_gname');if(!emailOk(ge))e.ge=t('vl_e_email')}
   if(list.some(s=>(opp(s.o)||{}).waiver)&&!f.waiver)e.waiver=t('vl_e_waiver');
   if(Object.keys(e).length)return signupDlg(e);
-  const added=[];const ok=await busy(el,async()=>{for(const s of list){await MH.db.m('VlPublicSignUp',{shiftId:s.id,name,email,phone:String(f.ph||'').trim(),waiver:!!f.waiver,...(f.minor?{minor:true,guardianName:gn,guardianEmail:ge}:{})});added.push(s)}});
-  st.sel=[];if(ok)doneDlg(added)},
+  const k=own();const added=[];const ok=await busy(el,async()=>{for(const s of list){await MH.db.m('VlPublicSignUp',{shiftId:s.id,name,email,phone:String(f.ph||'').trim(),waiver:!!f.waiver,...(f.minor?{minor:true,guardianName:gn,guardianEmail:ge}:{})});added.push(s)}});
+  st.sel=[];if(ok&&k())doneDlg(added)},
  vl_cancel:d=>{const s=shift(d.sh);if(!s)return;const x=s.su.find(y=>y.id===d.id);const w=x&&x.st==='wait';confirmDlg(t(w?'vl_leave_wait_q':'vl_cancel_q'),t('vl_cancel_body',{r:role(s).name,d:fDay(s.s)}),t(w?'vl_leave_wait':'vl_cancel_shift'),'vl_cancelok',{id:d.id,v:d.v,sh:d.sh})},
  vl_cancelok:async(d,el)=>{const s=shift(d.sh),x=s&&s.su.find(y=>y.id===d.id);const next=x&&x.st==='signed'?waitL(s)[0]:null;
-  const r=next?await run('VlCancelMyShiftPromote',{id:d.id,volunteerId:d.v,shiftId:d.sh,promoteId:next.id},el,t('vl_cancelled_next'),'event_busy'):await run('VlCancelMyShift',{id:d.id,volunteerId:d.v},el,t('vl_cancelled'),'event_busy');if(r)closeDlg()},
+  next?await run('VlCancelMyShiftPromote',{id:d.id,volunteerId:d.v,shiftId:d.sh,promoteId:next.id},el,t('vl_cancelled_next'),'event_busy',1):await run('VlCancelMyShift',{id:d.id,volunteerId:d.v},el,t('vl_cancelled'),'event_busy',1)},
  vl_ci:async(d,el)=>{const s=shift(d.sh),v=vol(d.v);const bl=s&&v?blocks(v,s):[];if(bl.length)return snack(bl[0],'error');if(await run('VlCheckIn',{id:d.id},el,t('vl_ci_ok',{n:vn(v)}),'how_to_reg'))after()},
  vl_co:async(d,el)=>{const s=shift(d.sh);const x=s.su.find(y=>y.id===d.id);const h=workedH(s,x);if(await run('VlCheckOut',{id:d.id,volunteerId:d.v,oppId:s.o,hours:h},el,t('vl_co_ok',{n:vn(vol(d.v)),h:fmtH(h)}),'logout'))after()},
  vl_ns:async(d,el)=>{if(await run('VlSetSignupStatus',{id:d.id,status:'noshow'},el,t('vl_ns_ok',{n:vn(vol(d.v))}),'person_off'))after()},
@@ -518,24 +638,23 @@ const A={
  vl_walkok:async(d,el)=>{const e={};const s=shift(st.f.ws),v=vol(st.f.wv);if(!v)e.wv=t('vl_e_pick_vol');if(!s)e.ws=t('vl_e_pick_shift');
   const bl=v&&s?blocks(v,s):[];if(bl.length)e.wv=bl[0];const x=v&&s&&s.su.find(y=>y.v===v.id);if(x&&x.st!=='signed'&&x.st!=='wait')e.wv=t('vl_e_already');
   if(Object.keys(e).length)return walkDlg(e);
-  const ok=await busy(el,async()=>{let id=x&&x.id;if(x&&x.st==='wait')await MH.db.m('VlPromote',{id});if(!id){const r=await MH.db.m('VlAssign',{shiftId:s.id,volunteerId:v.id,gender:v.g});id=r.vlSignup_insert.id}await MH.db.m('VlCheckIn',{id})});
-  if(ok){closeDlg();st.tab='ci';render();snack(t('vl_ci_ok',{n:vn(v)}),'how_to_reg')}},
+  const k=own();const ok=await busy(el,async()=>{let id=x&&x.id;if(x&&x.st==='wait')await MH.db.m('VlPromote',{id});if(!id){const r=await MH.db.m('VlAssign',{shiftId:s.id,volunteerId:v.id,gender:v.g});id=r.vlSignup_insert.id}await MH.db.m('VlCheckIn',{id})});
+  if(ok){closeOwn(k);st.tab='ci';render();snack(t('vl_ci_ok',{n:vn(v)}),'how_to_reg')}},
  vl_roster:d=>rosterDlg(d.id),
  vl_fill:d=>fillDlg(d.id),
  vl_assign:async(d,el)=>{const s=shift(d.sh),v=vol(d.v);if(!s||!v||openN(s)<=0||s.su.some(x=>x.v===d.v))return;if(await run('VlAssign',{shiftId:d.sh,volunteerId:d.v,gender:v.g},el,t('vl_assigned',{n:vn(v)}),'person_add'))after()},
  vl_waitadd:async(d,el)=>{const s=shift(d.sh),v=vol(d.v);if(!s||!v||s.su.some(x=>x.v===d.v))return;if(await run('VlJoinWaitlist',{shiftId:d.sh,volunteerId:d.v,gender:v.g},el,t('vl_waited',{n:vn(v)}),'hourglass_top'))after()},
  vl_remind:d=>{const s=shift(d.id);st.f={ch:['email'],msg:t('vl_rem_tpl',{r:role(s).name,o:oName(s),d:fDay(s.s),t:fTime(s.s)})};remindDlg(d.id)},
  vl_remindok:async(d,el)=>{const e={};const ch=(st.f.ch||[]).slice().sort();if(!ch.length)e.ch=t('vl_e_channel');const msg=String(st.f.msg||'').trim();if(!msg)e.msg=t('vl_e_msg');else if(msg.length>1000)e.msg=t('vl_e_msg_long');if(Object.keys(e).length)return remindDlg(d.id,e);
-  const s=shift(d.id);const r=await run('VlRecordReminder',{shiftId:d.id,channels:ch.join(','),message:msg,recipients:s.su.filter(x=>x.st!=='noshow'&&x.st!=='wait').length},el,t('vl_rem_saved'),'notifications');if(r)closeDlg()},
- vl_rqok:async(d,el)=>{const q=M.reqs.find(x=>x.id===d.id);if(!q)return;const s=shift(q.sh);const ex=M.vols.find(v=>v.email&&v.email.toLowerCase()===q.email.toLowerCase());const full=!s||openN(s)<=0;
-  await busy(el,async()=>{let vid=ex&&ex.id;
-   if(!vid){const r=await MH.db.m('VlCreateVolunteer',{name:q.name,gender:'',skills:[],interests:[],availDays:[],email:q.email,phone:q.ph||null,ecName:q.minor&&q.gn?q.gn:null,ecPhone:null,ecRelation:q.minor&&q.gn?'guardian':null,waiverAt:q.waiver&&!q.minor?new Date().toISOString():null,...(q.minor?{guardianName:q.gn||null,guardianEmail:q.ge||null}:{})});vid=r.vlVolunteer_insert.id}
-   else if(q.waiver&&!q.minor&&!ex.waiver)await MH.db.m('VlRecordWaiver',{volunteerId:vid});
-   await MH.db.m(full?'VlAcceptRequestWait':'VlAcceptRequest',{id:q.id,volunteerId:vid,shiftId:q.sh});snack(t(full?'vl_rq_waited':'vl_rq_accepted',{n:q.name}),'how_to_reg')})},
+  const s=shift(d.id);await run('VlRecordReminder',{shiftId:d.id,channels:ch.join(','),message:msg,recipients:s.su.filter(x=>x.st!=='noshow'&&x.st!=='wait').length},el,t('vl_rem_saved'),'notifications',1)},
+ vl_rqok:async(d,el)=>{const q=M.reqs.find(x=>x.id===d.id);if(!q)return;await busy(el,async()=>{const w=await acceptReq(q);snack(t(w?'vl_rq_waited':'vl_rq_accepted',{n:q.name}),'how_to_reg')})},
+ vl_rqall:async(d,el)=>{const list=M.reqs.filter(q=>(shift(q.sh)||{}).o===d.id).sort((a,b)=>a.at-b.at);let n=0,w=0;
+  await busy(el,async()=>{for(const q of list){/* fresh counts after each one, so a full shift sends the rest to its waitlist */const r=await acceptReq(q);r?w++:n++;await MH.refresh('volunteers.');sync()}});
+  if(n+w)snack(t('vl_rq_all_ok',{n,w}),'done_all')},
  vl_rqno:async(d,el)=>{await run('VlDeclineRequest',{id:d.id},el,t('vl_rq_declined'),'block')},
  vl_pf:d=>{st.pf=d.v;render()},
  vl_vol:d=>{if(MH.view!=='volunteers'||st.page!=='main'){st.tab='people';st.page='main';go('volunteers')}volDlg(d.id)},
- vl_edit:d=>{const v=d.id?vol(d.id):null;st.f=v?{name:vn(v),email:v.email,ph:v.ph,g:v.g,dob:v.dob?iso(v.dob):'',sk:[...v.sk],in:[...v.in],av:[...v.av],tm:[...v.tm],ecn:v.ec.n,ecp:v.ec.ph,ecr:v.ec.r||'spouse',gn:v.gd.n,gp:v.gd.ph,ge:v.gd.em}:{g:'',dob:'',sk:[],in:[],av:[],tm:[],ecr:'spouse',gn:'',gp:'',ge:''};editDlg(d.id||'')},
+ vl_edit:d=>{if(!d.id)return onboardWizard().open();const v=vol(d.id);st.f=v?{name:vn(v),email:v.email,ph:v.ph,g:v.g,dob:v.dob?iso(v.dob):'',sk:[...v.sk],in:[...v.in],av:[...v.av],tm:[...v.tm],ecn:v.ec.n,ecp:v.ec.ph,ecr:v.ec.r||'spouse',gn:v.gd.n,gp:v.gd.ph,ge:v.gd.em}:{g:'',dob:'',sk:[],in:[],av:[],tm:[],ecr:'spouse',gn:'',gp:'',ge:''};editDlg(d.id||'')},
  vl_ftog:d=>{const a=st.f[d.g]=st.f[d.g]||[];const k=d.g==='av'?+d.k:d.k;const i=a.indexOf(k);i<0?a.push(k):a.splice(i,1);st.redraw&&st.redraw()},
  vl_fseg:d=>{st.f[d.g]=d.g==='g'&&st.f.g===d.k?'':d.k;st.redraw&&st.redraw()},
  vl_fsw:d=>{st.f[d.g]=!st.f[d.g];st.redraw&&st.redraw()},
@@ -546,89 +665,78 @@ const A={
   const minor=dob&&ageOf({dob})<18;if(minor&&gn.length<2)e.gn=t('vl_e_gname');if(gp&&!phoneOk(gp))e.gp=t('vl_e_phone');if(ge&&!emailOk(ge))e.ge=t('vl_e_email');if(minor&&!gp&&!ge)e.gp=t('vl_e_gcontact');
   if(Object.keys(e).length)return editDlg(d.id,e);
   const nm=f.name.trim();const vars={name:nm,gender:f.g||'',skills:f.sk,interests:f.in,availDays:f.av.map(Number),email:em,phone:String(f.ph||'').trim()||null,ecName:f.ecn.trim(),ecPhone:f.ecp.trim(),ecRelation:f.ecr||null,birthDate:dob?iso(dob):null,guardianName:gn||null,guardianPhone:gp||null,guardianEmail:ge||null};
-  const ok=await busy(el,async()=>{let id=d.id;const old=id?vol(id).tm:[];
+  const k=own();const ok=await busy(el,async()=>{let id=d.id;const old=id?vol(id).tm:[];
    if(id)await MH.db.m('VlUpdateVolunteer',{id,...vars});else{const r=await MH.db.m('VlCreateVolunteer',{...vars,waiverAt:null});id=r.vlVolunteer_insert.id}
    for(const tid of f.tm.filter(x=>!old.includes(x)))await MH.db.m('VlAddTeamMember',{teamId:tid,volunteerId:id});
    for(const tid of old.filter(x=>!f.tm.includes(x)))await MH.db.m('VlRemoveTeamMember',{teamId:tid,volunteerId:id})});
-  if(ok){closeDlg();if(!d.id){st.tab='people';st.pq='';st.pf='all'}snack(t(d.id?'vl_saved':'vl_vol_added',{n:nm}))}},
+  if(ok){closeOwn(k);if(!d.id){st.tab='people';st.pq='';st.pf='all'}snack(t(d.id?'vl_saved':'vl_vol_added',{n:nm}))}},
  vl_clr:d=>{const v=vol(d.id);st.f={cls:v.cl.s==='hidden'?'none':v.cl.s,exp:v.cl.exp?iso(v.cl.exp):'',at:v.cl.at?iso(v.cl.at):iso(new Date())};clrDlg(d.id)},
  vl_clrok:async(d,el)=>{const f=st.f,e={};let exp=null,at=null;
   if(f.cls==='cleared'){exp=pISO(f.exp);if(!exp)e.exp=t('vl_e_date');else if(exp<=today())e.exp=t('vl_e_future')}
   if(f.cls==='pending'){at=pISO(f.at);if(!at)e.at=t('vl_e_date');else if(at>today())e.at=t('vl_e_past')}
   if(Object.keys(e).length)return clrDlg(d.id,e);
-  const r=await run('VlSetClearance',{volunteerId:d.id,status:f.cls,expiresOn:exp?iso(exp):null,submittedOn:at?iso(at):null},el,t('vl_cl_saved',{n:vn(vol(d.id))}),'verified_user');if(r)closeDlg()},
+  await run('VlSetClearance',{volunteerId:d.id,status:f.cls,expiresOn:exp?iso(exp):null,submittedOn:at?iso(at):null},el,t('vl_cl_saved',{n:vn(vol(d.id))}),'verified_user',1)},
  vl_gc:d=>gcDlg(d.id),
- vl_gcok:async(d,el)=>{const r=await run('VlRecordGuardianConsent',{volunteerId:d.id},el,t('vl_gc_saved'),'family_restroom');if(r)volDlg(d.id)},
+ vl_gcok:async(d,el)=>{const k=own();const r=await runR('VlRecordGuardianConsent',{volunteerId:d.id},el,t('vl_gc_saved'),'family_restroom');if(r&&k())volDlg(d.id)},
  vl_trrec:d=>{const v=vol(d.v),r=v.tr[d.k];const k=trn(d.k);st.f={tk:d.k,tdone:r?iso(r.done):iso(new Date()),texp:r&&r.exp?iso(r.exp):(k&&k.months?iso(addMonths(new Date(),k.months)):'')};trRecDlg(d.v)},
  vl_trok:async(d,el)=>{const f=st.f,e={};const k=trn(f.tk),done=pISO(f.tdone);let exp=f.texp?pISO(f.texp):null;
   if(!k)e.tk=t('vl_e_course');if(!done)e.tdone=t('vl_e_date');else if(done>today())e.tdone=t('vl_e_past');
   if(done&&k&&k.months&&!f.texp)exp=addMonths(done,k.months);if(f.texp&&!exp)e.texp=t('vl_e_date');else if(exp&&done&&exp<=done)e.texp=t('vl_e_after_done');
   if(Object.keys(e).length)return trRecDlg(d.v,e);
-  const r=await run('VlRecordTraining',{volunteerId:d.v,trainingId:k.id,completedOn:iso(done),expiresOn:exp?iso(exp):null},el,t('vl_tr_saved',{n:k.name}),'school');if(r)volDlg(d.v)},
- vl_trdel:async(d,el)=>{const r=await run('VlRemoveTrainingRecord',{volunteerId:d.v,trainingId:d.k},el,t('vl_removed'),'delete');if(r)volDlg(d.v)},
+  const mine=own();const r=await runR('VlRecordTraining',{volunteerId:d.v,trainingId:k.id,completedOn:iso(done),expiresOn:exp?iso(exp):null},el,t('vl_tr_saved',{n:k.name}),'school');if(r&&mine())volDlg(d.v)},
+ vl_trdel:async(d,el)=>{const k=own();const r=await runR('VlRemoveTrainingRecord',{volunteerId:d.v,trainingId:d.k},el,t('vl_removed'),'delete');if(r&&k())volDlg(d.v)},
  vl_team:d=>{st.f={tmv:''};teamDlg(d.id)},
  vl_tmrm:async(d,el)=>{if(await run('VlRemoveTeamMember',{teamId:d.t,volunteerId:d.v},el,t('vl_removed'),'person_remove'))after()},
  vl_tmlead:async(d,el)=>{if(await run('VlSetTeamLead',{teamId:d.t,volunteerId:d.v},el,t('vl_lead_set',{n:vn(vol(d.v))}),'star'))after()},
  vl_tmadd:async(d,el)=>{const v=vol(st.f.tmv);if(!v)return snack(t('vl_e_pick_vol'),'error');st.f.tmv='';if(await run('VlAddTeamMember',{teamId:d.t,volunteerId:v.id},el,t('vl_added_x',{n:vn(v)}),'person_add'))after()},
  vl_newteam:()=>{st.f={tn:'',tg:'',ti:'groups',tl:''};newTeamDlg()},
  vl_teamok:async(d,el)=>{const f=st.f;const n=String(f.tn||'').trim();if(n.length<3)return newTeamDlg({tn:t('vl_e_team')});if(M.teams.some(x=>x.name.toLowerCase()===n.toLowerCase()))return newTeamDlg({tn:t('vl_e_team_dup')});
-  const ok=await busy(el,async()=>{const r=await MH.db.m('VlCreateTeam',{name:n,icon:f.ti||'groups',gender:f.tg||''});const id=r.vlTeam_insert.id;
+  const k=own();const ok=await busy(el,async()=>{const r=await MH.db.m('VlCreateTeam',{name:n,icon:f.ti||'groups',gender:f.tg||''});const id=r.vlTeam_insert.id;
    if(f.tl){await MH.db.m('VlAddTeamMember',{teamId:id,volunteerId:f.tl});await MH.db.m('VlSetTeamLead',{teamId:id,volunteerId:f.tl})}});
-  if(ok){closeDlg();st.tab='teams';snack(t('vl_team_added',{n}),'group_add')}},
+  if(ok){closeOwn(k);st.tab='teams';snack(t('vl_team_added',{n}),'group_add')}},
  vl_hseg:d=>{st.hseg=d.v;render()},
  vl_appr:async(d,el)=>{const h=M.hours.find(x=>x.id===d.id);const b=totalH(h.v);if(await run('VlReviewHours',{id:d.id,status:'approved'},el,t('vl_appr_ok',{n:vn(vol(h.v)),h:fmtH(h.h)})))setTimeout(()=>{sync();milestone(h.v,b)},1200)},
  vl_rej:async(d,el)=>{await run('VlReviewHours',{id:d.id,status:'rejected'},el,t('vl_rej_ok'),'block')},
  vl_apprall:async(d,el)=>{const p=pend();await run('VlApproveAllHours',{},el,t('vl_appr_all_ok',{n:p.length}),'done_all')},
- vl_log:()=>{st.f={lv:'',lo:'',ld:iso(new Date()),lh:'',ln:''};logDlg()},
+ vl_log:()=>{st.f={lv:'',lo:LAST.lo&&opp(LAST.lo)?LAST.lo:'',ld:LAST.ld||iso(new Date()),lh:'',ln:''};logDlg()},
  vl_logok:async(d,el)=>{const f=st.f,e={};const v=vol(f.lv),dt=pISO(f.ld),h=parseFloat(f.lh);
-  if(!v)e.lv=t('vl_e_pick_vol');if(!dt)e.ld=t('vl_e_date');else if(dt>today())e.ld=t('vl_e_past');if(!(h>=.5&&h<=16))e.lh=t('vl_e_hours');
+  if(!v)e.lv=t('vl_e_pick_vol');if(!dt)e.ld=t('vl_e_date');else if(dt>today())e.ld=t('vl_e_past');if(!(h>=.5&&h<=16))e.lh=t('vl_e_hrs');
   if(Object.keys(e).length)return logDlg(e);const n=String(f.ln||'').trim().slice(0,500)||null;const hh=Math.round(h*2)/2;
   const vars={volunteerId:v.id,workedAt:atNoon(dt),hours:hh,note:n};
-  const r=f.lo?await run('VlLogOppHours',{...vars,oppId:f.lo},el,t('vl_logged',{n:vn(v),h:fmtH(hh)}),'more_time'):await run('VlLogHours',vars,el,t('vl_logged',{n:vn(v),h:fmtH(hh)}),'more_time');
-  if(r){closeDlg();st.tab='hours';st.hseg='approved';render()}},
+  LAST.lo=f.lo||'';LAST.ld=f.ld;
+  const r=f.lo?await run('VlLogOppHours',{...vars,oppId:f.lo},el,t('vl_logged',{n:vn(v),h:fmtH(hh)}),'more_time',1):await run('VlLogHours',vars,el,t('vl_logged',{n:vn(v),h:fmtH(hh)}),'more_time',1);
+  if(r){st.tab='hours';st.hseg='approved';render()}},
  vl_myhours:d=>{st.f={ld:iso(new Date()),lh:'',ln:''};myHoursDlg(d.v)},
  vl_myhok:async(d,el)=>{const f=st.f,e={};const dt=pISO(f.ld),h=parseFloat(f.lh),n=String(f.ln||'').trim();
-  if(!dt)e.ld=t('vl_e_date');else if(dt>today())e.ld=t('vl_e_past');else if(dt<new Date(+today()-365*DAYMS))e.ld=t('vl_e_year');if(!(h>=.5&&h<=16))e.lh=t('vl_e_hours');if(n.length<3)e.ln=t('vl_e_what');else if(n.length>500)e.ln=t('vl_e_msg_long');
+  if(!dt)e.ld=t('vl_e_date');else if(dt>today())e.ld=t('vl_e_past');else if(dt<new Date(+today()-365*DAYMS))e.ld=t('vl_e_year');if(!(h>=.5&&h<=16))e.lh=t('vl_e_hrs');if(n.length<3)e.ln=t('vl_e_what');else if(n.length>500)e.ln=t('vl_e_msg_long');
   if(Object.keys(e).length)return myHoursDlg(d.v,e);const hh=Math.round(h*2)/2;
-  const r=await run('VlReportMyHours',{volunteerId:d.v,workedAt:atNoon(dt),hours:hh,note:n},el,t('vl_myh_ok',{h:fmtH(hh)}),'more_time');if(r)closeDlg()},
+  await run('VlReportMyHours',{volunteerId:d.v,workedAt:atNoon(dt),hours:hh,note:n},el,t('vl_myh_ok',{h:fmtH(hh)}),'more_time',1)},
  vl_rseg:d=>{st.rseg=d.v;render()},
  vl_rp:d=>{st.rp=d.v;render()},
  vl_thank:async(d,el)=>{const v=vol(d.v);await run('VlRecognize',{volunteerId:d.v,milestone:+d.m,note:null},el,t('vl_thanked_x',{n:vn(v),m:d.m}),'favorite')},
  vl_csv:()=>{const m=hoursMatrix();const q=x=>'"'+String(x).replace(/"/g,'""')+'"';const lines=[[t('vl_team'),...m.months.map(fMonY),t('vl_total_c')].map(q).join(','),...m.list.map(r=>[q(r.name),...r.c.map(fmtH),fmtH(r.tot)].join(','))];
   const b=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`volunteer-hours-${iso(new Date())}.csv`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)},
- vl_newopp:()=>{const nx=new Date(Date.now()+7*DAYMS);st.f={on:'',ot:'one',od:iso(nx),ow:'4',os:'10:00',oe:'13:00',oloc:'',otm:'',rn1:'',rs1:'4',rn2:'',rs2:'',rn3:'',rs3:'',kids:false,wv:true,og:'',omin:'',otr:''};oppDlg()},
- vl_oppok:async(d,el)=>{const f=st.f,e={};const{n,min}=oppVars(f,e);const dt=pISO(f.od),s=hm(f.os),en=hm(f.oe),w=parseInt(f.ow,10);
-  if(!dt)e.od=t('vl_e_date');else if(dt<today())e.od=t('vl_e_future_or');if(!s)e.os=t('vl_e_time');if(!en)e.oe=t('vl_e_time');else if(s&&en[0]*60+en[1]<=s[0]*60+s[1])e.oe=t('vl_e_end');
-  if(f.ot==='rec'&&!(w>=2&&w<=12))e.ow=t('vl_e_weeks');
-  const roles=[1,2,3].map(i=>({n:String(f['rn'+i]||'').trim(),s:parseInt(f['rs'+i],10),i})).filter(r=>r.n||r.i===1);
-  if(!roles[0].n)e.rn=t('vl_e_role');if(roles.some(r=>r.n&&!(r.s>=1&&r.s<=99)))e.rs=t('vl_e_spots');
-  if(Object.keys(e).length)return oppDlg(e);
-  let oid=null;const ok=await busy(el,async()=>{const r=await MH.db.m('VlCreateOpp',{name:n,location:String(f.oloc||'').trim()||null,recurrence:f.ot==='rec'?'weekly':null,icon:'volunteer_activism',waiver:!!f.wv,gender:f.og||'',minAge:min});oid=r.vlOpp_insert.id;
-   if(f.otm)await MH.db.m('VlSetOppTeam',{oppId:oid,teamId:f.otm});if(f.otr)await MH.db.m('VlSetOppTraining',{oppId:oid,trainingId:f.otr});
-   for(const ro of roles.filter(r=>r.n)){const rr=await MH.db.m('VlAddRole',{oppId:oid,name:ro.n,kids:!!f.kids});
-    for(let k=0;k<(f.ot==='rec'?w:1);k++){const day=new Date(dt.getFullYear(),dt.getMonth(),dt.getDate()+k*7);
-     await MH.db.m('VlAddShift',{oppId:oid,roleId:rr.vlRole_insert.id,startsAt:at(day,s),endsAt:at(day,en),need:ro.s})}}});
-  if(oid){closeDlg();st.page='opp';st.oppId=oid;st.mode='manage';st.sel=[];go('volunteers');if(ok)snack(t('vl_opp_added',{n}),'campaign')}},
+ vl_newopp:()=>oppWizard().open(),
  vl_oppedit:d=>{const o=opp(d.id);st.f={on:o.name,oloc:o.loc,otm:o.team,og:o.g,omin:o.min?String(o.min):'',otr:o.trn,kids:o.roles.some(r=>r.kids),wv:o.waiver};oppEditDlg(d.id)},
  vl_oppsave:async(d,el)=>{const o=opp(d.id),f=st.f,e={};const{n,min}=oppVars(f,e);if(Object.keys(e).length)return oppEditDlg(d.id,e);
-  const ok=await busy(el,async()=>{await MH.db.m('VlUpdateOpp',{id:o.id,name:n,location:String(f.oloc||'').trim()||null,waiver:!!f.wv,gender:f.og||'',minAge:min});
+  const k=own();const ok=await busy(el,async()=>{await MH.db.m('VlUpdateOpp',{id:o.id,name:n,location:String(f.oloc||'').trim()||null,waiver:!!f.wv,gender:f.og||'',minAge:min});
    if((f.otm||'')!==o.team)await MH.db.m(f.otm?'VlSetOppTeam':'VlClearOppTeam',f.otm?{oppId:o.id,teamId:f.otm}:{oppId:o.id});
    if((f.otr||'')!==o.trn)await MH.db.m(f.otr?'VlSetOppTraining':'VlClearOppTraining',f.otr?{oppId:o.id,trainingId:f.otr}:{oppId:o.id});
    if(!!f.kids!==o.roles.some(r=>r.kids))await MH.db.m('VlSetOppKids',{oppId:o.id,kids:!!f.kids})});
-  if(ok){closeDlg();snack(t('vl_saved'))}},
- vl_opparch:async(d,el)=>{const o=opp(d.id);const r=await run('VlArchiveOpp',{id:d.id,archived:!o.arch},el,t(o.arch?'vl_unarchived':'vl_archived_ok',{n:o.name}),'archive');if(r){closeDlg();if(!o.arch){st.page='main';st.tab='opps';render()}}},
+  if(ok){closeOwn(k);snack(t('vl_saved'))}},
+ vl_opparch:async(d,el)=>{const o=opp(d.id);const r=await run('VlArchiveOpp',{id:d.id,archived:!o.arch},el,t(o.arch?'vl_unarchived':'vl_archived_ok',{n:o.name}),'archive',1);if(r){if(!o.arch){st.page='main';st.tab='opps';render()}}},
  vl_shedit:d=>{const s=shift(d.id);st.f={sc:'one',sd:iso(s.s),ss:hhmm(s.s),se:hhmm(s.e),sn:String(s.need)};shiftDlg(d.id)},
  vl_shok:async(d,el)=>{const s=shift(d.id),f=st.f,e={};const ser=f.sc==='fwd';const day=ser?s.s:pISO(f.sd),a=hm(f.ss),b=hm(f.se),n=parseInt(f.sn,10);
   if(!day)e.sd=t('vl_e_date');else if(!ser&&day<today())e.sd=t('vl_e_future_or');if(!a)e.ss=t('vl_e_time');if(!b)e.se=t('vl_e_time');else if(a&&b[0]*60+b[1]<=a[0]*60+a[1])e.se=t('vl_e_end');if(!(n>=1&&n<=99))e.sn=t('vl_e_spots');
   if(Object.keys(e).length)return shiftDlg(d.id,e);
-  const ok=await busy(el,async()=>{if(!ser)return MH.db.m('VlUpdateShift',{id:s.id,startsAt:at(day,a),endsAt:at(day,b),need:n});
+  const k=own();const ok=await busy(el,async()=>{if(!ser)return MH.db.m('VlUpdateShift',{id:s.id,startsAt:at(day,a),endsAt:at(day,b),need:n});
    const list=M.shifts.filter(x=>x.o===s.o&&x.r===s.r&&!x.cx&&x.s>=s.s);const timeSame=hhmm(s.s)===f.ss&&hhmm(s.e)===f.se;
    if(timeSame)return MH.db.m('VlSetSeriesNeed',{oppId:s.o,roleId:s.r,from:s.s.toISOString(),need:n});
    for(const x of list)await MH.db.m('VlUpdateShift',{id:x.id,startsAt:at(x.s,a),endsAt:at(x.s,b),need:n})});
-  if(ok){closeDlg();snack(t(ser?'vl_series_saved':'vl_saved'),'edit_calendar')}},
+  if(ok){closeOwn(k);snack(t(ser?'vl_series_saved':'vl_saved'),'edit_calendar')}},
  vl_shcx:d=>{const s=shift(d.id);const ser=st.f.sc==='fwd';const n=ser?M.shifts.filter(x=>x.o===s.o&&x.r===s.r&&!x.cx&&x.s>=s.s).length:1;const p=M.shifts.filter(x=>x.o===s.o&&x.r===s.r&&!x.cx&&x.s>=s.s&&(ser||x.id===s.id)).reduce((a,x)=>a+x.su.length,0);
   confirmDlg(t(ser?'vl_cx_series_q':'vl_cx_q',{n}),t('vl_cx_body',{p}),t(ser?'vl_cancel_these':'vl_cancel_date'),'vl_shcxok',{id:d.id,ser:ser?'1':''})},
- vl_shcxok:async(d,el)=>{const s=shift(d.id);const r=d.ser?await run('VlCancelSeries',{oppId:s.o,roleId:s.r,from:s.s.toISOString()},el,t('vl_cx_done'),'event_busy'):await run('VlCancelShift',{id:s.id,cancelled:true},el,t('vl_cx_done'),'event_busy');if(r)closeDlg()},
+ vl_shcxok:async(d,el)=>{const s=shift(d.id);d.ser?await run('VlCancelSeries',{oppId:s.o,roleId:s.r,from:s.s.toISOString()},el,t('vl_cx_done'),'event_busy',1):await run('VlCancelShift',{id:s.id,cancelled:true},el,t('vl_cx_done'),'event_busy',1)},
  vl_shrestore:async(d,el)=>{await run('VlCancelShift',{id:d.id,cancelled:false},el,t('vl_restored'),'event_available')},
  vl_addd:d=>{const o=opp(d.id);const last=M.shifts.filter(x=>x.o===o.id).sort((a,b)=>b.s-a.s)[0];const nx=last?new Date(last.s.getFullYear(),last.s.getMonth(),last.s.getDate()+7):new Date(Date.now()+7*DAYMS);
   st.f={ar:'*',ad:iso(nx<today()?new Date(Date.now()+DAYMS):nx),aw:o.rec?'4':'1',as:last?hhmm(last.s):'10:00',ae:last?hhmm(last.e):'13:00',an:String(last?last.need:4)};addDatesDlg(d.id)},
@@ -636,25 +744,25 @@ const A={
   if(!day)e.ad=t('vl_e_date');else if(day<today())e.ad=t('vl_e_future_or');if(!(w>=1&&w<=12))e.aw=t('vl_e_weeks1');if(!a)e.as=t('vl_e_time');if(!b)e.ae=t('vl_e_time');else if(a&&b[0]*60+b[1]<=a[0]*60+a[1])e.ae=t('vl_e_end');if(!(n>=1&&n<=99))e.an=t('vl_e_spots');
   if(!o.roles.length)e.ar=t('vl_e_role');if(Object.keys(e).length)return addDatesDlg(d.id,e);
   const roles=f.ar==='*'?o.roles:o.roles.filter(r=>r.id===f.ar);let c=0;
-  const ok=await busy(el,async()=>{for(const r of roles)for(let k=0;k<w;k++){const x=new Date(day.getFullYear(),day.getMonth(),day.getDate()+k*7);await MH.db.m('VlAddShift',{oppId:o.id,roleId:r.id,startsAt:at(x,a),endsAt:at(x,b),need:n});c++}});
-  if(ok){closeDlg();snack(t('vl_dates_added',{n:c}),'event_available')}},
+  const k=own();const ok=await busy(el,async()=>{for(const r of roles)for(let k=0;k<w;k++){const x=new Date(day.getFullYear(),day.getMonth(),day.getDate()+k*7);await MH.db.m('VlAddShift',{oppId:o.id,roleId:r.id,startsAt:at(x,a),endsAt:at(x,b),need:n});c++}});
+  if(ok){closeOwn(k);snack(t('vl_dates_added',{n:c}),'event_available')}},
  vl_letter:d=>{const n=new Date();st.f={lf:iso(new Date(n.getFullYear(),0,1)),lt:iso(n),lp:t('vl_purpose_def')};letterDlg(d.id)},
  vl_letterok:async(d,el)=>{const f=st.f,e={};const a=pISO(f.lf),b=pISO(f.lt),p=String(f.lp||'').trim();
   if(!a)e.lf=t('vl_e_date');if(!b)e.lt=t('vl_e_date');else if(b>today())e.lt=t('vl_e_past');else if(a&&a>b)e.lt=t('vl_e_range');if(p.length<3)e.lp=t('vl_e_purpose');
   if(Object.keys(e).length)return letterDlg(d.id,e);const r0=lettersFor(d.id,a,b);
-  const r=await run('VlIssueLetter',{volunteerId:d.id,fromDate:iso(a),toDate:iso(b),hours:Math.round(r0.total*100)/100,purpose:p.slice(0,200)},el,t('vl_letter_saved'),'description');
-  if(r)letterView(d.id,{id:r.vlLetter_insert&&r.vlLetter_insert.id,from:a,to:b,purpose:p})},
+  const k=own();const r=await run('VlIssueLetter',{volunteerId:d.id,fromDate:iso(a),toDate:iso(b),hours:Math.round(r0.total*100)/100,purpose:p.slice(0,200)},el,t('vl_letter_saved'),'description');
+  if(r&&k())letterView(d.id,{id:r.vlLetter_insert&&r.vlLetter_insert.id,from:a,to:b,purpose:p})},
  vl_print:()=>{document.body.classList.add('vl_printing');const off=()=>{document.body.classList.remove('vl_printing');removeEventListener('afterprint',off)};addEventListener('afterprint',off);try{window.print()}catch(e){off()}},
  vl_cfg:()=>{const c=M.cfg;st.f={cy:c.youth,cm:MILES.join(', '),csn:c.signer,cst:c.title};cfgDlg()},
  vl_cfgok:async(d,el)=>{const f=st.f,e={};const ms0=String(f.cm||'').split(/[\s,،]+/).filter(Boolean).map(Number);const mls=[...new Set(ms0)].sort((a,b)=>a-b);
   if(!mls.length||mls.length>8||mls.some(x=>!Number.isInteger(x)||x<1||x>10000))e.cm=t('vl_e_miles');if(Object.keys(e).length)return cfgDlg(e);
-  const r=await run('VlSaveConfig',{youthRules:!!f.cy,milestones:mls,signerName:String(f.csn||'').trim().slice(0,100)||null,signerTitle:String(f.cst||'').trim().slice(0,100)||null},el,t('vl_cfg_saved'),'settings');if(r)closeDlg()},
+  await run('VlSaveConfig',{youthRules:!!f.cy,milestones:mls,signerName:String(f.csn||'').trim().slice(0,100)||null,signerTitle:String(f.cst||'').trim().slice(0,100)||null},el,t('vl_cfg_saved'),'settings',1)},
  vl_cfgback:()=>{st.f=st.cfgF||st.f;cfgDlg()},
  vl_tredit:d=>{st.cfgF={...st.f};const k=d.id?trn(d.id):null;st.f={kn:k?k.name:'',km:k&&k.months?String(k.months):'',kk:k?k.kids:false};courseDlg(d.id||'')},
  vl_courseok:async(d,el)=>{const f=st.f,e={};const n=String(f.kn||'').trim();const m=String(f.km||'').trim();let mo=null;
   if(n.length<3)e.kn=t('vl_e_course_n');else if(M.trs.some(k=>k.id!==d.id&&k.name.toLowerCase()===n.toLowerCase()))e.kn=t('vl_e_course_dup');if(m){mo=parseInt(m,10);if(!(mo>=1&&mo<=120))e.km=t('vl_e_months')}
   if(Object.keys(e).length)return courseDlg(d.id,e);
-  const r=await run(d.id?'VlUpdateTraining':'VlCreateTraining',{...(d.id?{id:d.id}:{}),name:n,validMonths:mo,kids:!!f.kk},el,t('vl_course_saved',{n}),'school');if(r){st.f=st.cfgF||st.f;cfgDlg()}},
+  const k=own();const r=await runR(d.id?'VlUpdateTraining':'VlCreateTraining',{...(d.id?{id:d.id}:{}),name:n,validMonths:mo,kids:!!f.kk},el,t('vl_course_saved',{n}),'school');if(r&&k()){st.f=st.cfgF||st.f;cfgDlg()}},
  vl_kstart:()=>{st.f={kc:''};kStartDlg()},
  vl_kgo:()=>{const c=String(st.f.kc||'').trim();if(!/^\d{4}$/.test(c))return kStartDlg({kc:t('vl_e_kcode')});st.kcode=c;st.kmsg='';closeDlg();kioskOn()},
  vl_kexit:()=>{st.f={kx:''};kExitDlg()},
@@ -665,6 +773,28 @@ const A={
 
 /* ---------- i18n ---------- */
 const W={mod_volunteers:['Volunteers','المتطوعون'],mod_volunteers_d:['Opportunities, sign-ups, check-in, hours and clearances','الفرص والتسجيل والحضور والساعات والتصاريح الأمنية'],
+vl_wz_what:['What and where','الفرصة ومكانها'],vl_wz_what_s:['Use a name people will recognize on the sign-up sheet.','اختر اسمًا يعرفه الناس في قائمة التسجيل.'],
+vl_wz_loc_h:['For example: Main hall or North parking lot','مثال: القاعة الرئيسية أو الموقف الشمالي'],vl_wz_team_h:['Its members are suggested first when you fill open spots.','يُقترح أعضاؤه أولًا عند ملء الأماكن الشاغرة.'],
+vl_wz_roles_s:['Each role is its own slot on the sign-up sheet, with the number of people it needs.','لكل دور خانته في قائمة التسجيل مع عدد الأشخاص الذين يحتاجهم.'],vl_wz_add_role:['Add another role','إضافة دور آخر'],
+vl_wz_e_rname:['Name this role, or clear its spots','سمِّ هذا الدور أو امسح عدد أماكنه'],vl_wz_e_rdup:['Give each role a different name','أعطِ كل دور اسمًا مختلفًا'],vl_wz_spots_n:['{n} spots','الأماكن: {n}'],
+vl_wz_when:['Schedule','الجدول'],vl_wz_when_s:['A weekly opportunity gets one shift per role on the same weekday.','الفرصة الأسبوعية تحصل على مناوبة لكل دور في اليوم نفسه من كل أسبوع.'],vl_wz_repeat:['How often','التكرار'],
+vl_wz_weeks_h:['You can add more dates later','يمكنك إضافة مواعيد أخرى لاحقًا'],vl_wz_dates:['Dates','التواريخ'],vl_wz_time:['Time','الوقت'],
+vl_wz_who_s:['These rules are checked at sign-up and again at check-in.','تُطبَّق هذه الشروط عند التسجيل ومرة أخرى عند تسجيل الحضور.'],vl_wz_who_l:['Open to','متاحة لـ'],vl_yes:['Yes','نعم'],vl_no:['No','لا'],
+vl_wz_creates:['Shifts to create: {n} ({r} roles × {d} dates)','المناوبات التي ستُنشأ: {n} (الأدوار: {r} × التواريخ: {d})'],
+vl_wz_add:['Save volunteer','حفظ المتطوع'],vl_wz_profile:['Profile','الملف الشخصي'],vl_wz_profile_s:['Contact details are visible only to coordinators with Edit access.','لا يرى بيانات التواصل إلا المنسقون الذين لديهم صلاحية التعديل.'],vl_wz_unsaid:['Not set','غير محدد'],
+vl_wz_ec_s:['Who to call if something happens during a shift.','من نتصل به إذا حدث شيء أثناء المناوبة.'],vl_wz_minor_h:['This volunteer is under 18. Add a parent or guardian with a phone or email.','هذا المتطوع دون 18 عامًا. أضف أحد الوالدين أو ولي الأمر مع هاتف أو بريد إلكتروني.'],
+vl_wz_match:['Skills and availability','المهارات والأوقات المتاحة'],vl_wz_match_s:['Optional. Used to suggest the right people when you fill open spots.','اختياري. يساعد على اقتراح الأشخاص المناسبين عند ملء الأماكن الشاغرة.'],
+vl_wz_checks:['Checks and training','الفحص والتدريب'],vl_wz_checks_s:['Record what is already done. You can update it later from the profile.','سجّل ما أُنجز فقط، ويمكنك تحديثه لاحقًا من الملف الشخصي.'],
+vl_wz_waiver:['Signed waiver received','استُلم الإقرار موقّعًا'],vl_wz_waiver_h:['Turn on if they signed the masjid’s waiver on paper or online.','فعّله إذا وقّع إقرار المسجد ورقيًا أو إلكترونيًا.'],
+vl_wz_trained:['Training completed','التدريب المكتمل'],vl_wz_trained_h:['Choose the courses they have finished.','اختر الدورات التي أكملها.'],
+vl_wz_files_h:['After saving, attach the clearance letter, waiver or consent form on the profile. Upload the file only; never type ID numbers.','بعد الحفظ، أرفق خطاب التصريح أو الإقرار أو نموذج الموافقة في الملف الشخصي. ارفع الملف فقط، ولا تكتب أرقام الهوية أبدًا.'],
+vl_rq_all:['Accept all ({n})','قبول الكل ({n})'],vl_rq_all_ok:['Accepted. On shifts: {n} · On waitlists: {w}','تم القبول. في المناوبات: {n} · في قوائم الانتظار: {w}'],
+vl_opp_docs:['Flyers and forms','الإعلانات والنماذج'],vl_vol_docs:['Documents','المستندات'],
+vl_ob_vol:['Add your first volunteer','أضف أول متطوع'],vl_ob_vol_s:['A short guided form: profile, emergency contact, checks.','نموذج قصير موجَّه: الملف الشخصي وجهة الطوارئ والفحص.'],
+vl_ob_team:['Create a team','أنشئ فريقًا'],vl_ob_team_s:['Group regulars, like the parking crew, under a team lead.','اجمع المتطوعين الدائمين، مثل فريق المواقف، تحت قائد فريق.'],
+vl_ob_opp:['Post an opportunity','انشر فرصة تطوع'],vl_ob_opp_s:['Roles, dates and rules in a few steps.','الأدوار والمواعيد والشروط في خطوات قليلة.'],
+vl_ob_safe:['Set training and safety rules','اضبط التدريب وقواعد السلامة'],vl_ob_safe_s:['Add courses such as youth protection, and turn on youth rules if you serve children.','أضف دورات مثل حماية الأطفال، وفعّل قواعد الشباب إذا كنتم تخدمون الأطفال.'],
+vl_ob_ci:['Check volunteers in on the day','سجّل حضور المتطوعين يوم المناوبة'],vl_ob_ci_s:['Use Check-in or the kiosk; hours go to approval on their own.','استخدم تسجيل الحضور أو وضع الكشك، وتُرسل الساعات للاعتماد تلقائيًا.'],
 vl_tab_opps:['Opportunities','الفرص'],vl_tab_mine:['My shifts','مناوباتي'],vl_tab_ci:['Check-in','تسجيل الحضور'],vl_tab_teams:['Teams','الفرق'],vl_tab_hours:['Hours','الساعات'],vl_tab_rec:['Recognition','التقدير'],
 vl_t_active:['Volunteers','متطوعون'],vl_t_hours:['Hours this month','ساعات هذا الشهر'],vl_t_open:['Open spots this week','أماكن شاغرة هذا الأسبوع'],
 vl_c_all:['All','الكل'],vl_c_week:['This week','هذا الأسبوع'],vl_c_rec:['Recurring','متكررة'],vl_c_one:['One-time','لمرة واحدة'],vl_c_need:['Needs volunteers','تحتاج متطوعين'],
@@ -709,7 +839,7 @@ vl_kids_sw:['Works with children','العمل مع الأطفال'],vl_kids_sw_h
 vl_e_name:['Enter a full name (at least 2 letters)','أدخل الاسم الكامل (حرفان على الأقل)'],vl_e_email:['Enter an email like name@example.com','أدخل بريدًا مثل name@example.com'],vl_e_phone:['Enter a 10-digit phone number, or leave it empty','أدخل رقمًا من 10 خانات أو اتركه فارغًا'],vl_e_waiver:['Please accept the waiver to continue','يُرجى الموافقة على الإقرار للمتابعة'],
 vl_e_dup:['Another volunteer already uses this email','هذا البريد مستخدم لمتطوع آخر'],vl_e_ecn:['Add who we should call in an emergency','أضف من نتصل به في حالات الطوارئ'],vl_e_ecp:['Enter a 10-digit phone number','أدخل رقمًا من 10 خانات'],vl_e_date:['Pick a date','اختر تاريخًا'],vl_e_future:['Pick a date after today','اختر تاريخًا بعد اليوم'],vl_e_future_or:['Pick today or a later date','اختر اليوم أو تاريخًا لاحقًا'],
 vl_e_past:['Pick today or an earlier date','اختر اليوم أو تاريخًا سابقًا'],vl_e_pick_vol:['Choose a volunteer','اختر متطوعًا'],vl_e_pick_shift:['Choose a shift','اختر مناوبة'],vl_e_kids:['This shift works with children and this volunteer has no valid background check','هذه المناوبة مع الأطفال وليس لدى المتطوع فحص أمني ساري'],vl_e_already:['Already checked in for this shift','سجّل حضوره لهذه المناوبة مسبقًا'],
-vl_e_channel:['Choose at least one way to send','اختر وسيلة إرسال واحدة على الأقل'],vl_e_msg:['Write a short message','اكتب رسالة قصيرة'],vl_e_team:['Enter a team name (at least 3 letters)','أدخل اسم الفريق (3 أحرف على الأقل)'],vl_e_team_dup:['A team with this name already exists','يوجد فريق بهذا الاسم'],vl_e_hours:['Enter hours between 0.5 and 16','أدخل ساعات بين 0.5 و16'],
+vl_e_channel:['Choose at least one way to send','اختر وسيلة إرسال واحدة على الأقل'],vl_e_msg:['Write a short message','اكتب رسالة قصيرة'],vl_e_team:['Enter a team name (at least 3 letters)','أدخل اسم الفريق (3 أحرف على الأقل)'],vl_e_team_dup:['A team with this name already exists','يوجد فريق بهذا الاسم'],vl_e_hrs:['Enter hours between 0.5 and 16','أدخل ساعات بين 0.5 و16'],
 vl_e_opp:['Enter a name (at least 3 letters)','أدخل اسمًا (3 أحرف على الأقل)'],vl_e_time:['Pick a time','اختر وقتًا'],vl_e_end:['End time must be after the start time','يجب أن يكون وقت الانتهاء بعد وقت البدء'],vl_e_weeks:['Enter 2 to 12 weeks','أدخل من 2 إلى 12 أسبوعًا'],vl_e_role:['Name at least one role, for example Greeter','سمِّ دورًا واحدًا على الأقل، مثل: الاستقبال'],vl_e_spots:['Spots must be 1 to 99','الأماكن من 1 إلى 99'],
 vl_ci_ok:['{n} checked in','سُجّل حضور {n}'],vl_co_ok:['{n} checked out · {h} h waiting for approval','انصرف {n} · {h} س بانتظار الاعتماد'],vl_ns_ok:['{n} marked as no-show','سُجّل {n} كغائب'],vl_ns_all_ok:['{n} marked as no-show','سُجّل الغياب (العدد: {n})'],vl_assigned:['{n} assigned','تم تعيين {n}'],vl_invited:['Invitation sent to {n}','أُرسلت الدعوة إلى {n}'],
 vl_rem_sent:['Reminder sent to {n} volunteers','أُرسل التذكير (المستلمون: {n})'],vl_saved:['Saved','تم الحفظ'],vl_vol_added:['{n} added','تمت إضافة {n}'],vl_cl_saved:['Background check updated for {n}','تم تحديث الفحص الأمني لـ{n}'],vl_added_x:['{n} added to the team','أُضيف {n} إلى الفريق'],vl_msg_sent:['Message sent to {n} members','أُرسلت الرسالة (المستلمون: {n})'],
@@ -721,8 +851,17 @@ vl_every:['Every {d}','كل {d}'],vl_e_opps:['No volunteer opportunities yet','�
 
 const i18n={en:{},ar:{}};for(const k in W){i18n.en[k]=W[k][0];i18n.ar[k]=W[k][1]}
 
-register({key:'volunteers',icon:'diversity_3',core:false,defaultOn:true,order:70,i18n,seed:'VlSeedDemo',
- css:`.vl_grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}.vl_card{border:1px solid var(--outline-variant);background:var(--surface-low);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;text-align:start;color:var(--on-surface);width:100%;min-width:0}.vl_card>*{position:relative;z-index:1}.vl_ctop{display:flex;gap:12px;align-items:flex-start}.vl_ctop .grow{flex:1;min-width:0}.vl_foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.vl_tags{display:flex;gap:6px;flex-wrap:wrap}.vl_tags:empty{display:none}.vl_info{display:grid;gap:0;margin-bottom:16px}.vl_info .vl_tags{margin-top:8px}.vl_modebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 12px}.vl_dayh{margin-top:20px}.li>.vl_act,.vl_act{display:flex;align-items:center;gap:4px;flex:none;position:relative;z-index:1}.vl_mrow{flex-wrap:wrap;row-gap:4px}.vl_mrow .vl_act{margin-inline-start:auto}.vl_mrow .grow{min-width:140px}.li .bar{margin-top:6px;max-width:240px}.vl_cbw{width:40px;display:grid;place-items:center;flex:none;position:relative;z-index:1}.vl_bar{position:sticky;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:5;margin-top:16px;display:flex;align-items:center;gap:4px;padding:8px;padding-inline-start:20px;border-radius:28px;background:var(--inverse-surface);color:var(--inverse-on-surface);box-shadow:var(--elev3)}.vl_bar .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vl_bar .btn.text{color:var(--inverse-primary)}@media(min-width:600px){.vl_bar{bottom:16px}}.vl_me{display:flex;gap:16px;align-items:flex-start}.vl_me .grow{flex:1;min-width:0}.vl_kiosk{border-radius:12px;background:var(--primary-container);color:var(--on-primary-container);padding:20px;display:grid;gap:16px}.vl_kiosk{grid-template-columns:minmax(0,1fr)}.vl_kiosk .search{background:var(--surface-lowest)}.vl_wrapr{flex-wrap:wrap}.vl_mini{margin:0 0 4px}.vl_mini span{display:block;line-height:16px}.vl_ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vl_av{display:flex;padding-inline-start:6px}.vl_av .avatar{width:28px;height:28px;font-size:11px;border:2px solid var(--surface-low);margin-inline-start:-6px}.vl_rank{width:24px;text-align:center;font-weight:700;color:var(--on-surface-variant);flex:none}.vl_rank.top{color:var(--primary)}.vl_badges{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.vl_badge{min-width:0;overflow:hidden;border-radius:12px;background:var(--surface-c);padding:12px 4px;text-align:center;display:grid;gap:2px;justify-items:center;color:var(--on-surface-variant)}.vl_badge b{font-size:18px;line-height:24px;color:var(--on-surface)}.vl_badge.on .ms{color:var(--primary)}.vl_flbl{margin-bottom:8px}.vl_wrap{flex-wrap:wrap;overflow:visible}.vl_sum .li{min-height:60px}.vl_note{margin:0}.vl_waiver{border:1px solid var(--outline-variant);border-radius:12px;padding:12px}.vl_waiver.err{border:2px solid var(--error)}.vl_waiver .check-row{margin-top:8px;padding:0 8px}.vl_errt{color:var(--error)}.tf.err select,.tf.err textarea{border:2px solid var(--error)}.vl_ph{display:flex;gap:16px;align-items:center;margin-bottom:8px}.vl_ph .avatar{width:56px;height:56px;font-size:20px}.vl_ph .vl_tags{margin-top:4px}.vl_addrow{display:flex;gap:8px;align-items:center;margin-top:16px}.vl_addrow .tf{flex:1;min-width:0}.vl_root,.vl_db{font-variant-numeric:tabular-nums}.vl_h{margin:0}.vl_ic{padding:0 10px}.vl_ic.on{padding-inline-start:10px}.vl_rolerow{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px}.vl_pha{display:flex;align-items:center;gap:8px}.vl_kh{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}.vl_kh .grow{flex:1;min-width:200px}.vl_warnt{color:var(--error);display:flex;gap:4px;align-items:flex-start;margin-top:6px}.vl_warnt .ms{font-size:16px}.vl_cx .t-body-l{text-decoration:line-through;color:var(--on-surface-variant)}.vl_tight{min-height:56px}.vl_inl{margin-inline-start:-12px}.dlg-foot .vl_lft{margin-inline-end:auto}.vl_dang{color:var(--error)}.vl_wrapf{flex-wrap:wrap}.vl_tblw{overflow-x:auto;border:1px solid var(--outline-variant);border-radius:12px}.vl_tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.vl_tbl th,.vl_tbl td{padding:0 12px;height:48px;text-align:start;border-bottom:1px solid var(--outline-variant);white-space:nowrap;font-weight:400}.vl_tbl thead th{font-weight:600;color:var(--on-surface-variant);font-size:12px}.vl_tbl .num{text-align:end}.vl_tbl tfoot th,.vl_tbl tfoot td{border-bottom:0;font-weight:600}.vl_tbl tbody tr:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}.vl_ko{position:fixed;inset:0;z-index:35;background:var(--surface);color:var(--on-surface);overflow:auto;padding:max(16px,env(safe-area-inset-top,0px)) 16px max(16px,env(safe-area-inset-bottom,0px))}body.vl_kiosk_on{overflow:hidden}.vl_kin{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px}.vl_ktop{display:flex;gap:12px;align-items:center}.vl_ktop .grow{flex:1;min-width:0}.vl_kh1{font-size:32px;line-height:40px;font-weight:400;margin:24px 0 0}.vl_ksearch{height:64px;border-radius:32px;font-size:20px}.vl_ksearch input{font-size:20px}.vl_klist{display:grid;gap:8px}.vl_krow{display:flex;gap:16px;align-items:center;padding:12px 16px;border-radius:16px;background:var(--surface-c);min-height:80px;flex-wrap:wrap}.vl_krow .grow{flex:1;min-width:160px}.vl_krow .avatar{width:48px;height:48px;font-size:18px}.vl_kbtn{height:56px;padding:0 28px;font-size:16px;border-radius:28px}.vl_kempty{padding:32px 16px;text-align:center;color:var(--on-surface-variant);display:grid;gap:8px;justify-items:center;font-size:16px}.vl_kok{display:flex;gap:12px;align-items:center;padding:16px;border-radius:16px;background:var(--primary-container);color:var(--on-primary-container);font-size:18px}.vl_letterdoc{border:1px solid var(--outline-variant);border-radius:12px;padding:24px;margin-bottom:12px;background:var(--surface);color:var(--on-surface)}.vl_letterdoc p{line-height:1.6}.vl_sign{margin-top:32px;display:grid;gap:2px;max-width:280px}.vl_signl{border-bottom:1px solid var(--on-surface);height:40px;margin-bottom:6px}@media print{body.vl_printing *{visibility:hidden}body.vl_printing #dlg .vl_letterdoc,body.vl_printing #dlg .vl_letterdoc *{visibility:visible}body.vl_printing #dlg .vl_letterdoc{position:fixed;inset:0;border:0;background:#fff;color:#000}}`,
+/* "Get started": the first things a new masjid does, in the order VolunteerHub and Better Impact set up a new account. */
+const ready=()=>{LD();return sync()?true:null};
+const onboarding=()=>[
+ {id:'vol',title:t('vl_ob_vol'),sub:t('vl_ob_vol_s'),done:()=>ready()&&M.vols.length>0,act:'vl_edit'},
+ {id:'team',title:t('vl_ob_team'),sub:t('vl_ob_team_s'),done:()=>ready()&&M.teams.length>0,act:'vl_newteam'},
+ {id:'opp',title:t('vl_ob_opp'),sub:t('vl_ob_opp_s'),done:()=>ready()&&M.opps.length>0,act:'vl_newopp'},
+ ...(canM()?[{id:'safe',title:t('vl_ob_safe'),sub:t('vl_ob_safe_s'),done:()=>ready()&&(M.trs.length>0||M.cfg.youth),act:'vl_cfg'}]:[]),
+ {id:'ci',title:t('vl_ob_ci'),sub:t('vl_ob_ci_s'),done:()=>ready()&&M.shifts.some(s=>s.su.some(x=>x.st==='in'||x.st==='out')),act:'vl_tab',data:{v:'ci'}}];
+const openRecord=(entity,id)=>{if(entity==='opportunity'){st.page='opp';st.oppId=id;st.sel=[];st.mode=canE()?'manage':'signup';go('volunteers')}else if(entity==='volunteer')A.vl_vol({id})};
+register({key:'volunteers',icon:'diversity_3',core:false,defaultOn:true,order:70,i18n,seed:'VlSeedDemo',onboarding,openRecord,
+ css:`.vl_cards{display:flex;flex-direction:column;gap:12px;margin-top:16px}.vl_cards:empty{display:none}.vl_grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}.vl_card{border:1px solid var(--outline-variant);background:var(--surface-low);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;text-align:start;color:var(--on-surface);width:100%;min-width:0}.vl_card>*{position:relative;z-index:1}.vl_ctop{display:flex;gap:12px;align-items:flex-start}.vl_ctop .grow{flex:1;min-width:0}.vl_foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.vl_tags{display:flex;gap:6px;flex-wrap:wrap}.vl_tags:empty{display:none}.vl_info{display:grid;gap:0;margin-bottom:16px}.vl_info .vl_tags{margin-top:8px}.vl_modebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 12px}.vl_dayh{margin-top:20px}.li>.vl_act,.vl_act{display:flex;align-items:center;gap:4px;flex:none;position:relative;z-index:1}.vl_mrow{flex-wrap:wrap;row-gap:4px}.vl_mrow .vl_act{margin-inline-start:auto}.vl_mrow .grow{min-width:140px}.li .bar{margin-top:6px;max-width:240px}.vl_cbw{width:40px;display:grid;place-items:center;flex:none;position:relative;z-index:1}.vl_bar{position:sticky;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:5;margin-top:16px;display:flex;align-items:center;gap:4px;padding:8px;padding-inline-start:20px;border-radius:28px;background:var(--inverse-surface);color:var(--inverse-on-surface);box-shadow:var(--elev3)}.vl_bar .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vl_bar .btn.text{color:var(--inverse-primary)}@media(min-width:600px){.vl_bar{bottom:16px}}.vl_me{display:flex;gap:16px;align-items:flex-start}.vl_me .grow{flex:1;min-width:0}.vl_kiosk{border-radius:12px;background:var(--primary-container);color:var(--on-primary-container);padding:20px;display:grid;gap:16px}.vl_kiosk{grid-template-columns:minmax(0,1fr)}.vl_kiosk .search{background:var(--surface-lowest)}.vl_wrapr{flex-wrap:wrap}.vl_mini{margin:0 0 4px}.vl_mini span{display:block;line-height:16px}.vl_ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vl_av{display:flex;padding-inline-start:6px}.vl_av .avatar{width:28px;height:28px;font-size:11px;border:2px solid var(--surface-low);margin-inline-start:-6px}.vl_rank{width:24px;text-align:center;font-weight:700;color:var(--on-surface-variant);flex:none}.vl_rank.top{color:var(--primary)}.vl_badges{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.vl_badge{min-width:0;overflow:hidden;border-radius:12px;background:var(--surface-c);padding:12px 4px;text-align:center;display:grid;gap:2px;justify-items:center;color:var(--on-surface-variant)}.vl_badge b{font-size:18px;line-height:24px;color:var(--on-surface)}.vl_badge.on .ms{color:var(--primary)}.vl_flbl{margin-bottom:8px}.vl_wrap{flex-wrap:wrap;overflow:visible}.vl_sum .li{min-height:60px}.vl_note{margin:0}.vl_waiver{border:1px solid var(--outline-variant);border-radius:12px;padding:12px}.vl_waiver.err{border:2px solid var(--error)}.vl_waiver .check-row{margin-top:8px;padding:0 8px}.vl_errt{color:var(--error)}.tf.err select,.tf.err textarea{border:2px solid var(--error)}.vl_ph{display:flex;gap:16px;align-items:center;margin-bottom:8px}.vl_ph .avatar{width:56px;height:56px;font-size:20px}.vl_ph .vl_tags{margin-top:4px}.vl_addrow{display:flex;gap:8px;align-items:center;margin-top:16px}.vl_addrow .tf{flex:1;min-width:0}.vl_root,.vl_db{font-variant-numeric:tabular-nums}.vl_h{margin:0}.vl_ic{padding:0 10px}.vl_ic.on{padding-inline-start:10px}.vl_rolerow{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px}.vl_pha{display:flex;align-items:center;gap:8px}.vl_kh{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}.vl_kh .grow{flex:1;min-width:200px}.vl_warnt{color:var(--error);display:flex;gap:4px;align-items:flex-start;margin-top:6px}.vl_warnt .ms{font-size:16px}.vl_cx .t-body-l{text-decoration:line-through;color:var(--on-surface-variant)}.vl_tight{min-height:56px}.vl_inl{margin-inline-start:-12px}.dlg-foot .vl_lft{margin-inline-end:auto}.vl_dang{color:var(--error)}.vl_wrapf{flex-wrap:wrap}.vl_tblw{overflow-x:auto;border:1px solid var(--outline-variant);border-radius:12px}.vl_tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.vl_tbl th,.vl_tbl td{padding:0 12px;height:48px;text-align:start;border-bottom:1px solid var(--outline-variant);white-space:nowrap;font-weight:400}.vl_tbl thead th{font-weight:600;color:var(--on-surface-variant);font-size:12px}.vl_tbl .num{text-align:end}.vl_tbl tfoot th,.vl_tbl tfoot td{border-bottom:0;font-weight:600}.vl_tbl tbody tr:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}.vl_ko{position:fixed;inset:0;z-index:35;background:var(--surface);color:var(--on-surface);overflow:auto;padding:max(16px,env(safe-area-inset-top,0px)) 16px max(16px,env(safe-area-inset-bottom,0px))}body.vl_kiosk_on{overflow:hidden}.vl_kin{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px}.vl_ktop{display:flex;gap:12px;align-items:center}.vl_ktop .grow{flex:1;min-width:0}.vl_kh1{font-size:32px;line-height:40px;font-weight:400;margin:24px 0 0}.vl_ksearch{height:64px;border-radius:32px;font-size:20px}.vl_ksearch input{font-size:20px}.vl_klist{display:grid;gap:8px}.vl_krow{display:flex;gap:16px;align-items:center;padding:12px 16px;border-radius:16px;background:var(--surface-c);min-height:80px;flex-wrap:wrap}.vl_krow .grow{flex:1;min-width:160px}.vl_krow .avatar{width:48px;height:48px;font-size:18px}.vl_kbtn{height:56px;padding:0 28px;font-size:16px;border-radius:28px}.vl_kempty{padding:32px 16px;text-align:center;color:var(--on-surface-variant);display:grid;gap:8px;justify-items:center;font-size:16px}.vl_kok{display:flex;gap:12px;align-items:center;padding:16px;border-radius:16px;background:var(--primary-container);color:var(--on-primary-container);font-size:18px}.vl_letterdoc{border:1px solid var(--outline-variant);border-radius:12px;padding:24px;margin-bottom:12px;background:var(--surface);color:var(--on-surface)}.vl_letterdoc p{line-height:1.6}.vl_sign{margin-top:32px;display:grid;gap:2px;max-width:280px}.vl_signl{border-bottom:1px solid var(--on-surface);height:40px;margin-bottom:6px}@media print{body.vl_printing *{visibility:hidden}body.vl_printing #dlg .vl_letterdoc,body.vl_printing #dlg .vl_letterdoc *{visibility:visible}body.vl_printing #dlg .vl_letterdoc{position:fixed;inset:0;border:0;background:#fff;color:#000}}`,
  view,
  summary(){if(!sync())return'';return t('vl_summary',{n:M.vols.length,s:openWeek()})},
  home(){LD();LP();if(!sync())return{};const att=[];const ed=canE();
@@ -746,7 +885,7 @@ register({key:'volunteers',icon:'diversity_3',core:false,defaultOn:true,order:70
   if(id==='vl_pq'){st.pq=e.target.value;const l=MH.$('#vl_plist');if(l)l.innerHTML=peopleList();return true}
   if(id==='vl_ciq'){st.ciq=e.target.value;const l=MH.$('#vl_cilist');if(l)l.innerHTML=ciList();return true}
   if(id==='vl_kq'){st.kq=e.target.value;st.kmsg='';kioskPaint();kioskIdle();return true}return false},
- onChange(e){const id=e.target.id||'';if(id.startsWith('vl_f_')){st.f[id.slice(5)]=e.target.value;if(id==='vl_f_cls'&&st.redraw)st.redraw();
+ onChange(e){const id=e.target.id||'';if(id==='vlw_cls'&&WZC){WZC.read();WZC.draw();return true}if(id.startsWith('vl_f_')){st.f[id.slice(5)]=e.target.value;if(id==='vl_f_cls'&&st.redraw)st.redraw();
    if((id==='vl_f_tk'||id==='vl_f_tdone')&&st.redraw){const k=trn(st.f.tk),dn=pISO(st.f.tdone);st.f.texp=k&&k.months&&dn?iso(addMonths(dn,k.months)):'';st.redraw()}return true}return false}
 });
 })();
