@@ -13,7 +13,10 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const results = [];
 const pass = (name) => { results.push(['PASS', name]); console.log('PASS', name); };
 const fail = (name, err) => { results.push(['FAIL', name, String(err && err.message || err)]); console.log('FAIL', name, '-', err && err.message || err); };
-async function step(name, fn) { try { await fn(); pass(name); } catch (e) { fail(name, e); } }
+const PENDING = new Map(); let LOG = [];
+async function step(name, fn) { LOG = []; try { await fn(); pass(name); } catch (e) { fail(name, e);
+  const now = Date.now(); console.log('  [diag] pending SQL Connect requests:', JSON.stringify([...PENDING.values()].map((x) => [x.op, now - x.t])));
+  console.log('  [diag] last events:\n    ' + LOG.slice(-40).join('\n    ')); } }
 
 async function mkUser(email, password, verified = true) {
   const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key`, {
@@ -37,6 +40,18 @@ async function main() {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { const x = m.text(); if (/\[db\]|error/i.test(x)) console.log('  [browser]', x.slice(0, 600)); });
+  const opOf = (req) => { try { const b = JSON.parse(req.postData() || '{}'); return (req.url().match(/(\w+):execute\w+/) || [])[1] + '/' + (b.operationName || ''); } catch (e) { return req.url(); } };
+  const T0 = Date.now(); const ts = () => ((Date.now() - T0) / 1000).toFixed(2);
+  page.on('request', (req) => { if (/:9399\//.test(req.url())) { PENDING.set(req, { op: opOf(req), t: Date.now() }); LOG.push(ts() + ' > ' + opOf(req)); } });
+  const done = (req, how) => { const x = PENDING.get(req); if (x) { PENDING.delete(req); LOG.push(ts() + ' < ' + x.op + ' ' + how + ' ' + (Date.now() - x.t) + 'ms'); } };
+  page.on('requestfinished', (req) => done(req, 'ok')); page.on('requestfailed', (req) => done(req, 'FAILED ' + (req.failure() || {}).errorText));
+  page.on('console', (m) => { LOG.push(ts() + ' console.' + m.type() + ' ' + m.text().slice(0, 160)); });
+  await page.exposeFunction('__diag', (x) => LOG.push(ts() + ' ' + x));
+  await page.addInitScript(() => {
+    document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('[data-act]'); if (el && window.__diag) window.__diag('click ' + el.dataset.act + (el.disabled ? ' (disabled)' : '')); }, true);
+    document.addEventListener('DOMContentLoaded', () => { const d = document.getElementById('dlg'); if (!d) return; let on = false;
+      new MutationObserver(() => { const n = d.classList.contains('on'); if (n !== on) { on = n; window.__diag && window.__diag('dialog ' + (n ? 'open' : 'closed')); } }).observe(d, { attributes: true, attributeFilter: ['class'] }); });
+  });
   page.on('response', async (r) => { if (/:9399\//.test(r.url()) && r.status() >= 400) { let b = ''; try { b = await r.text(); } catch (e) {} console.log('  [sqlconnect]', r.status(), r.url().replace(/^.*\//, ''), b.slice(0, 800)); } });
   const text = async () => (await page.textContent('#main')).replace(/\s+/g, ' ');
   // Dialogs and snackbars sit outside #main
