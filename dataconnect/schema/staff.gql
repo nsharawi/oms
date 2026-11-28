@@ -18,7 +18,7 @@
 #   StPay.period           year | month | hour | session | term
 #   StCheckin.kind         checkin | probation | annual
 
-type StStaff @table {
+type StStaff @table(plural: "stStaffs") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   name: String!
@@ -39,7 +39,7 @@ type StStaff @table {
 }
 
 # Emergency contact (sensitive): readable with Edit access only.
-type StEmergency @table {
+type StEmergency @table(plural: "stEmergencies") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff! @unique
@@ -53,7 +53,7 @@ type StEmergency @table {
 }
 
 # Checklist templates per role, with their items.
-type StTemplate @table {
+type StTemplate @table(plural: "stTemplates") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   name: String!
@@ -64,7 +64,7 @@ type StTemplate @table {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
-type StTemplateItem @table {
+type StTemplateItem @table(plural: "stTemplateItems") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   template: StTemplate!
@@ -78,7 +78,7 @@ type StTemplateItem @table {
 }
 
 # A checklist item for one person. Status only: done or not, by whom and when.
-type StTask @table {
+type StTask @table(plural: "stTasks") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff!
@@ -94,7 +94,7 @@ type StTask @table {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
-type StLeavePolicy @table {
+type StLeavePolicy @table(plural: "stLeavePolicies") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   name: String!
@@ -114,7 +114,7 @@ type StLeavePolicy @table {
 }
 
 # Balance ledger: hours added (accrual, yearly grant) or corrected. Hours taken come from approved requests.
-type StLeaveEntry @table {
+type StLeaveEntry @table(plural: "stLeaveEntries") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff!
@@ -129,7 +129,7 @@ type StLeaveEntry @table {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
-type StLeaveRequest @table {
+type StLeaveRequest @table(plural: "stLeaveRequests") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff!
@@ -147,7 +147,7 @@ type StLeaveRequest @table {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
-type StShift @table {
+type StShift @table(plural: "stShifts") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff!
@@ -160,7 +160,7 @@ type StShift @table {
 }
 
 # Links and labels only (no uploads). staff is empty for documents that apply to everyone, like the handbook.
-type StDoc @table {
+type StDoc @table(plural: "stDocs") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff
@@ -173,7 +173,7 @@ type StDoc @table {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
-type StCredType @table {
+type StCredType @table(plural: "stCredTypes") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   name: String!
@@ -187,7 +187,7 @@ type StCredType @table {
 }
 
 # A completed training or credential. No certificate or ID numbers.
-type StCredential @table {
+type StCredential @table(plural: "stCredentials") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff!
@@ -202,7 +202,7 @@ type StCredential @table {
 }
 
 # Performance check-ins (sensitive): Manage access only.
-type StCheckin @table {
+type StCheckin @table(plural: "stCheckins") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff!
@@ -217,7 +217,7 @@ type StCheckin @table {
 }
 
 # Contracts for imams, teachers and others: term and renewal (Edit access).
-type StContract @table {
+type StContract @table(plural: "stContracts") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   staff: StStaff!
@@ -233,7 +233,7 @@ type StContract @table {
 }
 
 # Compensation for a contract (sensitive): Manage access only.
-type StPay @table {
+type StPay @table(plural: "stPays") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
   contract: StContract! @unique

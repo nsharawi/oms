@@ -61,7 +61,7 @@ query StManage($orgId: UUID!) @auth(level: USER) {
   stPays(where: {orgId: {eq: $orgId}}, limit: 5000) { amountCents period note contract { id } }
 }
 
-mutation StCreateStaff($orgId: UUID!, $name: String!, $position: String!, $department: String, $empType: String!, $hourly: Boolean!, $supervisor: Boolean!, $startDate: Date!, $workEmail: String, $workPhone: String, $ecName: String, $ecRelation: String, $ecPhone: String, $ecAlt: String) @auth(expr: "auth.uid != null && vars.empType in ['ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.position) >= 2 && size(vars.position) <= 100") @transaction {
+mutation StCreateStaff($orgId: UUID!, $name: String!, $position: String!, $department: String, $empType: String!, $hourly: Boolean!, $supervisor: Boolean!, $startDate: Date!, $workEmail: String, $workPhone: String, $ecName: String, $ecRelation: String, $ecPhone: String, $ecAlt: String) @auth(expr: "vars.empType in ['ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.position) >= 2 && size(vars.position) <= 100") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -73,7 +73,7 @@ mutation StCreateStaff($orgId: UUID!, $name: String!, $position: String!, $depar
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.create", entity: "staff", entityId_expr: "string(response.stStaff_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StUpdateStaff($orgId: UUID!, $id: UUID!, $name: String!, $position: String!, $department: String, $empType: String!, $hourly: Boolean!, $supervisor: Boolean!, $startDate: Date!, $workEmail: String, $workPhone: String, $ecName: String, $ecRelation: String, $ecPhone: String, $ecAlt: String) @auth(expr: "auth.uid != null && vars.empType in ['ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.position) >= 2 && size(vars.position) <= 100") @transaction {
+mutation StUpdateStaff($orgId: UUID!, $id: UUID!, $name: String!, $position: String!, $department: String, $empType: String!, $hourly: Boolean!, $supervisor: Boolean!, $startDate: Date!, $workEmail: String, $workPhone: String, $ecName: String, $ecRelation: String, $ecPhone: String, $ecAlt: String) @auth(expr: "vars.empType in ['ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.position) >= 2 && size(vars.position) <= 100") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -86,7 +86,7 @@ mutation StUpdateStaff($orgId: UUID!, $id: UUID!, $name: String!, $position: Str
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.update", entity: "staff", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StSetManager($orgId: UUID!, $id: UUID!, $managerId: UUID!) @auth(expr: "auth.uid != null && vars.id != vars.managerId") @transaction {
+mutation StSetManager($orgId: UUID!, $id: UUID!, $managerId: UUID!) @auth(expr: "vars.id != vars.managerId") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -111,7 +111,7 @@ mutation StClearManager($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.manager.clear", entity: "staff", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StSetStatus($orgId: UUID!, $id: UUID!, $status: String!, $endDate: Date) @auth(expr: "auth.uid != null && vars.status in ['active', 'leaving', 'former']") @transaction {
+mutation StSetStatus($orgId: UUID!, $id: UUID!, $status: String!, $endDate: Date) @auth(expr: "vars.status in ['active', 'leaving', 'former']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -123,7 +123,7 @@ mutation StSetStatus($orgId: UUID!, $id: UUID!, $status: String!, $endDate: Date
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.status", entity: "staff", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StAddTask($orgId: UUID!, $staffId: UUID!, $kind: String!, $label: String!, $help: String, $dueOn: Date, $sort: Int!) @auth(expr: "auth.uid != null && vars.kind in ['onboard', 'offboard'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
+mutation StAddTask($orgId: UUID!, $staffId: UUID!, $kind: String!, $label: String!, $help: String, $dueOn: Date, $sort: Int!) @auth(expr: "vars.kind in ['onboard', 'offboard'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -171,7 +171,7 @@ mutation StDeleteTask($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "task.delete", entity: "task", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StCreateTemplate($orgId: UUID!, $name: String!, $kind: String!, $appliesTo: String!) @auth(expr: "auth.uid != null && vars.kind in ['onboard', 'offboard'] && vars.appliesTo in ['', 'ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 80") @transaction {
+mutation StCreateTemplate($orgId: UUID!, $name: String!, $kind: String!, $appliesTo: String!) @auth(expr: "vars.kind in ['onboard', 'offboard'] && vars.appliesTo in ['', 'ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -182,7 +182,7 @@ mutation StCreateTemplate($orgId: UUID!, $name: String!, $kind: String!, $applie
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "template.create", entity: "template", entityId_expr: "string(response.stTemplate_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StRenameTemplate($orgId: UUID!, $id: UUID!, $name: String!, $appliesTo: String!) @auth(expr: "auth.uid != null && vars.appliesTo in ['', 'ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 80") @transaction {
+mutation StRenameTemplate($orgId: UUID!, $id: UUID!, $name: String!, $appliesTo: String!) @auth(expr: "vars.appliesTo in ['', 'ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -207,7 +207,7 @@ mutation StDeleteTemplate($orgId: UUID!, $id: UUID!) @auth(level: USER) @transac
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "template.delete", entity: "template", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StAddTemplateItem($orgId: UUID!, $templateId: UUID!, $label: String!, $help: String, $dueDays: Int!, $sort: Int!) @auth(expr: "auth.uid != null && size(vars.label) >= 2 && size(vars.label) <= 160 && vars.dueDays >= -365 && vars.dueDays <= 365") @transaction {
+mutation StAddTemplateItem($orgId: UUID!, $templateId: UUID!, $label: String!, $help: String, $dueDays: Int!, $sort: Int!) @auth(expr: "size(vars.label) >= 2 && size(vars.label) <= 160 && vars.dueDays >= -365 && vars.dueDays <= 365") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -231,7 +231,7 @@ mutation StDeleteTemplateItem($orgId: UUID!, $id: UUID!) @auth(level: USER) @tra
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "template.item.delete", entity: "template", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StCreatePolicy($orgId: UUID!, $name: String!, $kind: String!, $method: String!, $paid: Boolean!, $accrueHours: Float, $perHours: Float, $grantHours: Float, $capHours: Float, $useCapHours: Float, $waitDays: Int!, $forTypes: [String!]) @auth(expr: "auth.uid != null && vars.kind in ['sick', 'vacation', 'personal', 'unpaid', 'other'] && vars.method in ['accrue', 'grant', 'none'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.waitDays >= 0 && vars.waitDays <= 365") @transaction {
+mutation StCreatePolicy($orgId: UUID!, $name: String!, $kind: String!, $method: String!, $paid: Boolean!, $accrueHours: Float, $perHours: Float, $grantHours: Float, $capHours: Float, $useCapHours: Float, $waitDays: Int!, $forTypes: [String!]) @auth(expr: "vars.kind in ['sick', 'vacation', 'personal', 'unpaid', 'other'] && vars.method in ['accrue', 'grant', 'none'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.waitDays >= 0 && vars.waitDays <= 365") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -242,7 +242,7 @@ mutation StCreatePolicy($orgId: UUID!, $name: String!, $kind: String!, $method: 
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "policy.create", entity: "policy", entityId_expr: "string(response.stLeavePolicy_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StUpdatePolicy($orgId: UUID!, $id: UUID!, $name: String!, $kind: String!, $method: String!, $paid: Boolean!, $accrueHours: Float, $perHours: Float, $grantHours: Float, $capHours: Float, $useCapHours: Float, $waitDays: Int!, $forTypes: [String!]) @auth(expr: "auth.uid != null && vars.kind in ['sick', 'vacation', 'personal', 'unpaid', 'other'] && vars.method in ['accrue', 'grant', 'none'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.waitDays >= 0 && vars.waitDays <= 365") @transaction {
+mutation StUpdatePolicy($orgId: UUID!, $id: UUID!, $name: String!, $kind: String!, $method: String!, $paid: Boolean!, $accrueHours: Float, $perHours: Float, $grantHours: Float, $capHours: Float, $useCapHours: Float, $waitDays: Int!, $forTypes: [String!]) @auth(expr: "vars.kind in ['sick', 'vacation', 'personal', 'unpaid', 'other'] && vars.method in ['accrue', 'grant', 'none'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.waitDays >= 0 && vars.waitDays <= 365") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -254,7 +254,7 @@ mutation StUpdatePolicy($orgId: UUID!, $id: UUID!, $name: String!, $kind: String
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "policy.update", entity: "policy", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StAddLeaveEntry($orgId: UUID!, $staffId: UUID!, $policyId: UUID!, $kind: String!, $hours: Float!, $workedHours: Float, $onDate: Date!, $note: String) @auth(expr: "auth.uid != null && vars.kind in ['accrue', 'grant', 'adjust']") @transaction {
+mutation StAddLeaveEntry($orgId: UUID!, $staffId: UUID!, $policyId: UUID!, $kind: String!, $hours: Float!, $workedHours: Float, $onDate: Date!, $note: String) @auth(expr: "vars.kind in ['accrue', 'grant', 'adjust']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -301,7 +301,7 @@ mutation StCancelMyLeave($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.cancel.self", entity: "leave", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StDecideLeave($orgId: UUID!, $id: UUID!, $status: String!, $note: String) @auth(expr: "auth.uid != null && vars.status in ['approved', 'declined', 'cancelled']") @transaction {
+mutation StDecideLeave($orgId: UUID!, $id: UUID!, $status: String!, $note: String) @auth(expr: "vars.status in ['approved', 'declined', 'cancelled']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -313,7 +313,7 @@ mutation StDecideLeave($orgId: UUID!, $id: UUID!, $status: String!, $note: Strin
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.decide", entity: "leave", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StManagerDecideLeave($orgId: UUID!, $id: UUID!, $status: String!, $note: String) @auth(expr: "auth.uid != null && vars.status in ['approved', 'declined']") @transaction {
+mutation StManagerDecideLeave($orgId: UUID!, $id: UUID!, $status: String!, $note: String) @auth(expr: "vars.status in ['approved', 'declined']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") { level }
@@ -360,7 +360,7 @@ mutation StDeleteShift($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "shift.delete", entity: "shift", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StAddDoc($orgId: UUID!, $staffId: UUID!, $label: String!, $kind: String!, $url: String, $note: String) @auth(expr: "auth.uid != null && vars.kind in ['contract', 'jd', 'policy', 'other'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
+mutation StAddDoc($orgId: UUID!, $staffId: UUID!, $label: String!, $kind: String!, $url: String, $note: String) @auth(expr: "vars.kind in ['contract', 'jd', 'policy', 'other'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -372,7 +372,7 @@ mutation StAddDoc($orgId: UUID!, $staffId: UUID!, $label: String!, $kind: String
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "doc.add", entity: "doc", entityId_expr: "string(response.stDoc_insert.id)", summary: $label, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StAddSharedDoc($orgId: UUID!, $label: String!, $kind: String!, $url: String, $note: String) @auth(expr: "auth.uid != null && vars.kind in ['contract', 'jd', 'policy', 'other'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
+mutation StAddSharedDoc($orgId: UUID!, $label: String!, $kind: String!, $url: String, $note: String) @auth(expr: "vars.kind in ['contract', 'jd', 'policy', 'other'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -395,7 +395,7 @@ mutation StDeleteDoc($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction 
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "doc.delete", entity: "doc", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StCreateCredType($orgId: UUID!, $name: String!, $validMonths: Int, $warnDays: Int!, $requiredFor: String!, $note: String) @auth(expr: "auth.uid != null && vars.requiredFor in ['none', 'all', 'supervisors', 'employees'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.warnDays >= 0 && vars.warnDays <= 365") @transaction {
+mutation StCreateCredType($orgId: UUID!, $name: String!, $validMonths: Int, $warnDays: Int!, $requiredFor: String!, $note: String) @auth(expr: "vars.requiredFor in ['none', 'all', 'supervisors', 'employees'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.warnDays >= 0 && vars.warnDays <= 365") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -406,7 +406,7 @@ mutation StCreateCredType($orgId: UUID!, $name: String!, $validMonths: Int, $war
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "credtype.create", entity: "credtype", entityId_expr: "string(response.stCredType_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StUpdateCredType($orgId: UUID!, $id: UUID!, $name: String!, $validMonths: Int, $warnDays: Int!, $requiredFor: String!, $note: String) @auth(expr: "auth.uid != null && vars.requiredFor in ['none', 'all', 'supervisors', 'employees'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.warnDays >= 0 && vars.warnDays <= 365") @transaction {
+mutation StUpdateCredType($orgId: UUID!, $id: UUID!, $name: String!, $validMonths: Int, $warnDays: Int!, $requiredFor: String!, $note: String) @auth(expr: "vars.requiredFor in ['none', 'all', 'supervisors', 'employees'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.warnDays >= 0 && vars.warnDays <= 365") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -443,7 +443,7 @@ mutation StDeleteCred($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "training.delete", entity: "credential", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StAddCheckin($orgId: UUID!, $staffId: UUID!, $kind: String!, $onDate: Date!, $goals: String, $notes: String, $nextOn: Date) @auth(expr: "auth.uid != null && vars.kind in ['checkin', 'probation', 'annual']") @transaction {
+mutation StAddCheckin($orgId: UUID!, $staffId: UUID!, $kind: String!, $onDate: Date!, $goals: String, $notes: String, $nextOn: Date) @auth(expr: "vars.kind in ['checkin', 'probation', 'annual']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -455,7 +455,7 @@ mutation StAddCheckin($orgId: UUID!, $staffId: UUID!, $kind: String!, $onDate: D
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "checkin.add", entity: "staff", entityId_expr: "string(vars.staffId)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StUpdateCheckin($orgId: UUID!, $id: UUID!, $kind: String!, $onDate: Date!, $goals: String, $notes: String, $nextOn: Date) @auth(expr: "auth.uid != null && vars.kind in ['checkin', 'probation', 'annual']") @transaction {
+mutation StUpdateCheckin($orgId: UUID!, $id: UUID!, $kind: String!, $onDate: Date!, $goals: String, $notes: String, $nextOn: Date) @auth(expr: "vars.kind in ['checkin', 'probation', 'annual']") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -479,7 +479,7 @@ mutation StDeleteCheckin($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "checkin.delete", entity: "checkin", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
 }
 
-mutation StCreateContract($orgId: UUID!, $staffId: UUID!, $title: String!, $startOn: Date!, $endOn: Date, $renewOn: Date, $status: String!, $terms: String) @auth(expr: "auth.uid != null && vars.status in ['draft', 'active', 'ended'] && size(vars.title) >= 2 && size(vars.title) <= 120") @transaction {
+mutation StCreateContract($orgId: UUID!, $staffId: UUID!, $title: String!, $startOn: Date!, $endOn: Date, $renewOn: Date, $status: String!, $terms: String) @auth(expr: "vars.status in ['draft', 'active', 'ended'] && size(vars.title) >= 2 && size(vars.title) <= 120") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
@@ -492,7 +492,7 @@ mutation StCreateContract($orgId: UUID!, $staffId: UUID!, $title: String!, $star
   auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "contract.create", entity: "contract", entityId_expr: "string(response.stContract_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
 }
 
-mutation StUpdateContract($orgId: UUID!, $id: UUID!, $title: String!, $startOn: Date!, $endOn: Date, $renewOn: Date, $status: String!, $terms: String) @auth(expr: "auth.uid != null && vars.status in ['draft', 'active', 'ended'] && size(vars.title) >= 2 && size(vars.title) <= 120") @transaction {
+mutation StUpdateContract($orgId: UUID!, $id: UUID!, $title: String!, $startOn: Date!, $endOn: Date, $renewOn: Date, $status: String!, $terms: String) @auth(expr: "vars.status in ['draft', 'active', 'ended'] && size(vars.title) >= 2 && size(vars.title) <= 120") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
       @check(expr: "this != null", message: "You do not have access to Staff") {
