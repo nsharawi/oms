@@ -450,6 +450,7 @@ module.exports = async function (t) {
     if ((await page.getAttribute(btn, 'data-s')) !== '1') throw new Error('the new Muslim card does not start private items');
     await click(btn);
     await waitDlg(/New Muslim follow-up/);
+    await page.selectOption('#wfs_wf', { label: 'New Muslim follow-up' });
     await page.fill('#wfs_title', title);
     await click('#dlg [data-act="wfStartSave"]');
     await dlgClosed();

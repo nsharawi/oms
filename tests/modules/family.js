@@ -287,6 +287,7 @@ module.exports = async function (t) {
     if ((await page.getAttribute(btn, 'data-s')) !== '1') throw new Error('the case card does not start private items');
     await click(btn);
     await waitDlg(/Marriage follow-up/);
+    await page.selectOption('#wfs_wf', { label: 'Marriage follow-up' });
     await page.fill('#wfs_title', title);
     await click('#dlg [data-act="wfStartSave"]');
     await dlgClosed();
