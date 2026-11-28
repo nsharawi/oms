@@ -1,6 +1,7 @@
 # ───────────────────────── People operations ─────────────────────────
 # Read: view. Writes: edit. Plans, General Assembly scheduling, merging records and deleting lists: manage.
 # Every update/delete filters by orgId, and record ids are checked to belong to $orgId before writing.
+# familyRole is optional; the client sends only head | spouse | adult | child (unknown values are shown as not set).
 # Messaging is not connected: PpLogMessage records the message with status "not_sent".
 
 query PpData($orgId: UUID!) @auth(level: USER) {
@@ -9,7 +10,7 @@ query PpData($orgId: UUID!) @auth(level: USER) {
   ppPlans(where: {orgId: {eq: $orgId}}, orderBy: [{priceCents: DESC}], limit: 5000) { id name priceCents coversHousehold }
   ppHouseholds(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name address }
   ppPersons(where: {orgId: {eq: $orgId}}, orderBy: [{firstName: ASC}], limit: 5000) {
-    id firstName lastName email phone household { id } status plan { id } appliedOn memberSince expiresOn tags starred createdAt
+    id firstName lastName email phone household { id } status plan { id } appliedOn memberSince expiresOn tags starred familyRole createdAt
   }
   ppNotes(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id person { id } body authorEmail createdAt }
   ppPayments(where: {orgId: {eq: $orgId}}, orderBy: [{paidOn: DESC}], limit: 5000) { id person { id } plan { id } amountCents method paidOn periodEnd }
@@ -56,18 +57,18 @@ mutation PpAddHousehold($orgId: UUID!, $name: String!, $address: String) @auth(l
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "household.create", entity: "household", entityId: null, summary: $name, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $status: String!, $planId: UUID, $appliedOn: Date, $summary: String) @auth(expr: "vars.status in ['none', 'pending'] && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
+mutation PpAddPerson($orgId: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $status: String!, $planId: UUID, $appliedOn: Date, $familyRole: String, $summary: String) @auth(expr: "vars.status in ['none', 'pending'] && vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
     }
   }
-  ppPerson_insert(data: {orgId: $orgId, firstName: $firstName, lastName: $lastName, email: $email, phone: $phone, householdId: $householdId, tags: $tags, status: $status, planId: $planId, appliedOn: $appliedOn})
+  ppPerson_insert(data: {orgId: $orgId, firstName: $firstName, lastName: $lastName, email: $email, phone: $phone, householdId: $householdId, tags: $tags, status: $status, planId: $planId, appliedOn: $appliedOn, familyRole: $familyRole})
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.create", entity: "person", entityId: null, summary: $summary, actorEmail_expr: "auth.token.email"})
 }
 
-mutation PpUpdatePerson($orgId: UUID!, $id: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $summary: String) @auth(expr: "vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
+mutation PpUpdatePerson($orgId: UUID!, $id: UUID!, $firstName: String!, $lastName: String!, $email: String, $phone: String, $householdId: UUID, $tags: String, $familyRole: String, $summary: String) @auth(expr: "vars.firstName.size() > 0 && vars.lastName.size() > 0 && vars.firstName.size() <= 80 && vars.lastName.size() <= 80") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
       @check(expr: "this != null", message: "You do not have access to People") {
@@ -75,7 +76,7 @@ mutation PpUpdatePerson($orgId: UUID!, $id: UUID!, $firstName: String!, $lastNam
     }
     idChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
   }
-  ppPerson_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {firstName: $firstName, lastName: $lastName, email: $email, phone: $phone, householdId: $householdId, tags: $tags, updatedAt_expr: "request.time"})
+  ppPerson_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {firstName: $firstName, lastName: $lastName, email: $email, phone: $phone, householdId: $householdId, tags: $tags, familyRole: $familyRole, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "person.update", entity: "person", entityId_expr: "vars.id", summary: $summary, actorEmail_expr: "auth.token.email"})
 }
 
@@ -141,6 +142,22 @@ mutation PpRecordDues($orgId: UUID!, $personId: UUID!, $planId: UUID!, $amountCe
   rst: ppPerson_updateMany(where: {id: {in: $restartIds}, orgId: {eq: $orgId}}, data: {memberSince: $paidOn, updatedAt_expr: "request.time"})
   ppPayment_insert(data: {orgId: $orgId, personId: $personId, planId: $planId, amountCents: $amountCents, method: $method, paidOn: $paidOn, periodEnd: $periodEnd})
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "dues.record", entity: "person", entityId_expr: "vars.personId", summary: $summary, actorEmail_expr: "auth.token.email"})
+}
+
+# Membership application for someone already in the directory (wave 3 wizard): status becomes "pending" on a plan.
+# Only people who are not active members can apply; active members renew instead.
+mutation PpApplyMembership($orgId: UUID!, $id: UUID!, $planId: UUID!, $appliedOn: Date!, $summary: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "people"})
+      @check(expr: "this != null", message: "You do not have access to People") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
+    }
+    idChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+    planIdChk: ppPlans(where: {id: {eq: $planId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This membership plan was not found in your organization") { id }
+    stChk: ppPersons(where: {_and: [{id: {eq: $id}}, {orgId: {eq: $orgId}}, {_or: [{status: {in: ["none", "pending"]}}, {expiresOn: {lt: $appliedOn}}]}]}, limit: 5000) @check(expr: "this.size() > 0", message: "This person is already an active member. Use Renew instead.") { id }
+  }
+  ppPerson_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {status: "pending", planId: $planId, appliedOn: $appliedOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "people", action: "membership.apply", entity: "person", entityId_expr: "vars.id", summary: $summary, actorEmail_expr: "auth.token.email"})
 }
 
 mutation PpAddRole($orgId: UUID!, $personId: UUID!, $groupKey: String!, $role: String!, $startsOn: Date!, $endsOn: Date, $extension: String) @auth(expr: "vars.groupKey in ['board', 'staff', 'finance', 'education', 'events', 'facility', 'outreach'] && vars.role in ['chair', 'vice', 'treasurer', 'secretary', 'director', 'member', 'imam', 'facmgr', 'office', 'youthdir', 'staffm']") @transaction {

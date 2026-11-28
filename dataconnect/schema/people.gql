@@ -28,6 +28,8 @@ type PpHousehold @table(plural: "ppHouseholds") {
 # status: "none" (not a member) | "pending" (applied, awaiting approval and dues) | "active".
 # "Expired" is derived: status "active" with expiresOn in the past.
 # tags: comma-separated keys from a fixed set (volunteer, donor, teacher, parent, youth, newcomer, followup).
+# familyRole (optional, wave 3): place in the household, as in Breeze and Planning Center households:
+# "head" (primary contact) | "spouse" | "adult" | "child". Null when not set.
 type PpPerson @table(plural: "ppPersons") {
   id: UUID! @default(expr: "uuidV4()")
   org: Org!
@@ -43,6 +45,7 @@ type PpPerson @table(plural: "ppPersons") {
   expiresOn: Date
   tags: String
   starred: Boolean! @default(value: false)
+  familyRole: String
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
