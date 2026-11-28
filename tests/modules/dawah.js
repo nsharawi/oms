@@ -17,7 +17,9 @@ module.exports = async function (t) {
   const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const future = isoOf(new Date(Date.now() + 9 * 864e5));
   const later = (days) => new Date(Date.now() + days * 864e5).toISOString();
-  let brotherId, sisterId, visitId, cvId, itemId;
+  let brotherId, sisterId, visitId, cvId, itemId, campId;
+  const next = () => click('#dlg [data-act="wzNext"]');
+  const onHand = async (id) => (await data()).dwStockMoves.filter((x) => x.item.id === id).reduce((a, x) => a + x.qty, 0);
 
   await step('empty states for a new organization', async () => {
     await t.go('dawah');
@@ -28,7 +30,15 @@ module.exports = async function (t) {
     await tab('lit'); await t.waitText(/No literature yet/);
     await tab('partners'); await t.waitText(/No partners yet/);
     await tab('team'); await t.waitText(/No outreach team yet/);
+    await t.waitText(/Add a tour guide.*Add a brother and a sister mentor.*Add your literature stock.*Book your first visit.*Plan an outreach event/);
     await t.shot('empty');
+  });
+
+  await step('get started checklist: Start opens the first task', async () => {
+    await click('.ob-card [data-act="dw_memnew"]');
+    await waitDlg(/Add team member/);
+    await click('#dlg .dlg-foot [data-act="closeDlg"]');
+    await dlgClosed();
   });
 
   await step('add outreach team members (validation, then save)', async () => {
@@ -107,27 +117,112 @@ module.exports = async function (t) {
     if (p.followUpNote !== 'Thank-you call to the teacher.') throw new Error('follow-up not saved');
   });
 
-  await step('record a new Muslim with consent and a follow-up plan', async () => {
+  await step('book a visit wizard: validation, guide by load, review, saved as scheduled', async () => {
+    await tab('visits');
+    await click('.page-head [data-act="dw_visitnew"]');
+    await page.waitForSelector('#dw_w_group');
+    await next();
+    await waitDlg(/Enter the school or group name.*Enter a full name.*Add a phone number or an email/);
+    await page.fill('#dw_w_group', 'Scout Troop 12');
+    await page.fill('#dw_w_contact', 'Omar Ali');
+    await page.fill('#dw_w_ph', '(408) 555-0111');
+    await next();
+    await page.waitForSelector('#dw_w_size');
+    await next();
+    await waitDlg(/Enter how many people, from 1 to 500/);
+    await page.fill('#dw_w_size', '12');
+    await next();
+    await page.waitForSelector('#dw_w_host');
+    const host = await page.$eval('#dw_w_host', (e) => e.value);
+    if (host !== brotherId) throw new Error('active guide not suggested by default: ' + host);
+    await next();
+    await waitDlg(/Check your answers.*Confirmation emails are not connected yet.*Scout Troop 12.*Omar Ali.*Yusuf Adams/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    await t.waitText(/Scout Troop 12.*Host: Yusuf Adams/);
+    const v = (await data()).dwVisits.find((x) => x.groupName === 'Scout Troop 12');
+    if (!v || v.status !== 'scheduled' || !v.host || v.host.id !== brotherId || !v.scheduledAt) throw new Error('booked visit not scheduled: ' + JSON.stringify(v));
+    const pv = (await priv()).dwVisits.find((x) => x.id === v.id);
+    if (pv.contactName !== 'Omar Ali' || pv.phone !== '(408) 555-0111') throw new Error('contact not saved');
+    const bad = await t.m('DwBookVisit', { kind: 'school', groupName: 'No host', groupSize: 5, ageGroup: 'teens', preferredAt: later(5), language: '', accessNeeds: '', message: '', contactName: 'Test Person', email: 'x@example.org', phone: '', status: 'scheduled', scheduledAt: later(5) });
+    if (bad.ok) throw new Error('scheduled a visit without a host');
+    const notGuide = await t.m('DwBookVisit', { kind: 'school', groupName: 'Wrong host', groupSize: 5, ageGroup: 'teens', preferredAt: later(5), language: '', accessNeeds: '', message: '', contactName: 'Test Person', email: 'x@example.org', phone: '', status: 'scheduled', scheduledAt: later(5), hostId: sisterId });
+    if (notGuide.ok) throw new Error('a member who is not a guide hosted a visit');
+    const noReach = await t.m('DwBookVisit', { kind: 'individual', groupName: '', groupSize: 1, ageGroup: 'adults', preferredAt: later(5), language: '', accessNeeds: '', message: '', contactName: 'Test Person', email: '', phone: '', status: 'new' });
+    if (noReach.ok) throw new Error('visit saved without any way to reach the visitor');
+  });
+
+  await step('new Muslim intake wizard: consent, record, privacy, mentor, plan, review', async () => {
     await tab('care');
     await click('.page-head [data-act="dw_cvnew"]');
-    await click('[data-act="dw_cvok"]');
-    await waitDlg(/Enter a full name.*Choose brother or sister.*Ask for their permission first/);
-    await page.fill('#dw_f_name', 'Jonathan Price');
-    await page.fill('#dw_f_pn', 'Yahya');
-    await click('[data-act="dw_fseg"][data-g="g"][data-k="b"]');
-    await page.fill('#dw_f_w1', 'Yusuf Adams');
-    await page.fill('#dw_f_ph', '(408) 555-0190');
-    await click('[data-act="dw_fsw"][data-g="consent"]');
-    await click('[data-act="dw_cvok"]');
+    await waitDlg(/They agreed that the masjid may keep this record/);
+    await next();
+    await waitDlg(/Ask for their permission first/);
+    await click('#dlg [data-act="dw_wsw"][data-g="consent"]');
+    await next();
+    await page.waitForSelector('#dw_w_name');
+    await next();
+    await waitDlg(/Enter a full name.*Choose brother or sister/);
+    await page.fill('#dw_w_name', 'Jonathan Price');
+    await page.fill('#dw_w_pn', 'Yahya');
+    await click('#dlg [data-act="dw_wseg"][data-g="g"][data-k="b"]');
+    await page.fill('#dw_w_w1', 'Yusuf Adams');
+    await next();
+    await page.waitForSelector('#dw_w_pref');
+    await click('#dlg [data-act="dw_wseg"][data-g="priv"][data-k="private"]');
+    await next();
+    await waitDlg(/choose the one way they agreed to be contacted/);
+    await page.selectOption('#dw_w_pref', 'text');
+    await next();
+    await waitDlg(/Add their phone number/);
+    await page.fill('#dw_w_ph', '(408) 555-0190');
+    await next();
+    await waitDlg(/Match later/);
+    const txt = await dlgText();
+    if (!/Yusuf Adams/.test(txt) || /Maryam Lewis/.test(txt)) throw new Error('mentor step must offer only brother mentors: ' + txt.slice(0, 300));
+    // close part-way: the draft is kept and can be resumed
+    await click('#dlg .dlg-head [data-act="closeDlg"]');
+    await dlgClosed();
+    await click('.page-head [data-act="dw_cvnew"]');
+    await waitDlg(/Pick up where you left off/);
+    await click('#dlg [data-act="wzResume"]');
+    await waitDlg(/Match later/);
+    await click('#dlg [data-act="dw_wpick"][data-k=""]');
+    await next();
+    await waitDlg(/1-week check-in.*1-year check-in/);
+    await click('#dlg [data-act="dw_wtog"][data-g="needs"][data-k="quran"]');
+    await next();
+    await waitDlg(/Check your answers.*Jonathan Price.*Yahya.*Private.*Text only.*Match later.*Quran with translation/);
+    await click('#dlg [data-act="wzFinish"]');
     await dlgClosed();
     await t.waitText(/Yahya.*Shahada record.*Follow-up plan.*1-week check-in.*1-year check-in/);
+    await t.waitText(/Certificate and documents/);
     const p = await priv();
     const c = p.dwConverts.find((x) => x.name === 'Jonathan Price');
-    if (!c || !c.consent || c.privacy !== 'discreet') throw new Error('record not saved with consent and discreet default');
+    if (!c || !c.consent || c.privacy !== 'private' || c.contactPref !== 'text' || c.mentor || !(c.needs || []).includes('quran')) throw new Error('intake not saved as entered: ' + JSON.stringify(c));
     cvId = c.id;
-    const steps = p.dwTouches.filter((x) => x.convert.id === cvId).map((x) => x.step).sort().join(',');
-    if (steps !== 'm1,m12,m3,m6,w1') throw new Error('follow-up cadence missing: ' + steps);
+    const ts = p.dwTouches.filter((x) => x.convert.id === cvId);
+    if (ts.map((x) => x.step).sort().join(',') !== 'm1,m12,m3,m6,w1' || ts.some((x) => x.status !== 'due')) throw new Error('follow-up plan wrong: ' + JSON.stringify(ts));
     await t.shot('person');
+  });
+
+  await step('intake operation enforces privacy, same-gender mentor and skipped past check-ins', async () => {
+    const base = { name: 'Old Record', preferredName: '', gender: 'b', email: '', phone: '', contactPref: 'any', privacy: 'open', consent: true, shahadaAt: later(-60), witness1: '', witness2: '', source: 'walkin', notes: '', needs: [], classStartedAt: null, d1: later(-53), d2: later(-30), d3: later(30), d4: later(120), d5: later(300), s1: 'skipped', s2: 'skipped', s3: 'due', s4: 'due', s5: 'due' };
+    const a = await t.m('DwIntakeConvert', { ...base, privacy: 'private', contactPref: 'any' });
+    if (a.ok) throw new Error('private record accepted with "any way" contact');
+    const b = await t.m('DwIntakeConvert', { ...base, mentorId: sisterId });
+    if (b.ok) throw new Error('intake matched a mentor of the other gender');
+    const c0 = await t.m('DwIntakeConvert', { ...base, consent: false });
+    if (c0.ok) throw new Error('intake accepted without consent');
+    const ok = await t.m('DwIntakeConvert', { ...base, mentorId: brotherId });
+    if (!ok.ok) throw new Error('valid intake failed: ' + ok.error);
+    const id = ok.data.dwConvert_insert.id;
+    const p = await priv();
+    const st = p.dwTouches.filter((x) => x.convert.id === id).map((x) => x.step + ':' + x.status).sort().join(',');
+    if (st !== 'm12:due,m1:skipped,m3:due,m6:due,w1:skipped') throw new Error('past check-ins not skipped: ' + st);
+    if ((p.dwConverts.find((x) => x.id === id).mentor || {}).id !== brotherId) throw new Error('mentor not set by intake');
+    const del = await t.m('DwDeleteConvert', { id });
+    if (!del.ok) throw new Error('cleanup: ' + del.error);
   });
 
   await step('mentor matching is same-gender (UI and server)', async () => {
@@ -197,6 +292,89 @@ module.exports = async function (t) {
     if (bad.ok) throw new Error('received stock with a negative quantity');
   });
 
+  await step('plan an outreach event wizard with literature to take', async () => {
+    await tab('outreach');
+    await click('.page-head [data-act="dw_campnew"]');
+    await page.waitForSelector('#dw_w_name');
+    await next();
+    await waitDlg(/Enter a name \(at least 3 letters\)/);
+    await page.fill('#dw_w_name', 'Mall dawah booth');
+    await page.fill('#dw_w_loc', 'Westside mall');
+    await next();
+    await page.waitForSelector('#dw_w_notes');
+    await page.selectOption('#dw_w_lead', brotherId);
+    await next();
+    await page.waitForSelector(`#dw_w_q_${itemId}`);
+    await page.fill(`#dw_w_q_${itemId}`, '10');
+    await next();
+    await waitDlg(/Only 5 on hand/);
+    await page.fill(`#dw_w_q_${itemId}`, '3');
+    await next();
+    await waitDlg(/Check your answers.*Mall dawah booth.*Westside mall.*Yusuf Adams.*English Quran translation × 3/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    await t.waitText(/Mall dawah booth/);
+    const d = await data();
+    const c = d.dwCampaigns.find((x) => x.name === 'Mall dawah booth');
+    if (!c || c.status !== 'planned' || !c.lead || c.lead.id !== brotherId) throw new Error('event not created: ' + JSON.stringify(c));
+    campId = c.id;
+    const pl = d.dwCampaignItems.filter((x) => x.campaign.id === campId);
+    if (pl.length !== 1 || pl[0].planned !== 3 || pl[0].item.id !== itemId) throw new Error('literature plan not saved: ' + JSON.stringify(pl));
+    if ((await onHand(itemId)) !== 5) throw new Error('planning must not move stock');
+    const x = await t.m('DwAddPlanItem', { orgId: t.otherOrgId, campaignId: campId, itemId, planned: 2 });
+    if (x.ok) throw new Error('added a plan item through another organization');
+  });
+
+  await step('event page shows plan, files and workflow cards; results wizard updates stock', async () => {
+    const wf = await t.m('WfCreateWorkflow', { name: 'Outreach event debrief', description: '', module: 'dawah', entity: 'campaign', template: '' });
+    if (!wf.ok) throw new Error('create workflow: ' + wf.error);
+    const s0 = await t.m('WfAddStatus', { workflowId: wf.data.wfWorkflow_insert.id, name: 'To debrief', category: 'todo', position: 0, isStart: true, assignType: 'none', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
+    if (!s0.ok) throw new Error('add status: ' + s0.error);
+    await page.evaluate(() => { MH.invalidate('wf.'); MH.render(); });
+    await click(`[data-act="dw_camp"][data-id="${campId}"]`);
+    await waitDlg(/Literature to take.*English Quran translation.*Planned 3.*Photos, permits and flyers/);
+    await page.waitForSelector('#dlg .wf-rec [data-act="wfStartFor"]', { timeout: 15000 });
+    await page.waitForSelector('#dlg .fl-card');
+    await t.shot('event-view');
+    await click('#dlg [data-act="dw_results"]');
+    await page.waitForSelector('#dw_w_conv');
+    await next();
+    await waitDlg(/Enter a whole number, 0 or more/);
+    await page.fill('#dw_w_conv', '12');
+    await page.fill('#dw_w_cont', '3');
+    await next();
+    await page.waitForSelector(`#dw_w_g_${itemId}`);
+    const def = await page.$eval(`#dw_w_g_${itemId}`, (e) => e.value);
+    if (def !== '3') throw new Error('given out should default to the planned count: ' + def);
+    await page.fill(`#dw_w_g_${itemId}`, '2');
+    await next();
+    await waitDlg(/Check your answers.*12 conversations.*English Quran translation × 2/);
+    await click('#dlg [data-act="wzFinish"]');
+    await dlgClosed();
+    const d = await data();
+    const c = d.dwCampaigns.find((x) => x.id === campId);
+    if (c.status !== 'done' || c.conversations !== 12 || c.contacts !== 3) throw new Error('results not saved: ' + JSON.stringify(c));
+    const mv = d.dwStockMoves.filter((x) => x.campaign && x.campaign.id === campId);
+    if (mv.length !== 1 || mv[0].qty !== -2 || mv[0].reason !== 'distributed') throw new Error('stock not checked in: ' + JSON.stringify(mv));
+    if ((await onHand(itemId)) !== 3) throw new Error('on hand should be 3');
+  });
+
+  await step('bulk: receive a shipment of several titles at once', async () => {
+    const r = await t.m('DwCreateItem', { name: 'What is Islam? pamphlet', kind: 'pamphlet', language: 'English', lowAt: 50 });
+    if (!r.ok) throw new Error('create item: ' + r.error);
+    const second = r.data.dwItem_insert.id;
+    await page.evaluate(() => { MH.invalidate('dawah.'); MH.render(); });
+    await tab('lit');
+    await click('[data-act="dw_recv"]');
+    await click('[data-act="dw_recvok"]');
+    await waitDlg(/Enter a quantity for at least one title/);
+    await page.fill(`#dw_f_r_${itemId}`, '10');
+    await page.fill(`#dw_f_r_${second}`, '200');
+    await page.press(`#dw_f_r_${second}`, 'Enter');
+    await dlgClosed();
+    if ((await onHand(itemId)) !== 13 || (await onHand(second)) !== 200) throw new Error('shipment not received');
+  });
+
   await step('outreach event with optional lead, then results', async () => {
     const c = await t.m('DwCreateCampaign', { name: 'Library dawah table', kind: 'booth', startsAt: later(-2), location: 'Central library', notes: '' });
     if (!c.ok) throw new Error('create campaign without lead: ' + c.error);
@@ -258,6 +436,12 @@ module.exports = async function (t) {
     if (m.ok) throw new Error('viewer added a team member');
     const s = await t.m('DwScheduleVisit', { orgId: t.orgId, id: visitId, scheduledAt: later(3), hostId: brotherId });
     if (s.ok) throw new Error('viewer scheduled a visit');
+    const bv = await t.m('DwBookVisit', { orgId: t.orgId, kind: 'school', groupName: 'Viewer booking', groupSize: 5, ageGroup: 'teens', preferredAt: later(5), language: '', accessNeeds: '', message: '', contactName: 'Test Person', email: 'x@example.org', phone: '', status: 'new' });
+    if (bv.ok) throw new Error('viewer booked a visit');
+    const ic = await t.m('DwIntakeConvert', { orgId: t.orgId, name: 'Should Fail', preferredName: '', gender: 'b', email: '', phone: '', contactPref: 'any', privacy: 'open', consent: true, shahadaAt: later(0), witness1: '', witness2: '', source: 'other', notes: '', needs: [], classStartedAt: null, d1: later(7), d2: later(30), d3: later(90), d4: later(180), d5: later(365), s1: 'due', s2: 'due', s3: 'due', s4: 'due', s5: 'due' });
+    if (ic.ok) throw new Error('viewer used the intake wizard operation');
+    const pc = await t.m('DwClearPlan', { orgId: t.orgId, campaignId: campId });
+    if (pc.ok) throw new Error('viewer changed an event plan');
     const pub = await t.m('DwPublicRequestVisit', { orgId: t.orgId, kind: 'individual', groupName: '', groupSize: 1, ageGroup: 'adults', preferredAt: later(4), language: '', accessNeeds: '', message: '', contactName: 'Viewer Guest', email: 'guest@example.org', phone: '' });
     if (!pub.ok) throw new Error('public request failed for a signed-in member: ' + pub.error);
     await t.go('dawah');
