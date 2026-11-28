@@ -11,7 +11,8 @@ if (!getApps().length) initializeApp();
 
 const PROJECT = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || (JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId) || 'demo-oms';
 const REGION = 'us-central1';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// SQL Connect returns UUIDs as 32 hex digits without hyphens; crypto.randomUUID() has hyphens. Accept both.
+const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const MODULE_KEY = /^[a-z]{2,20}$/;
 const LV = { view: 1, edit: 2, manage: 3 };
 const atLeast = (level, need) => !!level && LV[level] >= LV[need];
