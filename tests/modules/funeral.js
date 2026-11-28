@@ -203,6 +203,11 @@ module.exports = async function (t) {
     must(await t.m('FnTripPermit', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id }), 'FnTripPermit');
     must(await t.m('FnTripDepart', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id }), 'FnTripDepart');
     must(await t.m('FnTripHandoff', { orgId: t.orgId, tripId: trip.id, caseId: trip.funeralCase.id, status: 'picked', fromParty: 'Masjid main hall', toParty: 'Khalid Mansour, Hearse 1', staffName: 'Khalid Mansour', note: null }), 'FnTripHandoff');
+    const van = d.fnVehicles.find((x) => x.name === 'First-call van'), drv = d.fnStaffs.find((x) => x.name === 'Yusuf Ibrahim');
+    const nt = must(await t.m('FnCreateTrip', { orgId: t.orgId, caseId: trip.funeralCase.id, kind: 'first', vehicleId: van.id, driverId: drv.id, fromPlace: 'Home', toPlace: 'Masjid', startsAt: new Date(Date.now() + 86400e3).toISOString(), durationMin: 60 }), 'FnCreateTrip').fnTrip_insert.id;
+    deny(await t.m('FnCancelTrip', { orgId: t.otherOrgId, tripId: nt }), 'cross-org trip cancel', /cancelled/);
+    must(await t.m('FnCancelTrip', { orgId: t.orgId, tripId: nt }), 'FnCancelTrip');
+    deny(await t.m('FnCancelTrip', { orgId: t.orgId, tripId: trip.id }), 'cancel a trip that already left', /cancelled/);
   });
 
   await t.step('ui: record a janazah announcement (saved, not sent)', async () => {
