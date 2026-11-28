@@ -168,7 +168,7 @@ module.exports = async function (t) {
     try { await page.waitForSelector('#fl_scan .fl-pg[data-act="fl_s_page"]:nth-child(2) img', { timeout: 20000 }); } catch (e) { throw new Error('pages did not appear: ' + await scanState()); }
     await t.shot('scan-review-400');
     await page.click('#fl_scan [data-act="fl_s_page"][data-i="1"]');
-    await page.click('#dlg [data-act="fl_s_up"]');
+    await page.click('#fl_scan .fl-sheet [data-act="fl_s_up"]');
     await page.click('#fl_scan [data-act="fl_s_filter"][data-v="bw"]');
     await page.fill('#fl_s_name', 'Signed lease');
     await page.click('#fl_scan [data-act="fl_s_save"]');

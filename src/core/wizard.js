@@ -16,13 +16,14 @@ Object.assign(T.ar,{
  ob_getStarted:'ابدأ مع {m}',ob_progress:'أُنجز {a} من {b}',ob_hide:'إخفاء قائمة البدء',ob_go:'ابدأ',ob_hidden:'أُخفيت قائمة البدء'});
 
 /* ---------- form fields: one consistent M3 outlined text field for every module ---------- */
-/* MH.field({id,label,value,kind:'text'|'email'|'number'|'date'|'textarea'|'select',options:[[value,label]],err,help,optional,autofocus,dir,attrs}) */
+/* MH.field({id,label,value,kind:'text'|'email'|'number'|'date'|'textarea'|'select',options:[[value,label], {group:'Label',options:[[value,label]]}],err,help,optional,autofocus,dir,attrs}) */
 function field(o){const k=o.kind||'text',v=o.value==null?'':o.value,err=o.err||'',help=err||o.help||'';
  const lbl=esc(o.label)+(o.optional?' '+t('wz_optional'):'');const af=o.autofocus?' data-autofocus':'';const dir=o.dir?` dir="${o.dir}"`:'';
  const aria=` aria-invalid="${!!err}"`+(help?` aria-describedby="${o.id}_h"`:'');const extra=o.attrs||'';
  let ctl;
  if(k==='textarea')ctl=`<textarea id="${o.id}"${af}${dir}${aria} ${extra}>${esc(v)}</textarea>`;
- else if(k==='select')ctl=`<select id="${o.id}"${af}${aria} ${extra}>${(o.options||[]).map(([ov,ol])=>`<option value="${esc(ov)}" ${String(ov)===String(v)?'selected':''}>${esc(ol)}</option>`).join('')}</select>`;
+ else if(k==='select'){const opt=([ov,ol])=>`<option value="${esc(ov)}" ${String(ov)===String(v)?'selected':''}>${esc(ol)}</option>`;
+  ctl=`<select id="${o.id}"${af}${aria} ${extra}>${(o.options||[]).map(x=>Array.isArray(x)?opt(x):x&&x.options?`<optgroup label="${esc(x.group||x.label||'')}">${x.options.map(opt).join('')}</optgroup>`:'').join('')}</select>`}
  else ctl=`<input id="${o.id}" type="${k}" value="${esc(v)}"${af}${dir}${aria} ${extra}>`;
  return `<label class="tf ${err?'err':''}">${ctl}<span class="lbl">${lbl}</span>${k==='select'?`<span class="trail">${ms('arrow_drop_down')}</span>`:''}${help?`<span class="help" id="${o.id}_h">${esc(help)}</span>`:''}</label>`}
 function val(id){const e=document.getElementById(id);if(!e)return undefined;if(e.classList.contains('switch'))return e.classList.contains('on');return typeof e.value==='string'?e.value.trim():e.value}
@@ -32,11 +33,14 @@ const WZ={cur:null,drafts:{}};
 const wzKey=id=>(SESSION.org?SESSION.org.id:'-')+'|'+(SESSION.user?SESSION.user.uid:'-')+'|'+id;
 onOrgChange(()=>{WZ.drafts={};WZ.cur=null});
 function wizard(cfg){
+ const R=(x,...a)=>typeof x==='function'?safe(()=>x(w.v,w,...a),''):x;
  const w={cfg,v:{},i:0,errs:{},gen:0,done:false,
-  steps(){const s=cfg.steps.filter(x=>!(x.skip&&safe(()=>x.skip(w.v),false)));if(cfg.review!==false)s.push({id:'__review',title:(cfg.review&&cfg.review.title)||t('wz_review'),review:true});return s},
-  open(initial){const d=WZ.drafts[wzKey(cfg.id)];w.done=false;w.errs={};
+  title(){return R(cfg.title)},
+  steps(){const s=cfg.steps.filter(x=>!(x.skip&&safe(()=>x.skip(w.v),false)));if(cfg.review!==false)s.push({id:'__review',title:(cfg.review&&R(cfg.review.title))||t('wz_review'),review:true});return s.map(x=>typeof x.title==='function'||typeof x.sub==='function'?{...x,title:R(x.title),sub:R(x.sub),__src:x}:x)},
+  open(initial){const d=cfg.noDraft?null:WZ.drafts[wzKey(cfg.id)];w.done=false;w.errs={};w.suspended=false;
    if(d&&!initial){w.v=d.v;w.i=d.i;WZ.cur=w;return w.draw('resume')}
-   w.v=JSON.parse(JSON.stringify({...(cfg.initial||{}),...(initial||{})}));w.start=JSON.stringify(w.v);w.i=0;WZ.cur=w;w.draw();return w},
+   const init=typeof cfg.initial==='function'?safe(()=>cfg.initial(),{}):cfg.initial;
+   w.v=JSON.parse(JSON.stringify({...(init||{}),...(initial||{})}));w.start=JSON.stringify(w.v);w.i=0;WZ.cur=w;w.draw();return w},
   read(){const s=w.steps()[w.i];if(s&&s.read){const r=safe(()=>s.read(w.v),null);if(r)Object.assign(w.v,r)}},
   validate(s){const e=s&&s.validate?safe(()=>s.validate(w.v),null):null;return e&&Object.keys(e).length?e:null},
   draw(mode){w.mode=mode||'';const S_=w.steps();if(w.i>=S_.length)w.i=S_.length-1;if(w.i<0)w.i=0;const s=S_[w.i],n=S_.length,last=w.i===n-1;
@@ -45,14 +49,14 @@ function wizard(cfg){
    let body,foot;
    if(mode==='resume'){body=`<div class="wz-resume">${ms('history','wz-ric')}<div class="t-title-m">${t('wz_resumeT')}</div><p class="t-body-m muted">${t('wz_resumeSub')}</p></div>`;
     foot=`<button class="btn text st" data-act="wzRestart">${t('wz_startOver')}</button><button class="btn filled st" data-act="wzResume" data-autofocus>${t('wz_resume')}</button>`;
-    w.gen=openDlg(head(esc(cfg.title))+`<div class="dlg-body wz">${body}</div><div class="dlg-foot">${foot}</div>`,{onClose:w.closed});return w}
+    w.gen=openDlg(head(esc(w.title()))+`<div class="dlg-body wz">${body}</div><div class="dlg-foot">${foot}</div>`,{onClose:w.closed});return w}
    const errN=Object.keys(w.errs).length;
-   if(s.review){const rows=cfg.steps.filter(x=>S_.includes(x)).map(x=>{const k=S_.indexOf(x);const sm=x.summary?safe(()=>x.summary(w.v),[]):[];
+   if(s.review){const rows=S_.filter(x=>!x.review).map(x=>{const k=S_.indexOf(x);x=x.__src?{...x.__src,title:x.title}:x;const sm=x.summary?safe(()=>x.summary(w.v),[]):[];
      return `<section class="wz-rev"><div class="wz-rev-h"><div class="t-title-s">${esc(x.title)}</div><button class="btn text st" data-act="wzGo" data-i="${k}">${t('wz_change')}</button></div>${sm.filter(Boolean).map(([l,val])=>`<div class="wz-kv"><span class="muted">${esc(l)}</span><span>${val==null||val===''?`<span class="muted">${t('wz_none')}</span>`:val}</span></div>`).join('')}</section>`}).join('');
     body=`<p class="t-body-m muted" style="margin:0 0 12px">${t('wz_reviewSub')}</p>${typeof cfg.review==='object'&&cfg.review.render?safe(()=>cfg.review.render(w.v),''):''}${rows}`}
    else body=`${s.sub?`<p class="t-body-m muted" style="margin:0 0 16px">${esc(s.sub)}</p>`:''}${errN?`<div class="si-err wz-err" role="alert">${ms('error')}<span>${t('wz_fix')}</span></div>`:''}<div class="form">${safe(()=>s.render(w.v,w.errs,w),'')}</div>`;
-   foot=`${w.i>0?`<button class="btn text has-icon st" data-act="wzBack">${ms('arrow_back','flip')}${t('wz_back')}</button>`:''}<span style="flex:1"></span>${last?`<button class="btn filled st" data-act="wzFinish">${esc(cfg.finishLabel||t('wz_finish'))}</button>`:`<button class="btn filled has-icon st wz-next" data-act="wzNext">${t('wz_next')}${ms('arrow_forward','flip')}</button>`}`;
-   w.gen=openDlg(head(esc(cfg.title))+`<div class="dlg-body wz">${stepper}<div class="wz-body" data-step="${esc(s.id)}">${body}</div></div><div class="dlg-foot wz-foot">${foot}</div>`,{onClose:w.closed});
+   foot=`${w.i>0?`<button class="btn text has-icon st" data-act="wzBack">${ms('arrow_back','flip')}${t('wz_back')}</button>`:''}<span style="flex:1"></span>${last?`<button class="btn filled st" data-act="wzFinish">${esc(R(cfg.finishLabel)||t('wz_finish'))}</button>`:`<button class="btn filled has-icon st wz-next" data-act="wzNext">${t('wz_next')}${ms('arrow_forward','flip')}</button>`}`;
+   w.gen=openDlg(head(esc(w.title()))+`<div class="dlg-body wz">${stepper}<div class="wz-body" data-step="${esc(s.id)}">${body}</div></div><div class="dlg-foot wz-foot">${foot}</div>`,{onClose:w.closed});
    if(errN)setTimeout(()=>{const e=$('#dlg .tf.err input,#dlg .tf.err select,#dlg .tf.err textarea');e&&e.focus()},60);
    return w},
   next(){w.read();const S_=w.steps();const e=w.validate(S_[w.i]);if(e){w.errs=e;return w.draw()}w.errs={};w.i=Math.min(w.i+1,w.steps().length-1);w.draw();cfg.onStep&&safe(()=>cfg.onStep(w.steps()[w.i],w.v))},
@@ -66,18 +70,25 @@ function wizard(cfg){
    else if(btn&&btn.isConnected){btn.disabled=false;btn.removeAttribute('aria-busy')}
    return r},
   /* called by closeDlg (close button, scrim, Esc): keep a draft if the person had started */
-  closed(){if(w.done)return;if(w.mode!=='resume')w.read();const dirty=w.i>0||JSON.stringify(w.v)!==w.start;if(WZ.cur===w)WZ.cur=null;
-   if(dirty){WZ.drafts[wzKey(cfg.id)]={v:w.v,i:w.i,at:Date.now()};snack(t('wz_kept'),'drafts')}},
+  closed(){if(w.done||w.suspending)return;if(w.mode!=='resume')w.read();const dirty=w.i>0||JSON.stringify(w.v)!==w.start;if(WZ.cur===w)WZ.cur=null;
+   if(dirty&&!cfg.noDraft){WZ.drafts[wzKey(cfg.id)]={v:w.v,i:w.i,at:Date.now()};snack(t('wz_kept'),'drafts')}
+   else if(dirty&&cfg.noDraft){w.v={};safe(()=>cfg.onDiscard&&cfg.onDiscard())}},
+  /* Redraw the current step (e.g. after an action changed w.v); typed answers are read first */
+  redraw(){if(w.mode!=='resume')w.read();return w.draw(w.mode)},
+  /* Step aside for another overlay (e.g. the scanner) and come back with every answer kept */
+  suspend(){if(w.suspended)return w;w.read();w.suspended=true;w.suspending=true;if(dlgIsOpen()&&dlgGen()===w.gen)closeDlg();w.suspending=false;return w},
+  resume(){if(!w.suspended)return w;w.suspended=false;WZ.cur=w;return w.draw()},
   close(){if(dlgIsOpen()&&dlgGen()===w.gen)closeDlg()},
   hasDraft(){return !!WZ.drafts[wzKey(cfg.id)]},
-  discard(){delete WZ.drafts[wzKey(cfg.id)]}};
+  discard(){delete WZ.drafts[wzKey(cfg.id)];safe(()=>(cfg.onDiscard||cfg.onReset)&&(cfg.onDiscard||cfg.onReset)())}};
  return w}
 const WZ_A={
  wzNext:()=>WZ.cur&&WZ.cur.next(),wzBack:()=>WZ.cur&&WZ.cur.back(),wzGo:d=>WZ.cur&&WZ.cur.go(+d.i),
  wzFinish:(d,el)=>WZ.cur&&WZ.cur.finish(el),
  wzResume:()=>{const w=WZ.cur;if(w)w.draw()},
- wzRestart:()=>{const w=WZ.cur;if(!w)return;delete WZ.drafts[wzKey(w.cfg.id)];w.v=JSON.parse(JSON.stringify(w.cfg.initial||{}));w.start=JSON.stringify(w.v);w.i=0;w.errs={};w.draw()}};
+ wzRestart:()=>{const w=WZ.cur;if(!w)return;delete WZ.drafts[wzKey(w.cfg.id)];safe(()=>w.cfg.onReset&&w.cfg.onReset());const init=typeof w.cfg.initial==='function'?safe(()=>w.cfg.initial(),{}):w.cfg.initial;w.v=JSON.parse(JSON.stringify(init||{}));w.start=JSON.stringify(w.v);w.i=0;w.errs={};w.draw()}};
 for(const k in WZ_A){WZ_A[k].__core=true;A[k]=WZ_A[k]}
+wizard.current=()=>WZ.cur;
 /* Enter in a single-line wizard field moves to the next step */
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!WZ.cur||!e.target.closest('#dlg .wz-body')||!e.target.matches('input'))return;const b=$('#dlg .wz-next')||$('#dlg [data-act="wzFinish"]');if(b){e.preventDefault();b.click()}});
 

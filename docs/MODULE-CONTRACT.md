@@ -179,6 +179,25 @@ MH.register({key: 'facility', …, openRecord: (entity, entityId) => { st.open =
 - Items also appear in Workflows → My work / Board / All items, on Home under "Needs attention" (approvals waiting for you, overdue items assigned to you), in the notification count, and in global search.
 - Notifications that a step asks for are recorded in the item's history as **not sent**, because email is not connected.
 
+### Wave 4 additions
+- **`MH.workflowCard(spec)` repaints itself**, also inside dialogs, whenever workflow data arrives or changes, the way `MH.files.attach` does. Return value is a slot (`<div data-wfc>`); put it in your HTML once and leave it. `spec.onChange(items)` is called when the record's items change (not on the first paint). Polling, `setTimeout` redraws and forced dialog redraws for the card can be removed.
+- **Private items: `sensitive:true`.** Set it on a workflow (builder: "Private"), or pass it on `MH.workflowCard({... sensitive:true})` / `MH.startWorkflow({... sensitive:true})` for records that are personal (Family cases, new Muslims). A private item needs **Edit** on the area to be seen: the server leaves it out of every list for View-only members, refuses `WfItem` without Edit, never shows it through workflow oversight, and does not write its title into the audit log. The card returns nothing for a private record when the person lacks Edit.
+- **Wizard:** `title`, `finishLabel`, `initial`, and each step's `title` / `sub` may be functions of the current answers `(v, w)`; they are evaluated on every redraw, so they follow the language too. `MH.wizard.current()` returns the open wizard; `w.redraw()` redraws the current step after an action changed `w.v` (typed answers are read first). `onReset()` runs on Start over; `onDiscard()` runs when a draft is discarded (`w.discard()`) or a `noDraft` wizard is closed part-way. `noDraft:true` never keeps a draft (use it for sensitive intakes on shared devices). `w.suspend()` steps aside with every answer kept, `w.resume()` brings it back.
+- **`MH.field` option groups:** `options:[['', 'Choose'], {group:'Weekdays', options:[['mon','Monday'], …]}]`.
+- **`MH.refresh(prefix)`** now also re-runs a load that was already in flight when called, so a write made during that load is never missed.
+- **Scanner above dialogs:** `MH.files.scan()` opens above any open dialog. Its own page menu and discard question open inside the scanner; Esc closes the scanner (or its menu), never the dialog underneath, and it never calls `closeDlg()` on yours.
+- **Add sample data** reports modules whose seed says the data is already there as "Already added", not as failed. Make your seed's `@check` message contain the word "already" when that is the reason.
+- **Workflow templates** now cover offboarding, divorce (private), offering count, campaign approval, policy adoption, month-end close, budget adoption, room booking, vendor onboarding, membership, change orders, student withdrawal, guest khatib vetting, new Muslim care (private), visits and background check renewal; Nikah can be installed for Family (entity `marriage`). Each template's `entity` matches the entity your workflow card and `openRecord` use.
+
+## Pitfalls (learned the hard way)
+- **`_or` next to plain fields in a `where`** makes the SQL Connect emulator fail *every* operation in that connector with "not supported". Wrap everything in `_and:[{...}, {_or:[...]}]`.
+- **`vars.x == null` in CEL crashes the emulator** at startup. Use non-null variables with an empty-string or boolean default, or a separate boolean claim (`vars.hasX`).
+- **`list` is reserved** as a variable name.
+- **Postgres allows at most 100 arguments per JSON object**: an object type with more than about 50 selected fields fails. Split the selection.
+- **Every list field needs an explicit `limit:`**; SQL Connect returns 100 rows by default.
+- **Delayed autofocus timers must not steal focus.** A `setTimeout(...focus())` after drawing must check that its dialog or view is still the one shown and that the person is not already in another field (the core `openDlg` does this). Otherwise typed text lands in the wrong field.
+- Two fields with the same name in one operation need aliases (`a: x_deleteMany(...)`, `b: x_deleteMany(...)`).
+
 ### Permissions and delegations (owner rule: "permissions and delegations decide, admin controlled")
 - **No hidden defaults.** Role presets in the invite / access dialog never set the Workflows level; the admin chooses it like any other area ("Not set by a role. Choose the level yourself."). Presets only pre-fill the other selects, which the admin reviews before saving.
 - **Workflow oversight** (admin `manage` grants and revokes it in a member's access dialog; audited as `workflow.oversight.grant` / `.revoke`): the member may **view** workflow items in every area or in chosen areas. It never lets them move, fill in, comment or approve. Enforced in `WfOversightItems` and `WfItemOv`; writes still require the module's own Edit access.

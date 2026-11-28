@@ -178,7 +178,7 @@ module.exports = async function (t) {
   });
 
   await t.step('workflow card on a work order: an admin-defined workflow can be started; the Workflows page opens the record', async () => {
-    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Facility repair request', description: '', module: 'facility', entity: 'workorder', template: 'repair' });
+    const w = await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Facility repair request', description: '', module: 'facility', entity: 'workorder', template: 'repair' });
     if (!w.ok) throw new Error('workflow: ' + w.error);
     const s = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: w.data.wfWorkflow_insert.id, name: 'Reported', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
     if (!s.ok) throw new Error('status: ' + s.error);

@@ -174,7 +174,7 @@ let BG=false;
 function render(){const ready=SESSION.ready&&SESSION.user&&SESSION.org&&!SESSION.err;$('#app').classList.toggle('signed-out',!ready);$('#app').classList.toggle('no-user',!SESSION.user);renderShell();
  const main=$('#main'),a=document.activeElement;let k=null;
  if(a&&a.id&&main.contains(a)&&a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea'))k={id:a.id,v:a.value,s:a.selectionStart,e:a.selectionEnd};
- main.innerHTML=viewHTML();renderFab();
+ main.innerHTML=viewHTML();renderFab();safe(()=>WF.repaintCards());
  if(k){const n=document.getElementById(k.id);if(n&&main.contains(n)&&n.matches('input,textarea')){if(BG&&n.value!==k.v)n.value=k.v;n.focus();try{if(k.s!=null)n.setSelectionRange(k.s,k.e)}catch(e){}}}}
 /* Background redraws (a loader settling, MH.refresh) are batched into one per frame */
 let bgT=0;function renderBg(){if(bgT)return;bgT=setTimeout(()=>{bgT=0;BG=true;try{render()}finally{BG=false}},0)}
@@ -278,7 +278,7 @@ setInterval(()=>checkVersion(),4*60000);
 window.MH={register,t,L,esc,ms,$,P,NAMES,NM,initials,dataAttrs,money,fDay,fFull,fTime,fMon,hash,qr,
  kv,tiles,deptHead,pageHead,listItem,head,openDlg,closeDlg,snack,render,go,isOn,
  db,can,loader,invalidate,refresh,mutate,loadingView,errorView,emptyView,noAccessView,onOrgChange,
- wizard,field,val,onboardingCard:k=>onboardingCard(k),workflowCard:o=>WF.card(o),startWorkflow:o=>WF.startDlg(o),dlgIsOpen,dlgGen,checkVersion:()=>checkVersion(true),
+ wizard,field,val,onboardingCard:k=>onboardingCard(k),workflowCard:o=>WF.card(o),workflows:{templates:()=>WF.templates(),install:(k,m)=>WF.install(k,m)},startWorkflow:o=>WF.startDlg(o),dlgIsOpen,dlgGen,checkVersion:()=>checkVersion(true),
  get build(){return BUILD},
  get lang(){return lang},get view(){return S.view},get org(){return SESSION.org},get user(){return SESSION.user},state:{},data:{}};
 document.addEventListener('DOMContentLoaded',()=>{booted=true;const h=location.hash.slice(1);if(h==='home'||h==='departments'||h==='org'||h==='workflows'||byKey[h])S.view=h;render();bootSession()});

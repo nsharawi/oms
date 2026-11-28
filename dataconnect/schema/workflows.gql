@@ -29,6 +29,8 @@ type WfWorkflow @table {
   entity: String! @default(value: "")          # record kind it is meant for, e.g. "workorder" ("" = any or free-standing)
   template: String! @default(value: "")
   active: Boolean! @default(value: true)
+  # Private workflow: its items need Edit on the area to be seen (View is not enough); oversight never sees them
+  sensitive: Boolean! @default(value: false)
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -123,6 +125,8 @@ type WfInstance @table @unique(fields: ["org", "number"]) {
   assigneeEmail: String! @default(value: "")
   dueOn: Date
   requesterEmail: String! @default(value: "")
+  # Private item (set by its workflow, or when started from a private record): Edit on the area is needed to see it
+  sensitive: Boolean! @default(value: false)
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")

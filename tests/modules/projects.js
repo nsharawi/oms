@@ -275,7 +275,7 @@ module.exports = async function (t) {
   });
 
   await step('workflow card on the project offers Start workflow once a Projects workflow exists', async () => {
-    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Change order approval', description: 'Cost or scope change approved by the committee', module: 'projects', entity: 'project', template: '' });
+    const w = await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Change order approval', description: 'Cost or scope change approved by the committee', module: 'projects', entity: 'project', template: '' });
     if (!w.ok) throw new Error('create workflow: ' + w.error);
     const wid = w.data.wfWorkflow_insert.id;
     const s = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: wid, name: 'Requested', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });

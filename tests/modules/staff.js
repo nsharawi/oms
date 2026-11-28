@@ -271,7 +271,7 @@ module.exports = async function (t) {
   });
 
   await step('workflow card on the staff profile starts an organization workflow', async () => {
-    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'New hire paperwork', description: '', module: 'staff', entity: 'staff', template: '' });
+    const w = await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'New hire paperwork', description: '', module: 'staff', entity: 'staff', template: '' });
     await act('st_open', { id: staffId });
     await t.waitText(/Amina Yusuf/);
     if (!w.ok) {

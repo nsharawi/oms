@@ -238,7 +238,7 @@ module.exports = async function (t) {
   });
 
   await t.step('ui: case page shows the workflow card (janazah template) and the sensitive files card', async () => {
-    const wf = must(await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Janazah case', description: '', module: 'funeral', entity: 'case', template: 'janazah' }), 'WfCreateWorkflow').wfWorkflow_insert.id;
+    const wf = must(await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Janazah case', description: '', module: 'funeral', entity: 'case', template: 'janazah' }), 'WfCreateWorkflow').wfWorkflow_insert.id;
     must(await t.m('WfAddStatus', { orgId: t.orgId, workflowId: wf, name: 'First call', category: 'todo', position: 0, isStart: true, assignType: 'none', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 }), 'WfAddStatus');
     await page.evaluate((id) => { MH.invalidate('wf.'); MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'over'; MH.go('funeral'); }, caseId);
     await page.waitForSelector('#main .wf-rec [data-act="wfStartFor"]', { state: 'visible', timeout: 20000 });

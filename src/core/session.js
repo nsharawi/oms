@@ -15,7 +15,7 @@ Object.assign(T.en,{
  lv_none:'No access',lv_view:'View',lv_edit:'Edit',lv_manage:'Manage',mod_admin:'Organization settings',mod_admin_d:'Members, access, modules and settings',
  adm_lastAdmin:'Keep at least one administrator with Manage access.',adm_saved:'Settings saved',adm_readOnly:'Only organization administrators can change this.',adm_you:'You',adm_noAccessPick:'Choose at least one area to give access to',
  noAccess:'You do not have access to this area',noAccessSub:'Ask your organization administrator for access.',
- empty_title:'Nothing here yet',justNowAgo:'just now',seedBtn:'Add sample data',seedSub:'Demo organization: fills every module with fictional sample records.',seedDone:'Sample data added',seedPartial:'Sample data added, but some modules failed: {m}'});
+ empty_title:'Nothing here yet',justNowAgo:'just now',seedBtn:'Add sample data',seedSub:'Demo organization: fills every module with fictional sample records.',seedDone:'Sample data added',seedPartial:'Sample data added, but some modules failed: {m}',seedHad:'Already added: {m}.'});
 Object.assign(T.ar,{
  si_title:'تسجيل الدخول',si_sub:'للمتابعة إلى Masjid Hub',si_google:'المتابعة باستخدام Google',si_ms:'المتابعة باستخدام Microsoft',si_or:'أو',si_email:'البريد الإلكتروني',si_link:'أرسل لي رابط تسجيل الدخول',
  si_sent:'تحقق من بريدك',si_sentSub:'أرسلنا رابط تسجيل الدخول إلى {e}. افتحه على هذا الجهاز لإكمال تسجيل الدخول.',si_useOther:'استخدام بريد آخر',si_confirm:'أكّد بريدك الإلكتروني',si_confirmSub:'أدخل البريد الذي طلبت به رابط تسجيل الدخول.',si_finish:'إكمال تسجيل الدخول',
@@ -32,7 +32,7 @@ Object.assign(T.ar,{
  lv_none:'بلا صلاحية',lv_view:'عرض',lv_edit:'تعديل',lv_manage:'إدارة',mod_admin:'إعدادات المؤسسة',mod_admin_d:'الأعضاء والصلاحيات والوحدات والإعدادات',
  adm_lastAdmin:'أبقِ مسؤولًا واحدًا على الأقل بصلاحية الإدارة.',adm_saved:'تم حفظ الإعدادات',adm_readOnly:'يستطيع مسؤولو المؤسسة فقط تغيير هذا.',adm_you:'أنت',adm_noAccessPick:'اختر قسمًا واحدًا على الأقل لمنح الصلاحية',
  noAccess:'ليست لديك صلاحية الوصول إلى هذا القسم',noAccessSub:'اطلب الصلاحية من مسؤول المؤسسة.',
- empty_title:'لا يوجد شيء هنا بعد',justNowAgo:'الآن',seedBtn:'إضافة بيانات افتراضية',seedSub:'مؤسسة تجريبية: تملأ كل الوحدات بسجلات افتراضية.',seedDone:'تمت إضافة البيانات الافتراضية',seedPartial:'أُضيفت البيانات الافتراضية، لكن تعذّر ذلك في بعض الوحدات: {m}'});
+ empty_title:'لا يوجد شيء هنا بعد',justNowAgo:'الآن',seedBtn:'إضافة بيانات افتراضية',seedSub:'مؤسسة تجريبية: تملأ كل الوحدات بسجلات افتراضية.',seedDone:'تمت إضافة البيانات الافتراضية',seedPartial:'أُضيفت البيانات الافتراضية، لكن تعذّر ذلك في بعض الوحدات: {m}',seedHad:'مضافة من قبل: {m}.'});
 
 const SESSION={ready:false,user:null,orgs:[],org:null,levels:{},invites:[],mods:{},err:null,siState:'start',siEmail:'',siError:''};
 let FBX=null;
@@ -81,7 +81,7 @@ const LOADS={};
 const lkey=k=>(SESSION.org?SESSION.org.id:'-')+'|'+k;
 function loader(key,fn,opt={}){const K=lkey(key);let l=LOADS[K];
  if(!l||opt.force){l=LOADS[K]={status:'loading',data:l&&l.data||null,error:null};
-  Promise.resolve().then(fn).then(d=>{l.status='ready';l.data=d;l.error=null},e=>{l.status='error';l.error=normErr(e)}).finally(()=>{if(booted)renderBg()})}
+  Promise.resolve().then(fn).then(d=>{l.status='ready';l.data=d;l.error=null},e=>{l.status='error';l.error=normErr(e)}).finally(()=>{if(l.again&&LOADS[K]===l){l.again=false;refresh(key)}if(booted)renderBg()})}
  l.fn=fn;return l}
 function invalidate(prefix){const p=lkey(prefix||'');for(const k in LOADS)if(k.startsWith(p))delete LOADS[k]}
 /* refresh(prefix): reload the matching loaders but KEEP their current data on screen until the new data arrives
@@ -89,10 +89,11 @@ function invalidate(prefix){const p=lkey(prefix||'');for(const k in LOADS)if(k.s
    If a reload fails, the old data stays and a snackbar says so. Returns a promise that settles after the re-render. */
 function refresh(prefix){const p=lkey(prefix||'');const ps=[];
  for(const k in LOADS){if(!k.startsWith(p))continue;const l=LOADS[k];
+  /* A load already running may have started before the write: run it once more when it finishes */
+  if(l.status==='loading'||l.refreshing){l.again=true;continue}
   if(!l.fn||!l.data||l.status==='error'){delete LOADS[k];continue}
-  if(l.status==='loading')continue;
   const g=l.gen=(l.gen||0)+1;l.refreshing=true;
-  ps.push(Promise.resolve().then(l.fn).then(d=>{if(l.gen===g){l.data=d;l.error=null;l.status='ready'}},e=>{if(l.gen===g){l.refreshError=normErr(e);snack(l.refreshError.message||t('genericErr'),'error')}}).finally(()=>{if(l.gen===g)l.refreshing=false}))}
+  ps.push(Promise.resolve().then(l.fn).then(d=>{if(l.gen===g){l.data=d;l.error=null;l.status='ready'}},e=>{if(l.gen===g){l.refreshError=normErr(e);snack(l.refreshError.message||t('genericErr'),'error')}}).finally(()=>{if(l.gen===g){l.refreshing=false;if(l.again){l.again=false;const key=k.slice(k.indexOf('|')+1);refresh(key)}}}))}
  return Promise.all(ps).then(()=>{if(booted)renderBg()})}
 /* Mutation helper: busy button, snackbar on success or error, invalidate caches, re-render. */
 /* opt.close: true closes whatever dialog is open when the save finishes (old behavior, kept for now).
@@ -234,7 +235,9 @@ const SESSION_A={
   el.disabled=true;try{for(const m of ACCESS_MODULES){if(nv[m]===(cur[m]||'none'))continue;if(nv[m]==='none')await db.m('RemoveAccess',{userUid:d.uid,module:m});else await db.m('SetAccess',{userUid:d.uid,module:m,level:nv[m],email:d.email||null})}
    await WF.saveAccessExtras(d.uid,d.email||'');
    invalidate('admin.');invalidate('wf.');closeDlg();snack(t('adm_accessSaved'));if(SESSION.user&&d.uid===SESSION.user.uid)await loadSession();render()}catch(e){snack(e.message,'error');el.disabled=false}},
- admSeed:async(d,el)=>{el.disabled=true;const bad=[];for(const m of MODS.filter(m=>m.seed&&isOn(m.key))){try{await db.m(m.seed,{})}catch(e){bad.push(modName(m.key))}}
-  for(const k in LOADS)delete LOADS[k];snack(bad.length?t('seedPartial',{m:bad.join(', ')}):t('seedDone'),bad.length?'warning':'science');render()},
+ admSeed:async(d,el)=>{el.disabled=true;const bad=[],had=[];for(const m of MODS.filter(m=>m.seed&&isOn(m.key))){try{await db.m(m.seed,{})}catch(e){(/already/i.test((e&&(e.raw||e.message))||'')?had:bad).push(modName(m.key))}}
+  for(const k in LOADS)delete LOADS[k];
+  const msg=[bad.length?t('seedPartial',{m:bad.join(', ')}):t('seedDone'),had.length?t('seedHad',{m:had.join(', ')}):''].filter(Boolean).join(' ');
+  snack(msg,bad.length?'warning':'science');render()},
  toggleSwitch:(d,el)=>{el.classList.toggle('on');el.setAttribute('aria-checked',el.classList.contains('on'))}
 };

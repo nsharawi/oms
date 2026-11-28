@@ -347,7 +347,7 @@ module.exports = async function (t) {
   });
 
   await step('policy and resolution records show files and workflows', async () => {
-    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Policy adoption', description: '', module: 'board', entity: 'policy', template: '' });
+    const w = await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Policy adoption', description: '', module: 'board', entity: 'policy', template: '' });
     if (!w.ok) throw new Error('WfCreateWorkflow: ' + w.error);
     const s = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: w.data.wfWorkflow_insert.id, name: 'Draft', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
     if (!s.ok) throw new Error('WfAddStatus: ' + s.error);

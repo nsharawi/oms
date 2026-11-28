@@ -308,7 +308,7 @@ module.exports = async function (t) {
   });
 
   await step('workflow and files cards on finance records', async () => {
-    const w = await t.m('WfCreateWorkflow', { name: 'Finance review test', description: 'Card test', module: 'finance', entity: '', template: '' });
+    const w = await t.m('WfCreateWorkflow', { sensitive: false, name: 'Finance review test', description: 'Card test', module: 'finance', entity: '', template: '' });
     if (!w.ok) throw new Error('WfCreateWorkflow: ' + w.error);
     await page.evaluate(() => { MH.invalidate('wf.'); });
     await act('fi_bill', { id: bigBill.id });

@@ -20,7 +20,7 @@ MANAGE = '''    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: $m
       level @check(expr: "this == 'manage'", message: "Only managers of this area can delete workflow items")
     }'''
 
-INST_SEL = 'id number workflow { id } status { id } module entity entityId entityLabel title round approvals enteredAt assigneeUid assigneeEmail dueOn requesterEmail createdBy createdAt updatedAt'
+INST_SEL = 'id number sensitive workflow { id } status { id } module entity entityId entityLabel title round approvals enteredAt assigneeUid assigneeEmail dueOn requesterEmail createdBy createdAt updatedAt'
 TO_SEL = 'toStatus { id name assignType assigneeUid assigneeEmail notify }'
 
 def INST(extra='', alias='inst', sel='id', msg='This item was not found. Reload and try again.'):
@@ -55,7 +55,7 @@ w('''# ────────────────────────�
 query WfDefs($orgId: UUID!) @auth(level: USER) {
   accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}}, limit: 100) @redact
     @check(expr: "this.size() > 0", message: "You are not a member of this organization") { module }
-  wfWorkflows(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 500) { id name description module entity template active createdAt }
+  wfWorkflows(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 500) { id name description module entity template active sensitive createdAt }
   wfStatuses(where: {orgId: {eq: $orgId}}, orderBy: [{position: ASC}], limit: 5000) { id workflow { id } name category position isStart assignType assignLevel assigneeUid assigneeEmail slaDays notify followUp approvalsNeeded }
   wfTransitions(where: {orgId: {eq: $orgId}}, orderBy: [{position: ASC}], limit: 5000) { id workflow { id } fromStatus { id } toStatus { id } name kind gate position }
   wfFields(where: {orgId: {eq: $orgId}, active: {eq: true}}, orderBy: [{position: ASC}], limit: 5000) { id workflow { id } status { id } label kind required position }
@@ -63,17 +63,25 @@ query WfDefs($orgId: UUID!) @auth(level: USER) {
 }
 
 # Items in the areas the user can see. The client lists those areas; the server checks the user holds each one.
-query WfItems($orgId: UUID!, $modules: [String!]!) @auth(level: USER) {
+# Private items come only from the areas listed in $sensMods, each verified to be held at Edit or Manage.
+# Without any ($hasSens false) the client passes ["-"] and the second list is empty.
+query WfItems($orgId: UUID!, $modules: [String!]!, $sensMods: [String!]!, $hasSens: Boolean!) @auth(level: USER) {
   accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {in: $modules}}, limit: 100) @redact
     @check(expr: "this.size() == size(vars.modules)", message: "Your access changed. Reload the page.") { module }
-  wfInstances(where: {orgId: {eq: $orgId}, module: {in: $modules}}, orderBy: [{number: DESC}], limit: 2000) { %s }
+  ed: accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {in: $sensMods}, level: {in: ["edit", "manage"]}}, limit: 100) @redact
+    @check(expr: "vars.hasSens == false || this.size() == size(vars.sensMods)", message: "Your access changed. Reload the page.") { module }
+  wfInstances(where: {orgId: {eq: $orgId}, module: {in: $modules}, sensitive: {eq: false}}, orderBy: [{number: DESC}], limit: 2000) { %s }
+  sens: wfInstances(where: {orgId: {eq: $orgId}, module: {in: $sensMods}, sensitive: {eq: $hasSens}}, orderBy: [{number: DESC}], limit: 2000) { %s }
   wfApprovals(where: {orgId: {eq: $orgId}, approverUid: {eq_expr: "auth.uid"}}, orderBy: [{at: DESC}], limit: 2000) { instance { id } round decision personUid }
 }
 
-query WfItem($orgId: UUID!, $id: UUID!, $module: String!) @auth(level: USER) {
+# $sensitive states whether the item is private; it must match the saved item, and a private item needs Edit.
+query WfItem($orgId: UUID!, $id: UUID!, $module: String!, $sensitive: Boolean!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: $module}) @redact
-    @check(expr: "this != null", message: "You do not have access to this item") { level }
-  wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, module: {eq: $module}}, limit: 1)
+    @check(expr: "this != null", message: "You do not have access to this item") {
+    level @check(expr: "vars.sensitive == false || this in ['edit', 'manage']", message: "This item is private. You need Edit access to this area to see it.")
+  }
+  wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, module: {eq: $module}, sensitive: {eq: $sensitive}}, limit: 1)
     @check(expr: "this.size() == 1", message: "This item was not found. It may have been deleted.") { %s }
   wfValues(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, limit: 500) { field { id } answer updatedAt }
   wfCheckDones(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, limit: 500) { item { id } doneEmail doneAt }
@@ -84,10 +92,14 @@ query WfItem($orgId: UUID!, $id: UUID!, $module: String!) @auth(level: USER) {
 }
 
 # Items attached to one module record (for MH.workflowCard)
-query WfRecord($orgId: UUID!, $module: String!, $entity: String!, $entityId: String!) @auth(level: USER) {
+# $canSens: the caller claims Edit, so private items are included (verified on the access level)
+query WfRecord($orgId: UUID!, $module: String!, $entity: String!, $entityId: String!, $canSens: Boolean!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: $module}) @redact
-    @check(expr: "this != null", message: "You do not have access to this area") { level }
-  wfInstances(where: {orgId: {eq: $orgId}, module: {eq: $module}, entity: {eq: $entity}, entityId: {eq: $entityId}}, orderBy: [{number: DESC}], limit: 50) { %s }
+    @check(expr: "this != null", message: "You do not have access to this area") {
+    level @check(expr: "vars.canSens == false || this in ['edit', 'manage']", message: "You need Edit access to this area to see private items")
+  }
+  wfInstances(where: {orgId: {eq: $orgId}, module: {eq: $module}, entity: {eq: $entity}, entityId: {eq: $entityId}, sensitive: {eq: false}}, orderBy: [{number: DESC}], limit: 50) { %s }
+  sens: wfInstances(where: {orgId: {eq: $orgId}, module: {eq: $module}, entity: {eq: $entity}, entityId: {eq: $entityId}, sensitive: {eq: $canSens}}, orderBy: [{number: DESC}], limit: 50) { %s }
 }
 
 # People who can be assigned work in an area
@@ -96,27 +108,29 @@ query WfPeople($orgId: UUID!, $module: String!) @auth(level: USER) {
     @check(expr: "this != null", message: "You do not have access to this area") { level }
   accesses(where: {orgId: {eq: $orgId}, module: {eq: $module}}, orderBy: [{email: ASC}], limit: 1000) { userUid email level }
 }
-''' % (INST_SEL, INST_SEL, INST_SEL))
+''' % (INST_SEL, INST_SEL, INST_SEL, INST_SEL, INST_SEL))
 
 # ---------- builder ----------
 w('''# ---------- builder (organization admins) ----------
-mutation WfCreateWorkflow($orgId: UUID!, $name: String!, $description: String!, $module: String!, $entity: String!, $template: String!)
+mutation WfCreateWorkflow($orgId: UUID!, $name: String!, $description: String!, $module: String!, $entity: String!, $template: String!, $sensitive: Boolean!)
   @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 120 && size(vars.description) <= 1000 && size(vars.entity) <= 60 && size(vars.template) <= 60 && vars.module in %s") @transaction {
   query @redact {
 %s
   }
-  wfWorkflow_insert(data: {orgId: $orgId, name: $name, description: $description, module: $module, entity: $entity, template: $template})
+  wfWorkflow_insert(data: {orgId: $orgId, name: $name, description: $description, module: $module, entity: $entity, template: $template, sensitive: $sensitive})
 %s
 }
 ''' % (MODLIST, ADMIN, AUDIT('"workflows"', 'workflow.create', 'workflow', 'string(response.wfWorkflow_insert.id)', '$name')))
 
-w('''mutation WfUpdateWorkflow($orgId: UUID!, $id: UUID!, $name: String!, $description: String!, $entity: String!, $active: Boolean!)
+w('''# Making a workflow private also makes its existing items private (making it public again leaves them private).
+mutation WfUpdateWorkflow($orgId: UUID!, $id: UUID!, $name: String!, $description: String!, $entity: String!, $active: Boolean!, $sensitive: Boolean!)
   @auth(expr: "size(vars.name) >= 2 && size(vars.name) <= 120 && size(vars.description) <= 1000 && size(vars.entity) <= 60") @transaction {
   query @redact {
 %s
     wfWorkflows(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() == 1", message: "This workflow was not found. Reload and try again.") { id }
   }
-  wfWorkflow_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, description: $description, entity: $entity, active: $active, updatedAt_expr: "request.time"})
+  wfWorkflow_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, description: $description, entity: $entity, active: $active, sensitive: $sensitive, updatedAt_expr: "request.time"})
+  wfInstance_updateMany(where: {workflowId: {eq: $id}, orgId: {eq: $orgId}, sensitive: {eq: false}}, data: {sensitive: $sensitive})
 %s
 }
 ''' % (ADMIN, AUDIT('"workflows"', 'workflow.update', 'workflow', summary='$name')))
@@ -252,22 +266,22 @@ mutation WfArchive{kind}($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
 
 # ---------- runtime ----------
 w('''# ---------- runtime ----------
-mutation WfStart($orgId: UUID!, $workflowId: UUID!, $module: String!, $entity: String!, $entityId: String!, $entityLabel: String!, $title: String!, $dueOn: Date)
+mutation WfStart($orgId: UUID!, $workflowId: UUID!, $module: String!, $entity: String!, $entityId: String!, $entityLabel: String!, $title: String!, $dueOn: Date, $sensitive: Boolean!)
   @auth(expr: "size(vars.title) >= 2 && size(vars.title) <= 200 && size(vars.entity) <= 60 && size(vars.entityId) <= 100 && size(vars.entityLabel) <= 200") @transaction {
   query @redact {
 %s
-    w: wfWorkflows(where: {id: {eq: $workflowId}, orgId: {eq: $orgId}, module: {eq: $module}, active: {eq: true}}, limit: 1) @check(expr: "this.size() == 1", message: "This workflow is turned off or belongs to another area") { id }
+    w: wfWorkflows(where: {id: {eq: $workflowId}, orgId: {eq: $orgId}, module: {eq: $module}, active: {eq: true}}, limit: 1) @check(expr: "this.size() == 1", message: "This workflow is turned off or belongs to another area") { id sensitive }
     st: wfStatuses(where: {workflowId: {eq: $workflowId}, orgId: {eq: $orgId}, isStart: {eq: true}}, limit: 2) @check(expr: "this.size() == 1", message: "This workflow has no first step yet. Ask an organization admin to finish setting it up.") { id name assignType assigneeUid assigneeEmail notify }
     last: wfInstances(where: {orgId: {eq: $orgId}}, orderBy: [{number: DESC}], limit: 1) { number }
   }
   wfInstance_insert(data: {orgId: $orgId, number_expr: "response.query.last.size() > 0 ? response.query.last[0].number + 1 : 1", workflowId: $workflowId, statusId_expr: "response.query.st[0].id",
-    module: $module, entity: $entity, entityId: $entityId, entityLabel: $entityLabel, title: $title, dueOn: $dueOn, requesterEmail_expr: "auth.token.email",
+    module: $module, entity: $entity, entityId: $entityId, entityLabel: $entityLabel, title: $title, dueOn: $dueOn, requesterEmail_expr: "auth.token.email", sensitive_expr: "vars.sensitive || response.query.w[0].sensitive",
     assigneeUid_expr: "response.query.st[0].assignType == 'person' ? response.query.st[0].assigneeUid : ''",
     assigneeEmail_expr: "response.query.st[0].assignType == 'person' ? response.query.st[0].assigneeEmail : ''"})
   wfEvent_insert(data: {orgId: $orgId, instanceId_expr: "response.wfInstance_insert.id", kind: "start", toName_expr: "response.query.st[0].name", notify_expr: "response.query.st[0].notify", actorEmail_expr: "auth.token.email"})
 %s
 }
-''' % (EDIT('You need Edit access to this area to start a workflow'), AUDIT('$module', 'workflow.start', 'item', 'string(response.wfInstance_insert.id)', '$title')))
+''' % (EDIT('You need Edit access to this area to start a workflow'), AUDIT('$module', 'workflow.start', 'item', 'string(response.wfInstance_insert.id)').replace(', actorEmail_expr', ', summary_expr: "vars.sensitive || response.query.w[0].sensitive ? \'\' : vars.title", actorEmail_expr')))
 
 w('''# Moves an item along an allowed path. Gates: the required fields and checklist items of the current step must be done.
 mutation WfMove($orgId: UUID!, $id: UUID!, $module: String!, $workflowId: UUID!, $transitionId: UUID!, $fromId: UUID!, $round: Int!, $gate: Boolean!, $reqFields: Int!, $reqChecks: Int!)
@@ -415,7 +429,7 @@ w('''mutation WfRename($orgId: UUID!, $id: UUID!, $module: String!, $title: Stri
   wfInstance_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, updatedAt_expr: "request.time"})
 %s
 }
-''' % (EDIT(), INST(), AUDIT('$module', 'workflow.rename', summary='$title')))
+''' % (EDIT(), INST(sel='sensitive'), AUDIT('$module', 'workflow.rename').replace(', actorEmail_expr', ', summary_expr: "response.query.inst[0].sensitive ? \'\' : vars.title", actorEmail_expr')))
 
 w('''mutation WfComment($orgId: UUID!, $id: UUID!, $module: String!, $body: String!) @auth(expr: "size(vars.body) >= 1 && size(vars.body) <= 4000") @transaction {
   query @redact {
@@ -484,7 +498,7 @@ w('''mutation WfDeleteItem($orgId: UUID!, $id: UUID!, $module: String!) @auth(le
 # ---------- delegations: workflow oversight and approval delegation ----------
 _txt = '\n'.join(out)
 _body = _txt[_txt.index('query WfItem('):]
-_body = _body[_body.index('  wfInstances('):_body.index('\n}\n')]
+_body = _body[_body.index('  wfInstances('):_body.index('\n}\n')].replace('sensitive: {eq: $sensitive}', 'sensitive: {eq: false}')
 w("""# ---------- delegations ----------
 # Workflow oversight lets a member VIEW items in other areas. It is granted by organization admins and never moves or approves.
 query WfMyDelegations($orgId: UUID!) @auth(level: USER) {
@@ -501,7 +515,7 @@ query WfOversightItems($orgId: UUID!, $ovAll: Boolean!, $ovModules: [String!]!) 
     @check(expr: "vars.ovAll == false || this.size() == 1", message: "Your workflow oversight changed. Reload the page.") { module }
   ovSome: wfOversights(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {in: $ovModules}}, limit: 100) @redact
     @check(expr: "vars.ovAll == true || this.size() == size(vars.ovModules)", message: "Your workflow oversight changed. Reload the page.") { module }
-  wfInstances(where: {orgId: {eq: $orgId}, module: {in: $ovModules}}, orderBy: [{number: DESC}], limit: 2000) { %s }
+  wfInstances(where: {orgId: {eq: $orgId}, module: {in: $ovModules}, sensitive: {eq: false}}, orderBy: [{number: DESC}], limit: 2000) { %s }
 }
 
 # One item, read through oversight ($scope is "*" or the item's area)

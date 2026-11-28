@@ -72,7 +72,7 @@ module.exports = async function (t) {
 
   await t.step('campaign page shows the workflow and files cards', async () => {
     if (!(await page.$('#main .fl-card'))) throw new Error('files card missing on the campaign page');
-    const W = must(await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Campaign review', description: 'Committee check', module: 'giving', entity: '', template: '' }), 'workflow').wfWorkflow_insert.id;
+    const W = must(await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Campaign review', description: 'Committee check', module: 'giving', entity: '', template: '' }), 'workflow').wfWorkflow_insert.id;
     const st = (name, category, extra = {}) => ({ orgId: t.orgId, workflowId: W, name, category, position: 0, isStart: false, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0, ...extra });
     const a = must(await t.m('WfAddStatus', st('Proposed', 'todo', { isStart: true })), 'status a').wfStatus_insert.id;
     const b = must(await t.m('WfAddStatus', st('Approved', 'done', { position: 10 })), 'status b').wfStatus_insert.id;

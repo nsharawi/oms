@@ -203,7 +203,7 @@ module.exports = async function (t) {
     await t.waitText(/Scans and signed copies.*Never upload court papers/);
     if (!(await page.$('.fl-card'))) throw new Error('files card missing');
     if (/Start workflow/.test(await t.text())) throw new Error('workflow card shown with no workflow');
-    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Nikah file', description: '', module: 'family', entity: '', template: 'nikah' });
+    const w = await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Nikah file', description: '', module: 'family', entity: '', template: 'nikah' });
     if (!w.ok) throw new Error('WfCreateWorkflow: ' + w.error);
     const wid = w.data.wfWorkflow_insert.id;
     const st = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: wid, name: 'Requested', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });

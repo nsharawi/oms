@@ -246,7 +246,7 @@ module.exports = async function (t) {
   });
 
   await t.step('profile shows the workflow and documents cards', async () => {
-    const w = await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Membership review', description: 'Test', module: 'people', entity: 'person', template: '' });
+    const w = await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Membership review', description: 'Test', module: 'people', entity: 'person', template: '' });
     if (!w.ok) throw new Error('create workflow: ' + w.error);
     const wid = w.data.wfWorkflow_insert.id;
     const s = await t.m('WfAddStatus', { orgId: t.orgId, workflowId: wid, name: 'Applied', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });

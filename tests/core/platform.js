@@ -20,7 +20,7 @@ module.exports = async function (t) {
   };
   const as = async (u) => { await t.signInAs(u.email, u.password); await toOrg(); };
   const defs = async () => ok(await t.q('WfDefs', { orgId: O }), 'WfDefs');
-  const items = async () => ok(await t.q('WfItems', { orgId: O, modules: ['workflows'] }), 'WfItems').wfInstances;
+  const items = async () => ok(await t.q('WfItems', { orgId: O, modules: ['workflows'], sensMods: ['workflows'], hasSens: true }), 'WfItems').wfInstances;
 
   await t.step('first-run checklist on Home offers to create the first workflow', async () => {
     await t.go('home');
@@ -111,7 +111,7 @@ module.exports = async function (t) {
   const G = {};
   await t.step('workflows: builder operations create steps, paths, fields and checklist (admin only)', async () => {
     const st = (name, category, extra = {}) => ({ orgId: O, workflowId: G.w, name, category, position: 0, isStart: false, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0, ...extra });
-    G.w = ok(await t.m('WfCreateWorkflow', { orgId: O, name: 'Repair test', description: 'Gate checks', module: 'workflows', entity: '', template: '' }), 'create').wfWorkflow_insert.id;
+    G.w = ok(await t.m('WfCreateWorkflow', { sensitive: false, orgId: O, name: 'Repair test', description: 'Gate checks', module: 'workflows', entity: '', template: '' }), 'create').wfWorkflow_insert.id;
     G.a = ok(await t.m('WfAddStatus', st('Intake', 'todo', { isStart: true })), 'A').wfStatus_insert.id;
     G.b = ok(await t.m('WfAddStatus', st('Working', 'doing', { position: 10, slaDays: 2, notify: true, followUp: 'Call the requester', assignType: 'person', assigneeUid: adminUid, assigneeEmail: t.admin.email })), 'B').wfStatus_insert.id;
     G.c = ok(await t.m('WfAddStatus', st('Closed', 'done', { position: 20 })), 'C').wfStatus_insert.id;
@@ -222,7 +222,7 @@ module.exports = async function (t) {
     const P = (from, kind) => d.wfTransitions.find((x) => x.fromStatus.id === from && x.kind === kind);
     D.send = P(D.draft, 'move'); D.approve = P(D.rev.id, 'approve'); D.decline = P(D.rev.id, 'decline');
     const link = d.wfFields.find((f) => f.status.id === D.draft && f.required);
-    const start = async (title) => ok(await t.m('WfStart', { orgId: O, workflowId: D.w, module: 'workflows', entity: 'doc', entityId: 'D-1', entityLabel: 'Volunteer policy', title, dueOn: null }), 'start').wfInstance_insert.id;
+    const start = async (title) => ok(await t.m('WfStart', { sensitive: false, orgId: O, workflowId: D.w, module: 'workflows', entity: 'doc', entityId: 'D-1', entityLabel: 'Volunteer policy', title, dueOn: null }), 'start').wfInstance_insert.id;
     for (const [k, title] of [['i', 'Volunteer policy v2'], ['j', 'Parking letter']]) {
       D[k] = await start(title);
       ok(await t.m('WfSetValue', { orgId: O, id: D[k], module: 'workflows', workflowId: D.w, fieldId: link.id, statusId: D.draft, required: true, answer: 'https://example.org/doc' }), 'value');
@@ -258,20 +258,20 @@ module.exports = async function (t) {
     const i = all.find((x) => x.id === D.i), j = all.find((x) => x.id === D.j);
     if (i.status.id !== D.ok || i.round !== 3) throw new Error('not approved after two approvals: ' + JSON.stringify(i));
     if (j.status.id !== D.chg) throw new Error('decline did not move to Changes requested');
-    const det = ok(await t.q('WfItem', { orgId: O, id: D.i, module: 'workflows' }), 'item');
+    const det = ok(await t.q('WfItem', { orgId: O, id: D.i, module: 'workflows', sensitive: false }), 'item');
     const ap = det.wfApprovals.filter((a) => a.decision === 'approved').map((a) => a.approverEmail).sort();
     if (ap.join() !== [u2.email, u3.email].sort().join()) throw new Error('approvals: ' + ap);
   });
 
   await t.step('workflows: a view-only user sees items but cannot move, comment or approve', async () => {
     await as(t.viewer);
-    const its = ok(await t.q('WfItems', { orgId: O, modules: ['workflows'] }), 'view items').wfInstances;
+    const its = ok(await t.q('WfItems', { orgId: O, modules: ['workflows'], sensMods: ['-'], hasSens: false }), 'view items').wfInstances;
     if (!its.some((x) => x.id === G.i.id)) throw new Error('viewer cannot see items');
     denied(await t.m('WfMove', { orgId: O, id: G.i.id, module: 'workflows', workflowId: G.w, transitionId: G.t2, fromId: G.b, round: 2, gate: true, reqFields: 0, reqChecks: 0 }), /Edit access/, 'viewer move');
     denied(await t.m('WfComment', { orgId: O, id: G.i.id, module: 'workflows', body: 'hello' }), /Edit access/, 'viewer comment');
     denied(await t.m('WfApprove', D.vars(D.j)), null, 'viewer approve');
-    denied(await t.m('WfCreateWorkflow', { orgId: O, name: 'Mine', description: '', module: 'workflows', entity: '', template: '' }), /organization admins/, 'viewer building a workflow');
-    denied(await t.q('WfItems', { orgId: O, modules: ['workflows', 'funeral'] }), null, 'viewer listing an area they lack');
+    denied(await t.m('WfCreateWorkflow', { sensitive: false, orgId: O, name: 'Mine', description: '', module: 'workflows', entity: '', template: '' }), /organization admins/, 'viewer building a workflow');
+    denied(await t.q('WfItems', { orgId: O, modules: ['workflows', 'funeral'], sensMods: ['-'], hasSens: false }), null, 'viewer listing an area they lack');
     await t.go('workflows');
     await t.waitText(/My work/);
     if (await page.$('#main [data-act="wfStartDlg"]')) throw new Error('viewer sees Start workflow');
@@ -284,12 +284,12 @@ module.exports = async function (t) {
   await t.step('workflows: another organization cannot read or change these items (cross-org)', async () => {
     await as(t.admin);
     const X = t.otherOrgId;
-    denied(await t.q('WfItem', { orgId: X, id: G.i.id, module: 'workflows' }), /not found/, 'cross-org read');
+    denied(await t.q('WfItem', { orgId: X, id: G.i.id, module: 'workflows', sensitive: false }), /not found/, 'cross-org read');
     denied(await t.m('WfMove', { orgId: X, id: G.i.id, module: 'workflows', workflowId: G.w, transitionId: G.t2, fromId: G.b, round: 2, gate: true, reqFields: 0, reqChecks: 0 }), null, 'cross-org move');
-    denied(await t.m('WfStart', { orgId: X, workflowId: G.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Hijack', dueOn: null }), /turned off or belongs/, 'cross-org start');
+    denied(await t.m('WfStart', { sensitive: false, orgId: X, workflowId: G.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Hijack', dueOn: null }), /turned off or belongs/, 'cross-org start');
     denied(await t.m('WfAddStatus', { orgId: X, workflowId: G.w, name: 'X', category: 'todo', position: 0, isStart: false, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 }), /not found/, 'cross-org builder');
     denied(await t.m('WfDeleteItem', { orgId: X, id: G.i.id, module: 'workflows' }), /not found/, 'cross-org delete');
-    const other = ok(await t.q('WfItems', { orgId: X, modules: ['workflows'] }), 'other items').wfInstances;
+    const other = ok(await t.q('WfItems', { orgId: X, modules: ['workflows'], sensMods: ['-'], hasSens: false }), 'other items').wfInstances;
     if (other.length) throw new Error('items leaked into the other organization');
   });
 
@@ -348,7 +348,7 @@ module.exports = async function (t) {
     await waitSnack(/Access updated/);
     await t.waitText(/Workflow oversight: Whole organization/);
     await as(ov);
-    denied(await t.q('WfItem', { orgId: O, id: G.i.id, module: 'workflows' }), null, 'plain read without access');
+    denied(await t.q('WfItem', { orgId: O, id: G.i.id, module: 'workflows', sensitive: false }), null, 'plain read without access');
     const it = ok(await t.q('WfItemOv', { orgId: O, id: G.i.id, module: 'workflows', scope: 'workflows' }), 'oversight read').wfInstances[0];
     if (!it || it.id !== G.i.id) throw new Error('oversight read returned no item');
     denied(await t.q('WfItemOv', { orgId: O, id: G.i.id, module: 'workflows', scope: '*' }), null, 'claiming oversight of every area');
@@ -383,7 +383,7 @@ module.exports = async function (t) {
     ok(await t.m('SetAccess', { orgId: O, userUid: u4.uid, module: 'workflows', level: 'edit', email: u4.email }), 'u4 access');
     const d = await defs(); const link = d.wfFields.find((f) => f.status.id === D.draft && f.required);
     for (const k of ['k', 'n']) {
-      K[k] = ok(await t.m('WfStart', { orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Delegation test ' + k, dueOn: null }), 'start').wfInstance_insert.id;
+      K[k] = ok(await t.m('WfStart', { sensitive: false, orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Delegation test ' + k, dueOn: null }), 'start').wfInstance_insert.id;
       ok(await t.m('WfSetValue', { orgId: O, id: K[k], module: 'workflows', workflowId: D.w, fieldId: link.id, statusId: D.draft, required: true, answer: 'https://example.org/d' }), 'value');
       ok(await t.m('WfMove', { orgId: O, id: K[k], module: 'workflows', workflowId: D.w, transitionId: D.send.id, fromId: D.draft, round: 1, gate: true, reqFields: 1, reqChecks: 0 }), 'send');
     }
@@ -422,7 +422,7 @@ module.exports = async function (t) {
     await act('#dlg [data-act="wfDecideSave"]');
     await waitSnack(/Approved/);
     await t.waitText(/approved by wf-delegate4@example\.org on behalf of wf-approver2@example\.org/);
-    const det = ok(await t.q('WfItem', { orgId: O, id: K.k, module: 'workflows' }), 'item');
+    const det = ok(await t.q('WfItem', { orgId: O, id: K.k, module: 'workflows', sensitive: false }), 'item');
     const a = det.wfApprovals.find((x) => x.round === 2);
     if (!a || a.approverUid !== u4.uid || a.personUid !== u2.uid || a.onBehalfEmail !== u2.email) throw new Error('approval record: ' + JSON.stringify(a));
   });
@@ -445,13 +445,13 @@ module.exports = async function (t) {
 
   await t.step('approval delegation: a delegate cannot approve their own request, nor act for the requester', async () => {
     await as(u4);
-    const own = ok(await t.m('WfStart', { orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Delegate own request', dueOn: null }), 'own').wfInstance_insert.id;
+    const own = ok(await t.m('WfStart', { sensitive: false, orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Delegate own request', dueOn: null }), 'own').wfInstance_insert.id;
     ok(await t.m('WfSetValue', { orgId: O, id: own, module: 'workflows', workflowId: D.w, fieldId: K.link.id, statusId: D.draft, required: true, answer: 'https://example.org/o' }), 'value');
     ok(await t.m('WfMove', { orgId: O, id: own, module: 'workflows', workflowId: D.w, transitionId: D.send.id, fromId: D.draft, round: 1, gate: true, reqFields: 1, reqChecks: 0 }), 'send');
     const v = (id, forUid, delegationId) => ({ orgId: O, id, module: 'workflows', workflowId: D.w, statusId: D.rev.id, round: 2, need: 2, rule: 'role', level: 'edit', transitionId: D.approve.id, note: '', forUid, delegationId });
     denied(await t.m('WfApproveFor', v(own, u2.uid, K.u2del)), /your own request/, 'delegate approving their own request');
     await as(u2);
-    const mine = ok(await t.m('WfStart', { orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Principal own request', dueOn: null }), 'mine').wfInstance_insert.id;
+    const mine = ok(await t.m('WfStart', { sensitive: false, orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Principal own request', dueOn: null }), 'mine').wfInstance_insert.id;
     ok(await t.m('WfSetValue', { orgId: O, id: mine, module: 'workflows', workflowId: D.w, fieldId: K.link.id, statusId: D.draft, required: true, answer: 'https://example.org/p' }), 'value');
     ok(await t.m('WfMove', { orgId: O, id: mine, module: 'workflows', workflowId: D.w, transitionId: D.send.id, fromId: D.draft, round: 1, gate: true, reqFields: 1, reqChecks: 0 }), 'send');
     await as(u4);
@@ -470,5 +470,139 @@ module.exports = async function (t) {
     const log = ok(await t.q('AuditLog', { orgId: O, limit: 1000 }), 'audit').auditEvents.map((e) => e.action);
     for (const a of ['workflow.oversight.grant', 'workflow.oversight.revoke', 'workflow.delegate.create', 'workflow.approve.delegated', 'workflow.delegate.revoke'])
       if (!log.includes(a)) throw new Error('missing audit action ' + a);
+  });
+
+  // ---------- Wave 4: templates, private items, self-repainting card, scanner, wizard and core APIs ----------
+  await t.step('templates: every new template installs with the right area and record kind; Nikah also for Family', async () => {
+    await as(t.admin);
+    const tpls = await page.evaluate(() => MH.workflows.templates());
+    const want = { offboard: ['staff', 'staff'], divorce: ['family', 'divorce'], offering: ['giving', 'batch'], campaign: ['giving', 'campaign'], policy: ['board', 'policy'], monthend: ['finance', ''], budget: ['finance', 'budget'], booking: ['facility', 'booking'], vendor: ['vendors', 'vendor'], member: ['people', 'person'], changeorder: ['projects', 'project'], withdraw: ['education', 'student'], khatib: ['religious', 'khatib'], newmuslim: ['dawah', 'convert'], visit: ['dawah', 'visit'], bgcheck: ['volunteers', 'volunteer'] };
+    for (const k of Object.keys(want)) { const x = tpls.find((y) => y.key === k); if (!x || x.module !== want[k][0] || x.entity !== want[k][1]) throw new Error('template ' + k + ': ' + JSON.stringify(x)); }
+    const janazah = tpls.find((y) => y.key === 'janazah'); const nikah = tpls.find((y) => y.key === 'nikah');
+    if (!nikah.modules.includes('family')) throw new Error('Nikah is not offered for Family');
+    for (const k of [...Object.keys(want), 'janazah']) { const id = await page.evaluate((key) => MH.workflows.install(key), k); if (!id) throw new Error('install failed: ' + k + ' — ' + (await t.snackText())); }
+    const nid = await page.evaluate(() => MH.workflows.install('nikah', 'family')); if (!nid) throw new Error('Nikah for Family did not install');
+    const d = await defs();
+    for (const k of [...Object.keys(want), 'janazah']) {
+      const w = d.wfWorkflows.find((x) => x.template === k && x.module === (want[k] || ['funeral'])[0]); const x = tpls.find((y) => y.key === k);
+      if (!w) throw new Error('workflow missing: ' + k);
+      const st = d.wfStatuses.filter((s) => s.workflow.id === w.id), tr = d.wfTransitions.filter((s) => s.workflow.id === w.id), fi = d.wfFields.filter((s) => s.workflow.id === w.id), ch = d.wfChecks.filter((s) => s.workflow.id === w.id);
+      if (st.length !== x.steps || tr.length !== x.paths || fi.length !== x.fields || ch.length !== x.checks || st.filter((s) => s.isStart).length !== 1) throw new Error(`template ${k} saved ${st.length}/${tr.length}/${fi.length}/${ch.length}, expected ${x.steps}/${x.paths}/${x.fields}/${x.checks}`);
+      if (w.entity !== (want[k] ? want[k][1] : 'case')) throw new Error('entity of ' + k + ': ' + w.entity);
+      if (w.sensitive !== (k === 'divorce' || k === 'newmuslim')) throw new Error('private flag of ' + k);
+      if ([...fi.map((f) => f.label), ...ch.map((c) => c.title)].some((l) => /\b(SSN|social security|tax id number|passport number)\b/i.test(l) && !/never|status only/i.test(l))) throw new Error('template ' + k + ' asks for an ID number');
+    }
+    const nk = d.wfWorkflows.find((x) => x.id === nid); if (nk.module !== 'family' || nk.entity !== 'marriage') throw new Error('Nikah for Family: ' + nk.module + '/' + nk.entity);
+    const jz = d.wfWorkflows.find((x) => x.template === 'janazah' && x.module === 'funeral');
+    const jzSt = d.wfStatuses.filter((s) => s.workflow.id === jz.id).sort((a, b) => a.position - b.position).map((s) => s.name);
+    if (jzSt.indexOf('Certificate and permit') < 0 || jzSt.indexOf('Certificate and permit') > jzSt.indexOf('Burial')) throw new Error('Janazah steps: ' + jzSt.join(', '));
+    const jzCh = d.wfChecks.filter((c) => c.workflow.id === jz.id).map((c) => c.title);
+    if (!jzCh.includes('Death certificate filed') || !jzCh.includes('Disposition permit received (status only)')) throw new Error('Janazah checks: ' + jzCh.join(', '));
+    if (!janazah) throw new Error('janazah missing');
+  });
+
+  const P = {};
+  await t.step('private items: only people with Edit see them; View, oversight and the audit log never show the title', async () => {
+    await as(t.admin);
+    P.w = ok(await t.m('WfCreateWorkflow', { orgId: O, name: 'Private care', description: '', module: 'workflows', entity: 'case', template: '', sensitive: true }), 'create').wfWorkflow_insert.id;
+    ok(await t.m('WfAddStatus', { orgId: O, workflowId: P.w, name: 'Open', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 }), 'status');
+    P.i = ok(await t.m('WfStart', { orgId: O, workflowId: P.w, module: 'workflows', entity: 'case', entityId: 'C-9', entityLabel: 'Case C-9', title: 'Secret family matter', dueOn: null, sensitive: false }), 'start').wfInstance_insert.id;
+    P.j = ok(await t.m('WfStart', { orgId: O, workflowId: D.w, module: 'workflows', entity: 'case', entityId: 'C-9', entityLabel: 'Case C-9', title: 'Marked private at start', dueOn: null, sensitive: true }), 'start').wfInstance_insert.id;
+    const log = ok(await t.q('AuditLog', { orgId: O, limit: 1000 }), 'audit').auditEvents;
+    if (log.some((e) => /Secret family matter|Marked private at start/.test(e.summary || ''))) throw new Error('private title in the audit log');
+    // a person with Edit sees both
+    await as(u2);
+    const mine = ok(await t.q('WfItems', { orgId: O, modules: ['workflows'], sensMods: ['workflows'], hasSens: true }), 'edit list');
+    const all = [...mine.wfInstances, ...mine.sens].map((x) => x.id);
+    if (!all.includes(P.i) || !all.includes(P.j)) throw new Error('an editor cannot see private items');
+    ok(await t.q('WfItem', { orgId: O, id: P.i, module: 'workflows', sensitive: true }), 'editor opens a private item');
+    // View only: never
+    await as(t.viewer);
+    const vl = ok(await t.q('WfItems', { orgId: O, modules: ['workflows'], sensMods: ['-'], hasSens: false }), 'viewer list');
+    if ([...vl.wfInstances, ...vl.sens].some((x) => x.id === P.i || x.id === P.j)) throw new Error('View-only member sees private items');
+    denied(await t.q('WfItems', { orgId: O, modules: ['workflows'], sensMods: ['workflows'], hasSens: true }), null, 'View-only member claiming Edit');
+    denied(await t.q('WfItem', { orgId: O, id: P.i, module: 'workflows', sensitive: false }), /not found/, 'private item read as public');
+    denied(await t.q('WfItem', { orgId: O, id: P.i, module: 'workflows', sensitive: true }), /private/, 'private item read with View');
+    const rec = ok(await t.q('WfRecord', { orgId: O, module: 'workflows', entity: 'case', entityId: 'C-9', canSens: false }), 'record');
+    if ([...rec.wfInstances, ...rec.sens].some((x) => x.sensitive)) throw new Error('record card leaks private items');
+    denied(await t.q('WfRecord', { orgId: O, module: 'workflows', entity: 'case', entityId: 'C-9', canSens: true }), null, 'record card claiming Edit');
+    await t.go('workflows'); await act('#main [data-act="wfTab"][data-v="list"]'); await t.waitText(/Leaking tap/);
+    if (/Secret family matter|Marked private/.test(await t.text())) throw new Error('private title on screen for View');
+    const card = await page.evaluate(() => MH.workflowCard({ module: 'workflows', entity: 'case', entityId: 'C-9', sensitive: true }));
+    if (/Secret|Marked private/.test(card) || card.replace(/<[^>]+>/g, '').trim()) throw new Error('private card shown to View');
+    // oversight never shows private items
+    await as(t.admin);
+    ok(await t.m('WfGrantOversight', { orgId: O, userUid: ov.uid, email: ov.email, module: '*' }), 'grant');
+    await as(ov);
+    const ovl = ok(await t.q('WfOversightItems', { orgId: O, ovAll: true, ovModules: ['workflows'] }), 'oversight').wfInstances;
+    if (ovl.some((x) => x.id === P.i || x.id === P.j)) throw new Error('oversight sees private items');
+    denied(await t.q('WfItemOv', { orgId: O, id: P.i, module: 'workflows', scope: '*' }), null, 'oversight opening a private item');
+    await as(t.admin);
+    ok(await t.m('WfRevokeOversight', { orgId: O, userUid: ov.uid, email: ov.email, module: '*' }), 'revoke');
+  });
+
+  await t.step('workflow card repaints itself inside a dialog and reports changes', async () => {
+    await page.evaluate(() => { window.__wfc = 0; MH.openDlg(MH.head('Record') + `<div class="dlg-body">${MH.workflowCard({ module: 'workflows', entity: 'rp', entityId: 'R1', entityLabel: 'Record R1', onChange: () => { window.__wfc++; } })}</div>`); });
+    await until(async () => /Workflow/.test(await t.dlgText()), 'card in dialog');
+    ok(await t.m('WfStart', { orgId: O, workflowId: G.w, module: 'workflows', entity: 'rp', entityId: 'R1', entityLabel: 'Record R1', title: 'Started elsewhere', dueOn: null, sensitive: false }), 'start');
+    await page.evaluate(() => MH.refresh('wf.'));
+    await until(async () => /Started elsewhere/.test(await t.dlgText()), 'card repainted in the open dialog');
+    await until(async () => (await page.evaluate(() => window.__wfc)) > 0, 'onChange called');
+    await page.evaluate(() => MH.closeDlg());
+  });
+
+  await t.step('scanner opens above a dialog; Esc closes the scanner, not the dialog', async () => {
+    await page.evaluate(() => { MH.openDlg(MH.head('Under the scanner') + '<div class="dlg-body"><p>Keep me</p></div>'); MH.files.scan({}); });
+    await page.waitForSelector('#fl_scan', { timeout: 10000 });
+    const top = await page.evaluate(() => { const r = document.querySelector('#fl_scan').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!(el && el.closest('#fl_scan')); });
+    if (!top) throw new Error('the dialog is above the scanner');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#fl_scan', { state: 'detached', timeout: 10000 });
+    if (!/Keep me/.test(await t.dlgText())) throw new Error('Esc closed the dialog under the scanner');
+    await page.evaluate(() => MH.closeDlg());
+  });
+
+  await t.step('wizard API: labels from answers, current(), redraw, onReset, noDraft with onDiscard, suspend and resume', async () => {
+    const r = await page.evaluate(async () => {
+      const out = {}; const wait = (ms) => new Promise((res) => setTimeout(res, ms)); const dt = () => document.querySelector('#dlg').textContent.replace(/\s+/g, ' ');
+      window.__reset = 0; window.__disc = 0;
+      const w = MH.wizard({ id: 'test.wz2', title: (v) => (v.draft ? 'Draft intake' : 'New intake'), finishLabel: (v) => (v.draft ? 'Save as draft' : 'Submit'), initial: () => ({ a: 'x', draft: false }), onReset: () => { window.__reset++; },
+        steps: [{ id: 's1', title: () => (MH.lang === 'ar' ? 'الأول' : 'First'), render: (v) => MH.field({ id: 'w2_a', label: 'A', value: v.a }) + MH.field({ id: 'w2_g', label: 'G', kind: 'select', value: 'b', options: [['', 'Choose'], { group: 'Group one', options: [['b', 'Bee']] }] }), read: () => ({ a: MH.val('w2_a') }) }], review: false, onFinish: async () => true });
+      w.open(); await wait(50); out.cur = MH.wizard.current() === w; out.t1 = dt();
+      w.v.draft = true; w.redraw(); await wait(50); out.t2 = dt(); out.og = !!document.querySelector('#dlg optgroup[label="Group one"]');
+      document.querySelector('#w2_a').value = 'typed'; w.suspend(); await wait(50); out.closedOnSuspend = !MH.dlgIsOpen(); out.noDraftAfterSuspend = !w.hasDraft();
+      w.resume(); await wait(50); out.kept = document.querySelector('#w2_a').value;
+      MH.closeDlg(); await wait(50); w.open(); await wait(50); out.resumeOffered = /Pick up where you left off/.test(dt());
+      document.querySelector('[data-act="wzRestart"]').click(); await wait(50); out.reset = window.__reset;
+      MH.closeDlg(); w.discard();
+      const n = MH.wizard({ id: 'test.wz3', title: 'Private intake', noDraft: true, onDiscard: () => { window.__disc++; }, steps: [{ id: 's', title: 'S', render: (v) => MH.field({ id: 'w3_a', label: 'A', value: v.a }), read: () => ({ a: MH.val('w3_a') }) }, { id: 't', title: 'T', render: () => '' }], review: false, onFinish: async () => true });
+      n.open(); await wait(50); document.querySelector('#w3_a').value = 'secret'; document.querySelector('[data-act="wzNext"]').click(); await wait(50); MH.closeDlg(); await wait(50);
+      out.noDraft = !n.hasDraft(); out.disc = window.__disc; n.open(); await wait(50); out.fresh = !/Pick up/.test(dt()) && !/secret/.test(document.querySelector('#dlg').innerHTML); MH.closeDlg();
+      return out;
+    });
+    if (!r.cur || !/New intake.*First.*Submit/.test(r.t1) || !/Draft intake.*Save as draft/.test(r.t2) || !r.og) throw new Error('labels: ' + JSON.stringify(r));
+    if (!r.closedOnSuspend || !r.noDraftAfterSuspend || r.kept !== 'typed' || !r.resumeOffered || r.reset !== 1) throw new Error('suspend/resume/reset: ' + JSON.stringify(r));
+    if (!r.noDraft || r.disc !== 1 || !r.fresh) throw new Error('noDraft: ' + JSON.stringify(r));
+  });
+
+  await t.step('MH.refresh re-runs a load that was already in flight', async () => {
+    const r = await page.evaluate(async () => {
+      let n = 0; const fn = () => new Promise((res) => { const k = ++n; setTimeout(() => res({ n: k }), 300); }); const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      MH.loader('zz2.t', fn); await wait(50); MH.refresh('zz2.'); await wait(1200);
+      return { calls: n, data: MH.loader('zz2.t', fn).data };
+    });
+    if (r.calls !== 2 || !r.data || r.data.n !== 2) throw new Error(JSON.stringify(r));
+  });
+
+  await t.step('Add sample data reports "Already added" instead of failed', async () => {
+    ok(await t.m('SetAccess', { orgId: O, userUid: adminUid, module: 'vendors', level: 'manage', email: t.admin.email }), 'vendors access');
+    await page.reload(); await toOrg();
+    await t.go('org'); await act('#main [data-act="admTab"][data-v="settings"]');
+    await until(async () => page.$('#main [data-act="admSeed"]'), 'seed button');
+    await page.evaluate(() => { window.__m = MH.db.m; MH.db.m = async (n) => { if (/SeedDemo$/.test(n)) throw { message: 'Sample data is already added to this organization' }; return window.__m.call(MH.db, n); }; });
+    await act('#main [data-act="admSeed"]');
+    await waitSnack(/Already added: .*Vendors/);
+    if (/failed/.test(await t.snackText())) throw new Error('reported as failed: ' + await t.snackText());
+    await page.evaluate(() => { MH.db.m = window.__m; });
   });
 };

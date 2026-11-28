@@ -148,11 +148,11 @@ module.exports = async function (t) {
   });
 
   await step('workflow card on a vendor; the Workflows page opens the record', async () => {
-    const w = (await must('WfCreateWorkflow', { name: 'Vendor compliance review', description: '', module: 'vendors', entity: 'vendor', template: '' })).wfWorkflow_insert.id;
+    const w = (await must('WfCreateWorkflow', { sensitive: false, name: 'Vendor compliance review', description: '', module: 'vendors', entity: 'vendor', template: '' })).wfWorkflow_insert.id;
     await must('WfAddStatus', { workflowId: w, name: 'Collect documents', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
     await page.evaluate(() => { MH.invalidate('wf.'); MH.render(); });
     await t.waitText(/Start workflow/);
-    await must('WfStart', { workflowId: w, module: 'vendors', entity: 'vendor', entityId: vendorId, entityLabel: 'Crescent Facility Services', title: 'Annual compliance check', dueOn: null });
+    await must('WfStart', { sensitive: false, workflowId: w, module: 'vendors', entity: 'vendor', entityId: vendorId, entityLabel: 'Crescent Facility Services', title: 'Annual compliance check', dueOn: null });
     await page.evaluate(() => { MH.invalidate('wf.'); MH.render(); });
     await t.waitText(/Annual compliance check/);
     await act('vn_back');

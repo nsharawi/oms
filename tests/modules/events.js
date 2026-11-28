@@ -84,7 +84,7 @@ module.exports = async function (t) {
 
   await t.step('event page shows the files card and the workflow card once an events workflow exists', async () => {
     await until(async () => /Flyers, permits and contracts/.test(await t.text()), 'files card');
-    const w = ok(await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Event approval', description: '', module: 'events', entity: 'event', template: 'event' }), 'workflow');
+    const w = ok(await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Event approval', description: '', module: 'events', entity: 'event', template: 'event' }), 'workflow');
     ok(await t.m('WfAddStatus', { orgId: t.orgId, workflowId: w.wfWorkflow_insert.id, name: 'Proposed', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 }), 'start step');
     await page.evaluate(() => { MH.invalidate('wf.'); MH.render(); });
     await until(async () => page.evaluate(() => { const c = document.querySelector('#main .wf-rec'); return c && /Workflow.*Start workflow/.test(c.textContent); }), 'workflow card with Start workflow');

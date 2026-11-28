@@ -47,7 +47,8 @@ Object.assign(T.en,{
  wf_deleteWf:'Delete workflow',wf_deleteWfQ:'Delete “{n}”? This cannot be undone.',wf_wfDeleted:'Workflow deleted',wf_nSteps:'{n} steps',wf_nItems:'{n} items',
  wf_apprWarn:'An approval step needs one Approve path and one Decline path.',wf_startWarn:'Choose which step items start at.',
  ob_wf1:'Create your first workflow',ob_wf1s:'Pick a template, like a repair request',ob_wf2:'Start the first item',ob_wf3:'Move an item to its next step',
- wf_back:'Back to list',wf_myApproveFor:'Approvals you can give for others',wf_actFor:'You can act for {e} until {d} (approval delegation).',wf_approveFor:'Approve for {e}',wf_declineFor:'Decline for {e}',wf_ev_onBehalf:'approved by {x} on behalf of {y}',wf_ev_onBehalfD:'declined by {x} on behalf of {y}',
+ wf_back:'Back to list',wf_sens:'Private',wf_sensSub:'Only people with Edit access to the area see these items. Use it for family, new Muslim and other personal matters.',wf_sensNote:'Private workflow: only people with Edit access to the area see its items.',wf_private:'Private',
+wf_myApproveFor:'Approvals you can give for others',wf_actFor:'You can act for {e} until {d} (approval delegation).',wf_approveFor:'Approve for {e}',wf_declineFor:'Decline for {e}',wf_ev_onBehalf:'approved by {x} on behalf of {y}',wf_ev_onBehalfD:'declined by {x} on behalf of {y}',
  wf_ooo:'Out of office',wf_oooT:'Delegate your approvals',wf_oooSub:'While you are away, approvals that need you can be given by the person you choose. They must already have the access each approval needs. You can never approve your own request, and two-person approvals still need two different people.',wf_delegate:'Approvals go to',wf_from2:'From',wf_to2:'Until',wf_dlNote:'Note',wf_delSaved:'Delegation saved',wf_delEnded:'Delegation ended',wf_end:'End',wf_dateErr:'Choose a start date and an end date on or after it',wf_pickPerson:'Choose a person',wf_outBanner:'Out of office: your approvals go to {e} from {a} to {b}',wf_inBanner:'You can approve on behalf of {e} from {a} to {b}',wf_byAdmin:'Set by {e}',wf_ovT:'Workflow oversight',wf_ovSub:'Lets this person see workflow items in other areas. It never lets them move or approve items. Only admins grant it.',wf_ovAll:'All areas',wf_ovTag:'Workflow oversight: {m}',wf_delT:'Approval delegation',wf_delSub:'Out of office: this person’s approvals go to someone else for a date range.',wf_delNone:'No delegation',wf_delAdd:'Add delegation',wf_delOut:'Approvals go to {e} until {d}',wf_delIn:'Approves for {e} until {d}',wf_ovInvite:'Workflow oversight and approval delegation can be set once they have joined.',wf_ovOnly:'View only (oversight)',
 wf_edit:'Edit',wf_slaTag:'Due {n} days after entering'});
 Object.assign(T.ar,{
@@ -94,7 +95,8 @@ Object.assign(T.ar,{
  wf_deleteWf:'حذف سير العمل',wf_deleteWfQ:'حذف «{n}»؟ لا يمكن التراجع.',wf_wfDeleted:'حُذف سير العمل',wf_nSteps:'{n} خطوات',wf_nItems:'{n} عناصر',
  wf_apprWarn:'تحتاج خطوة الموافقة إلى مسار موافقة ومسار رفض.',wf_startWarn:'اختر الخطوة التي تبدأ منها العناصر.',
  ob_wf1:'أنشئ أول سير عمل',ob_wf1s:'اختر قالبًا، مثل طلب صيانة',ob_wf2:'ابدأ أول عنصر',ob_wf3:'انقل عنصرًا إلى خطوته التالية',
- wf_back:'العودة إلى القائمة',wf_myApproveFor:'موافقات يمكنك إعطاؤها نيابةً عن غيرك',wf_actFor:'يمكنك التصرف نيابةً عن {e} حتى {d} (تفويض الموافقات).',wf_approveFor:'موافقة نيابةً عن {e}',wf_declineFor:'رفض نيابةً عن {e}',wf_ev_onBehalf:'وافق {x} نيابةً عن {y}',wf_ev_onBehalfD:'رفض {x} نيابةً عن {y}',
+ wf_back:'العودة إلى القائمة',wf_sens:'خاص',wf_sensSub:'لا يرى هذه العناصر إلا من لديه صلاحية التعديل في القسم. استخدمه لشؤون الأسرة والمسلمين الجدد وغيرها من الأمور الشخصية.',wf_sensNote:'سير عمل خاص: لا يرى عناصره إلا من لديه صلاحية التعديل في القسم.',wf_private:'خاص',
+wf_myApproveFor:'موافقات يمكنك إعطاؤها نيابةً عن غيرك',wf_actFor:'يمكنك التصرف نيابةً عن {e} حتى {d} (تفويض الموافقات).',wf_approveFor:'موافقة نيابةً عن {e}',wf_declineFor:'رفض نيابةً عن {e}',wf_ev_onBehalf:'وافق {x} نيابةً عن {y}',wf_ev_onBehalfD:'رفض {x} نيابةً عن {y}',
  wf_ooo:'خارج المكتب',wf_oooT:'تفويض موافقاتك',wf_oooSub:'أثناء غيابك يمكن للشخص الذي تختاره إعطاء الموافقات المطلوبة منك، بشرط أن تكون لديه الصلاحية التي تحتاجها كل موافقة. لا يمكن أبدًا الموافقة على طلبك أنت، وتبقى موافقة الشخصين بحاجة إلى شخصين مختلفين.',wf_delegate:'تُحال الموافقات إلى',wf_from2:'من',wf_to2:'حتى',wf_dlNote:'ملاحظة',wf_delSaved:'حُفظ التفويض',wf_delEnded:'انتهى التفويض',wf_end:'إنهاء',wf_dateErr:'اختر تاريخ بداية وتاريخ نهاية لا يسبقه',wf_pickPerson:'اختر شخصًا',wf_outBanner:'خارج المكتب: تُحال موافقاتك إلى {e} من {a} إلى {b}',wf_inBanner:'يمكنك الموافقة نيابةً عن {e} من {a} إلى {b}',wf_byAdmin:'أعدّه {e}',wf_ovT:'الإشراف على سير العمل',wf_ovSub:'يتيح لهذا الشخص رؤية عناصر سير العمل في الأقسام الأخرى، ولا يتيح له نقلها أو الموافقة عليها أبدًا. يمنحه المسؤولون فقط.',wf_ovAll:'كل الأقسام',wf_ovTag:'الإشراف على سير العمل: {m}',wf_delT:'تفويض الموافقات',wf_delSub:'خارج المكتب: تُحال موافقات هذا الشخص إلى شخص آخر لفترة محددة.',wf_delNone:'لا يوجد تفويض',wf_delAdd:'إضافة تفويض',wf_delOut:'تُحال الموافقات إلى {e} حتى {d}',wf_delIn:'يوافق نيابةً عن {e} حتى {d}',wf_ovInvite:'يمكن ضبط الإشراف على سير العمل وتفويض الموافقات بعد انضمامه.',wf_ovOnly:'عرض فقط (إشراف)',
 wf_edit:'تعديل',wf_slaTag:'يستحق بعد {n} أيام من الدخول'});
 
@@ -122,11 +124,11 @@ const WF_TPL=[
   fi:[['int',WT('Interview notes','ملاحظات المقابلة'),'longtext',0],['chk',WT('Background check status (status only, no ID numbers)','حالة التحقق من الخلفية (الحالة فقط، دون أرقام هوية)'),'text',1]],
   ch:[['chk',WT('References contacted','تم التواصل مع المعرّفين'),1],['ori',WT('Safety briefing done','أُجريت إحاطة السلامة'),1],['ori',WT('Code of conduct signed','وُقّعت مدونة السلوك'),1]]},
  {k:'janazah',icon:'local_florist',module:'funeral',entity:'case',name:WT('Janazah case','حالة جنازة'),desc:WT('From the first call to burial, with the family kept informed. Follow your local scholars on timing and rites.','من أول اتصال حتى الدفن مع إبقاء الأسرة على اطلاع. اتبع علماء منطقتك في التوقيت والأحكام.'),
-  st:[['call',WT('First call','الاتصال الأول'),'todo',{start:1,notify:1}],['fam',WT('Family contacted','التواصل مع الأسرة'),'doing',{assign:['role','edit'],sla:1}],['ghusl',WT('Ghusl and kafan','الغسل والتكفين'),'doing',{assign:['keep'],notify:1}],['salah',WT('Janazah prayer','صلاة الجنازة'),'doing',{notify:1}],['burial',WT('Burial','الدفن'),'doing',{}],['closed',WT('Closed','مغلقة'),'done',{followUp:WT('Check in with the family','الاطمئنان على الأسرة')}]],
-  pa:[['call','fam',WT('Family contacted','تم التواصل مع الأسرة')],['fam','ghusl',WT('Start ghusl','بدء الغسل')],['ghusl','salah',WT('Ready for prayer','جاهز للصلاة')],['salah','burial',WT('Prayer done','أُقيمت الصلاة')],['burial','closed',WT('Close case','إغلاق الحالة')]],
+  st:[['call',WT('First call','الاتصال الأول'),'todo',{start:1,notify:1}],['fam',WT('Family contacted','التواصل مع الأسرة'),'doing',{assign:['role','edit'],sla:1}],['ghusl',WT('Ghusl and kafan','الغسل والتكفين'),'doing',{assign:['keep'],notify:1}],['salah',WT('Janazah prayer','صلاة الجنازة'),'doing',{notify:1}],['paper',WT('Certificate and permit','الشهادة والتصريح'),'doing',{assign:['role','edit'],sla:1}],['burial',WT('Burial','الدفن'),'doing',{}],['closed',WT('Closed','مغلقة'),'done',{followUp:WT('Check in with the family','الاطمئنان على الأسرة')}]],
+  pa:[['call','fam',WT('Family contacted','تم التواصل مع الأسرة')],['fam','ghusl',WT('Start ghusl','بدء الغسل')],['ghusl','salah',WT('Ready for prayer','جاهز للصلاة')],['salah','paper',WT('Prayer done','أُقيمت الصلاة')],['paper','burial',WT('Ready for burial','جاهز للدفن')],['burial','closed',WT('Close case','إغلاق الحالة')]],
   fi:[['call',WT('Name of the deceased','اسم المتوفى'),'text',1],['call',WT('Family contact name','اسم جهة الاتصال من الأسرة'),'text',1],['call',WT('Family contact phone','هاتف جهة الاتصال'),'text',1],['salah',WT('Prayer time and place','وقت الصلاة ومكانها'),'text',1]],
-  ch:[['ghusl',WT('Ghusl team assigned','تعيين فريق الغسل'),1],['ghusl',WT('Kafan ready','الكفن جاهز'),1],['burial',WT('Burial permit received (status only)','استلام تصريح الدفن (الحالة فقط)'),1],['burial',WT('Cemetery plot confirmed','تأكيد القبر في المقبرة'),1]]},
- {k:'nikah',icon:'favorite',module:'religious',entity:'',name:WT('Nikah file','ملف عقد النكاح'),desc:WT('Request, documents, imam approval and ceremony. Requirements such as the wali follow your imam and school of fiqh.','الطلب والوثائق وموافقة الإمام والعقد. الشروط كالولي تتبع إمامكم ومذهبكم الفقهي.'),
+  ch:[['ghusl',WT('Ghusl team assigned','تعيين فريق الغسل'),1],['ghusl',WT('Kafan ready','الكفن جاهز'),1],['paper',WT('Death certificate filed','تقديم شهادة الوفاة'),1],['paper',WT('Disposition permit received (status only)','استلام تصريح الدفن (الحالة فقط)'),1],['burial',WT('Cemetery plot confirmed','تأكيد القبر في المقبرة'),1]]},
+ {k:'nikah',icon:'favorite',module:'religious',entity:'',alt:[['family','marriage']],name:WT('Nikah file','ملف عقد النكاح'),desc:WT('Request, documents, imam approval and ceremony. Requirements such as the wali follow your imam and school of fiqh.','الطلب والوثائق وموافقة الإمام والعقد. الشروط كالولي تتبع إمامكم ومذهبكم الفقهي.'),
   st:[['req',WT('Requested','مطلوب'),'todo',{start:1}],['docs',WT('Documents','الوثائق'),'doing',{assign:['role','edit'],sla:14}],['imam',WT('Imam approval','موافقة الإمام'),'doing',{appr:1,assign:['role','manage'],notify:1}],['sched',WT('Ceremony scheduled','تحديد موعد العقد'),'doing',{assign:['keep']}],['done',WT('Completed','تم العقد'),'done',{followUp:WT('Give the couple their certificate','تسليم الزوجين الشهادة')}],['no',WT('Not approved','لم تتم الموافقة'),'done',{}]],
   pa:[['req','docs',WT('Collect documents','جمع الوثائق')],['docs','imam',WT('Send to imam','إرسال للإمام')],['imam','sched',WT('Approve','موافقة'),'approve'],['imam','no',WT('Decline','رفض'),'decline'],['sched','done',WT('Mark completed','تم العقد')]],
   fi:[['req',WT('Bride’s name','اسم الزوجة'),'text',1],['req',WT('Groom’s name','اسم الزوج'),'text',1],['req',WT('Wali (guardian), if applicable','الولي، إن وُجد'),'text',0],['req',WT('Preferred date','التاريخ المفضل'),'date',0],['sched',WT('Ceremony date and time','موعد العقد'),'text',1]],
@@ -140,7 +142,92 @@ const WF_TPL=[
   st:[['draft',WT('Draft','مسودة'),'todo',{start:1}],['rev',WT('In review','قيد المراجعة'),'doing',{appr:2,assign:['role','edit'],sla:7,notify:1}],['chg',WT('Changes requested','مطلوب تعديلات'),'doing',{assign:['keep'],notify:1}],['ok',WT('Approved','معتمد'),'done',{}]],
   pa:[['draft','rev',WT('Send for review','إرسال للمراجعة')],['rev','ok',WT('Approve','موافقة'),'approve'],['rev','chg',WT('Request changes','طلب تعديلات'),'decline'],['chg','rev',WT('Resubmit','إعادة الإرسال')]],
   fi:[['draft',WT('Link to the document','رابط المستند'),'text',1],['draft',WT('What changed','ما الذي تغيّر'),'longtext',0]],
+  ch:[]},
+ /* ---------- wave 4 ---------- */
+ {k:'offboard',icon:'person_remove',module:'staff',entity:'staff',name:WT('Staff offboarding','إنهاء خدمة موظف'),desc:WT('Notice, final pay on time, keys and equipment back, accounts closed.','الإشعار ثم الأجر الأخير في موعده واستعادة المفاتيح والمعدات وإغلاق الحسابات.'),
+  st:[['notice',WT('Notice received','استلام الإشعار'),'todo',{start:1}],['pay',WT('Final pay and paperwork','الأجر الأخير والأوراق'),'doing',{assign:['role','manage'],sla:1,notify:1}],['keys',WT('Return of keys and equipment','إعادة المفاتيح والمعدات'),'doing',{assign:['role','edit']}],['accts',WT('Accounts disabled','تعطيل الحسابات'),'doing',{assign:['keep']}],['done',WT('Done','منتهٍ'),'done',{}]],
+  pa:[['notice','pay',WT('Start final pay','بدء الأجر الأخير')],['pay','keys',WT('Final pay done','تم الأجر الأخير')],['keys','accts',WT('Keys and equipment back','أُعيدت المفاتيح والمعدات')],['accts','done',WT('Finish','إنهاء')]],
+  fi:[['notice',WT('Last day','آخر يوم عمل'),'date',1]],
+  ch:[['pay',WT('Final pay delivered on time','تسليم الأجر الأخير في موعده'),1],['pay',WT('DE 2320 pamphlet given (California)','تسليم كتيّب DE 2320 (كاليفورنيا)'),1],['keys',WT('Keys and equipment returned','إعادة المفاتيح والمعدات'),1],['accts',WT('Accounts disabled','تعطيل الحسابات'),1]]},
+ {k:'divorce',icon:'heart_broken',module:'family',entity:'divorce',sensitive:1,name:WT('Divorce or separation file','ملف طلاق أو انفصال'),desc:WT('Safety first, then reconciliation, the civil case, the decision, iddah and the certificate. Rulings follow your imam and school of fiqh. Private: only people with Edit see these items.','السلامة أولًا ثم الإصلاح والقضية المدنية والقرار والعدة والشهادة. الأحكام تتبع إمامكم ومذهبكم. خاص: لا يرى هذه العناصر إلا من لديه صلاحية التعديل.'),
+  st:[['screen',WT('Safety screening','فحص السلامة'),'todo',{start:1,assign:['role','manage']}],['recon',WT('Reconciliation','الإصلاح'),'doing',{assign:['keep']}],['civil',WT('Civil case','القضية المدنية'),'doing',{assign:['keep']}],['dec',WT('Decision recorded','تسجيل القرار'),'doing',{assign:['role','manage']}],['iddah',WT('Iddah','العدة'),'doing',{assign:['keep']}],['cert',WT('Certificate issued','إصدار الشهادة'),'done',{followUp:WT('Check in with both parties','الاطمئنان على الطرفين')}],['pause',WT('Paused for safety','موقوف حفاظًا على السلامة'),'done',{notify:1}]],
+  pa:[['screen','recon',WT('Begin reconciliation','بدء الإصلاح')],['recon','civil',WT('Move to the civil case','الانتقال إلى القضية المدنية')],['civil','dec',WT('Record the decision','تسجيل القرار')],['dec','iddah',WT('Start iddah','بدء العدة')],['iddah','cert',WT('Issue certificate','إصدار الشهادة')],
+   ['screen','pause',WT('Pause for safety','إيقاف حفاظًا على السلامة'),'move',0],['recon','pause',WT('Pause for safety','إيقاف حفاظًا على السلامة'),'move',0],['civil','pause',WT('Pause for safety','إيقاف حفاظًا على السلامة'),'move',0],['dec','pause',WT('Pause for safety','إيقاف حفاظًا على السلامة'),'move',0],['iddah','pause',WT('Pause for safety','إيقاف حفاظًا على السلامة'),'move',0]],
+  fi:[['recon',WT('Families’ arbiters named','تسمية حكَمَي الأسرتين'),'text',0]],
+  ch:[['screen',WT('Asked each person privately','سُئل كل طرف على انفراد'),1],['civil',WT('Civil judgment seen (status only)','الاطلاع على الحكم المدني (الحالة فقط)'),1]]},
+ {k:'offering',icon:'savings',module:'giving',entity:'batch',name:WT('Offering count and deposit','عدّ التبرعات وإيداعها'),desc:WT('Two people count, a second count verifies, the deposit is made and matched to the bank statement.','يعدّ شخصان، ثم عدّ ثانٍ للتحقق، ثم الإيداع ومطابقته مع كشف البنك.'),
+  st:[['counted',WT('Counted','تم العدّ'),'todo',{start:1}],['verify',WT('Second count','العدّ الثاني'),'doing',{appr:2,assign:['role','edit'],sla:1,notify:1}],['bank',WT('Taken to bank','أُخذ إلى البنك'),'doing',{assign:['keep'],followUp:WT('Keep the deposit receipt','احتفظ بإيصال الإيداع')}],['match',WT('Matched to bank statement','مطابقة مع كشف البنك'),'doing',{assign:['role','manage'],sla:30}],['done',WT('Done','منتهٍ'),'done',{}]],
+  pa:[['counted','verify',WT('Ready for second count','جاهز للعدّ الثاني')],['verify','bank',WT('Count verified','تم التحقق من العدّ'),'approve'],['verify','counted',WT('Recount','إعادة العدّ'),'decline'],['bank','match',WT('Deposited','تم الإيداع')],['match','done',WT('Matched','تمت المطابقة')]],
+  fi:[['counted',WT('Counter 1','العادّ الأول'),'text',1],['counted',WT('Counter 2','العادّ الثاني'),'text',1]],
+  ch:[['counted',WT('Two people counted together','عدّ شخصان معًا'),1],['counted',WT('Count sheet signed','توقيع ورقة العدّ'),1],['bank',WT('Deposit slip scanned','مسح إيصال الإيداع'),1]]},
+ {k:'campaign',icon:'campaign',module:'giving',entity:'campaign',name:WT('Campaign approval','الموافقة على حملة'),desc:WT('Propose a fundraising campaign, get committee approval (the zakat committee if zakat funds are involved), run it and report.','اقتراح حملة تبرعات وموافقة اللجنة (لجنة الزكاة إن كانت أموال زكاة)، ثم إطلاقها وتقديم تقريرها.'),
+  st:[['prop',WT('Proposed','مقترحة'),'todo',{start:1}],['rev',WT('Committee review','مراجعة اللجنة'),'doing',{appr:1,assign:['role','manage'],sla:7,notify:1}],['live',WT('Live','جارية'),'doing',{assign:['keep']}],['closed',WT('Closed and reported','مغلقة ومُبلَّغ عنها'),'done',{}],['no',WT('Not approved','لم تتم الموافقة'),'done',{}]],
+  pa:[['prop','rev',WT('Send to committee','إرسال إلى اللجنة')],['rev','live',WT('Approve','موافقة'),'approve'],['rev','no',WT('Decline','رفض'),'decline'],['live','closed',WT('Close and report','الإغلاق والتقرير')]],
+  fi:[['prop',WT('Goal (USD)','الهدف (دولار)'),'number',1],['prop',WT('Zakat funds? If yes, the zakat committee reviews it','أموال زكاة؟ إن نعم تراجعها لجنة الزكاة'),'yesno',1],['live',WT('Final report link','رابط التقرير النهائي'),'text',1]],
+  ch:[]},
+ {k:'policy',icon:'policy',module:'board',entity:'policy',name:WT('Policy adoption','اعتماد سياسة'),desc:WT('Draft, committee review, a board vote with conflicts declared, then the signed copy and next review date.','المسودة ثم مراجعة اللجنة ثم تصويت المجلس مع الإفصاح عن تعارض المصالح، ثم النسخة الموقعة وموعد المراجعة القادمة.'),
+  st:[['draft',WT('Draft','مسودة'),'todo',{start:1}],['comm',WT('Committee review','مراجعة اللجنة'),'doing',{assign:['role','edit'],sla:14}],['vote',WT('Board vote','تصويت المجلس'),'doing',{appr:1,assign:['role','manage'],notify:1}],['ok',WT('Adopted','معتمدة'),'done',{followUp:WT('Upload the signed copy and set the next review date','رفع النسخة الموقعة وتحديد موعد المراجعة القادمة')}],['no',WT('Not adopted','غير معتمدة'),'done',{}]],
+  pa:[['draft','comm',WT('Send to committee','إرسال إلى اللجنة')],['comm','vote',WT('Send to board vote','إرسال لتصويت المجلس')],['vote','ok',WT('Adopted','اعتُمدت'),'approve'],['vote','no',WT('Not adopted','لم تُعتمد'),'decline']],
+  fi:[['draft',WT('Policy text link','رابط نص السياسة'),'text',1],['comm',WT('Resolution number','رقم القرار'),'text',1]],
+  ch:[['comm',WT('Shared with every director before the vote','مشاركتها مع كل عضو قبل التصويت'),1],['comm',WT('Conflicts of interest declared','الإفصاح عن تعارض المصالح'),1]]},
+ {k:'monthend',icon:'event_available',module:'finance',entity:'',name:WT('Month-end close','إقفال نهاية الشهر'),desc:WT('Reconcile every account, treasurer review, a second signer, then board review.','مطابقة كل الحسابات ثم مراجعة أمين الصندوق وموقّع ثانٍ ثم مراجعة المجلس.'),
+  st:[['rec',WT('Reconcile','المطابقة'),'todo',{start:1,assign:['role','edit'],sla:10}],['tre',WT('Treasurer review','مراجعة أمين الصندوق'),'doing',{assign:['role','manage'],sla:5}],['sig',WT('Second signer','الموقّع الثاني'),'doing',{appr:1,assign:['role','manage'],notify:1}],['board',WT('Board review','مراجعة المجلس'),'doing',{assign:['role','manage']}],['closed',WT('Closed','مُقفل'),'done',{}]],
+  pa:[['rec','tre',WT('Send to treasurer','إرسال لأمين الصندوق')],['tre','sig',WT('Send to second signer','إرسال للموقّع الثاني')],['tre','rec',WT('Send back','إعادة'),'move',0],['sig','board',WT('Approve','موافقة'),'approve'],['sig','rec',WT('Send back','إعادة'),'decline'],['board','closed',WT('Close the month','إقفال الشهر')]],
+  fi:[],
+  ch:[['rec',WT('All bank accounts reconciled','مطابقة كل الحسابات البنكية'),1],['rec',WT('Statements attached','إرفاق الكشوف'),1],['board',WT('Reports sent to the board','إرسال التقارير إلى المجلس'),1]]},
+ {k:'budget',icon:'request_quote',module:'finance',entity:'budget',name:WT('Budget adoption','اعتماد الميزانية'),desc:WT('Draft, finance committee review and approval by two board officers.','المسودة ثم مراجعة اللجنة المالية وموافقة عضوين من المجلس.'),
+  st:[['draft',WT('Draft','مسودة'),'todo',{start:1}],['fin',WT('Finance committee review','مراجعة اللجنة المالية'),'doing',{assign:['role','edit'],sla:14}],['board',WT('Board approval','موافقة المجلس'),'doing',{appr:2,assign:['role','manage'],notify:1}],['ok',WT('Adopted','معتمدة'),'done',{}],['ret',WT('Returned','معادة'),'doing',{assign:['keep'],notify:1}]],
+  pa:[['draft','fin',WT('Send to finance committee','إرسال إلى اللجنة المالية')],['fin','board',WT('Send to board','إرسال إلى المجلس')],['board','ok',WT('Approve','موافقة'),'approve'],['board','ret',WT('Return','إعادة'),'decline'],['ret','fin',WT('Resubmit','إعادة الإرسال')]],
+  fi:[['board',WT('Board meeting date','تاريخ اجتماع المجلس'),'date',0],['board',WT('Minutes reference','مرجع المحضر'),'text',0]],
+  ch:[]},
+ {k:'booking',icon:'meeting_room',module:'facility',entity:'booking',name:WT('Room booking approval','الموافقة على حجز قاعة'),desc:WT('Review the request, approve it, take the deposit and confirm.','مراجعة الطلب والموافقة عليه واستلام العربون والتأكيد.'),
+  st:[['req',WT('Requested','مطلوب'),'todo',{start:1}],['rev',WT('Reviewing','قيد المراجعة'),'doing',{assign:['role','edit'],sla:2}],['appr',WT('Awaiting approval','بانتظار الموافقة'),'doing',{appr:1,assign:['role','manage'],notify:1}],['dep',WT('Deposit received','تم استلام العربون'),'doing',{assign:['keep']}],['conf',WT('Confirmed','مؤكد'),'done',{}],['dec',WT('Declined','مرفوض'),'done',{}]],
+  pa:[['req','rev',WT('Start review','بدء المراجعة')],['rev','appr',WT('Send for approval','إرسال للموافقة')],['appr','dep',WT('Approve','موافقة'),'approve'],['appr','dec',WT('Decline','رفض'),'decline'],['dep','conf',WT('Confirm booking','تأكيد الحجز')]],
+  fi:[],
+  ch:[['rev',WT('Rental agreement signed','توقيع اتفاقية الاستئجار'),1],['rev',WT('Insurance certificate on file','شهادة التأمين محفوظة'),0]]},
+ {k:'vendor',icon:'storefront',module:'vendors',entity:'vendor',name:WT('Vendor onboarding','اعتماد مورّد جديد'),desc:WT('Collect the W-9 and insurance, review, then tell the requester. W-9 status only, never the tax ID.','جمع نموذج W-9 والتأمين ثم المراجعة ثم إبلاغ مقدّم الطلب. حالة W-9 فقط، دون الرقم الضريبي أبدًا.'),
+  st:[['req',WT('Requested','مطلوب'),'todo',{start:1}],['docs',WT('Collecting documents','جمع الوثائق'),'doing',{assign:['role','edit'],sla:7}],['rev',WT('Review','المراجعة'),'doing',{appr:1,assign:['role','manage'],sla:3,notify:1}],['ok',WT('Approved','معتمد'),'done',{followUp:WT('Tell the requester the vendor can be used','إبلاغ مقدّم الطلب بإمكانية التعامل مع المورّد')}],['no',WT('Not approved','غير معتمد'),'done',{}]],
+  pa:[['req','docs',WT('Collect documents','جمع الوثائق')],['docs','rev',WT('Send for review','إرسال للمراجعة')],['rev','ok',WT('Approve','موافقة'),'approve'],['rev','no',WT('Decline','رفض'),'decline']],
+  fi:[['docs',WT('W-9 status (status only, never the tax ID)','حالة W-9 (الحالة فقط، دون الرقم الضريبي)'),'text',1],['docs',WT('Insurance expiry date','تاريخ انتهاء التأمين'),'date',0]],
+  ch:[['docs',WT('Signed W-9 added to the vendor’s files','إضافة نموذج W-9 الموقّع إلى ملفات المورّد'),1],['docs',WT('Certificate names the masjid as additional insured','الشهادة تذكر المسجد مؤمَّنًا إضافيًا'),0]]},
+ {k:'member',icon:'card_membership',module:'people',entity:'person',name:WT('Membership application','طلب عضوية'),desc:WT('Review the application, board approval, then welcome the new member.','مراجعة الطلب ثم موافقة المجلس ثم الترحيب بالعضو الجديد.'),
+  st:[['applied',WT('Applied','قدّم طلبًا'),'todo',{start:1}],['rev',WT('Review','المراجعة'),'doing',{assign:['role','edit'],sla:7}],['board',WT('Board approval','موافقة المجلس'),'doing',{appr:1,assign:['role','manage'],notify:1}],['welcome',WT('Welcome','الترحيب'),'doing',{assign:['keep'],followUp:WT('Send the welcome letter','إرسال رسالة الترحيب')}],['active',WT('Active','نشط'),'done',{}],['no',WT('Not approved','لم تتم الموافقة'),'done',{}]],
+  pa:[['applied','rev',WT('Start review','بدء المراجعة')],['rev','board',WT('Send to board','إرسال إلى المجلس')],['board','welcome',WT('Approve','موافقة'),'approve'],['board','no',WT('Decline','رفض'),'decline'],['welcome','active',WT('Activate','تفعيل')]],
+  fi:[['applied',WT('Membership plan','خطة العضوية'),'text',1],['applied',WT('Referred by','بتوصية من'),'text',0],['board',WT('Board decision notes','ملاحظات قرار المجلس'),'longtext',0]],
+  ch:[['rev',WT('Dues recorded','تسجيل الاشتراك'),1],['rev',WT('Bylaws or membership terms given','تسليم النظام الأساسي أو شروط العضوية'),1],['welcome',WT('Added to the mailing list','الإضافة إلى القائمة البريدية'),1]]},
+ {k:'changeorder',icon:'change_circle',module:'projects',entity:'project',name:WT('Project change order','أمر تغيير في مشروع'),desc:WT('Describe the change, review its cost and schedule impact, then two approvers decide.','وصف التغيير ومراجعة أثره على التكلفة والجدول ثم يقرر شخصان.'),
+  st:[['req',WT('Requested','مطلوب'),'todo',{start:1}],['impact',WT('Impact review','مراجعة الأثر'),'doing',{assign:['role','edit'],sla:5}],['comm',WT('Committee approval','موافقة اللجنة'),'doing',{appr:2,assign:['role','manage'],notify:1}],['ok',WT('Approved','معتمد'),'done',{}],['no',WT('Declined','مرفوض'),'done',{}]],
+  pa:[['req','impact',WT('Start impact review','بدء مراجعة الأثر')],['impact','comm',WT('Send to committee','إرسال إلى اللجنة')],['comm','ok',WT('Approve','موافقة'),'approve'],['comm','no',WT('Decline','رفض'),'decline']],
+  fi:[['req',WT('What changes','ما الذي يتغير'),'longtext',1],['req',WT('Cost impact (USD)','الأثر على التكلفة (دولار)'),'number',1],['req',WT('Schedule impact (days)','الأثر على الجدول (أيام)'),'number',0],['req',WT('Reason','السبب'),'longtext',0]],
+  ch:[['ok',WT('Contractor quote attached','إرفاق عرض المقاول'),1],['ok',WT('Budget line updated','تحديث بند الميزانية'),1]]},
+ {k:'withdraw',icon:'logout',module:'education',entity:'student',name:WT('Student withdrawal or transfer','انسحاب طالب أو انتقاله'),desc:WT('Exit meeting, records to the receiving school, final bill review.','اجتماع الخروج وإرسال السجلات إلى المدرسة الجديدة ومراجعة الفاتورة النهائية.'),
+  st:[['req',WT('Request received','استلام الطلب'),'todo',{start:1}],['meet',WT('Exit meeting with family','اجتماع الخروج مع الأسرة'),'doing',{assign:['role','edit'],sla:7}],['recs',WT('Records request from receiving school','طلب السجلات من المدرسة الجديدة'),'doing',{assign:['keep']}],['bill',WT('Final bill and refund review','مراجعة الفاتورة النهائية والاسترداد'),'doing',{appr:1,assign:['role','manage'],notify:1}],['out',WT('Withdrawn','منسحب'),'done',{}]],
+  pa:[['req','meet',WT('Schedule exit meeting','تحديد اجتماع الخروج')],['meet','recs',WT('Meeting held','عُقد الاجتماع')],['recs','bill',WT('Send for final bill review','إرسال لمراجعة الفاتورة')],['bill','out',WT('Approve','موافقة'),'approve'],['bill','recs',WT('Send back','إعادة'),'decline']],
+  fi:[['req',WT('Last day','آخر يوم'),'date',1],['req',WT('Receiving school','المدرسة الجديدة'),'text',0],['req',WT('Reason','السبب'),'longtext',0]],
+  ch:[['recs',WT('Books and devices returned','إعادة الكتب والأجهزة'),1],['recs',WT('Records sent','إرسال السجلات'),1]]},
+ {k:'khatib',icon:'record_voice_over',module:'religious',entity:'khatib',name:WT('Guest khatib vetting','التحقق من خطيب زائر'),desc:WT('References and guidelines before an imam approves a guest khatib.','المعرّفون والإرشادات قبل موافقة الإمام على خطيب زائر.'),
+  st:[['prop',WT('Proposed','مقترح'),'todo',{start:1}],['refs',WT('Background and references','الخلفية والمعرّفون'),'doing',{assign:['role','edit'],sla:14}],['imam',WT('Imam approval','موافقة الإمام'),'doing',{appr:1,assign:['role','manage'],notify:1}],['ok',WT('Approved','معتمد'),'done',{}],['no',WT('Not approved','غير معتمد'),'done',{}]],
+  pa:[['prop','refs',WT('Check background','التحقق من الخلفية')],['refs','imam',WT('Send to imam','إرسال للإمام')],['imam','ok',WT('Approve','موافقة'),'approve'],['imam','no',WT('Decline','رفض'),'decline']],
+  fi:[['prop',WT('Topic areas','مجالات المواضيع'),'text',0],['prop',WT('Recommended by','بتوصية من'),'text',0]],
+  ch:[['refs',WT('Two references contacted','التواصل مع معرّفَين'),1],['refs',WT('Khutbah guidelines shared','مشاركة إرشادات الخطبة'),1]]},
+ {k:'newmuslim',icon:'favorite',module:'dawah',entity:'convert',sensitive:1,name:WT('New Muslim care','رعاية المسلم الجديد'),desc:WT('From the shahada to a settled place in the community, with a mentor. Private: only people with Edit see these items.','من الشهادة حتى الاستقرار في المجتمع مع مرشد. خاص: لا يرى هذه العناصر إلا من لديه صلاحية التعديل.'),
+  st:[['shahada',WT('Shahada recorded','تسجيل الشهادة'),'todo',{start:1}],['mentor',WT('Mentor matched','تعيين مرشد'),'doing',{assign:['role','edit'],sla:7}],['basics',WT('Basics class','دروس الأساسيات'),'doing',{assign:['keep']}],['rev',WT('3-month review','مراجعة بعد ثلاثة أشهر'),'doing',{assign:['keep'],sla:90}],['comm',WT('In community','مندمج في المجتمع'),'done',{}]],
+  pa:[['shahada','mentor',WT('Match a mentor','تعيين مرشد')],['mentor','basics',WT('Start basics','بدء الأساسيات')],['basics','rev',WT('Basics done','اكتملت الأساسيات')],['rev','comm',WT('Settled in community','استقر في المجتمع')]],
+  fi:[],
+  ch:[['shahada',WT('Consent recorded','تسجيل الموافقة'),1],['shahada',WT('Welcome kit given','تسليم حقيبة الترحيب'),0],['mentor',WT('First check-in done','إجراء أول متابعة'),1]]},
+ {k:'visit',icon:'tour',module:'dawah',entity:'visit',name:WT('Visit or open house','زيارة أو يوم مفتوح'),desc:WT('Confirm the visit with a guide, hold it, and send thanks.','تأكيد الزيارة مع مرشد ثم إقامتها وإرسال الشكر.'),
+  st:[['req',WT('Requested','مطلوبة'),'todo',{start:1}],['conf',WT('Confirmed','مؤكدة'),'doing',{assign:['role','edit']}],['held',WT('Held','أُقيمت'),'doing',{assign:['keep'],followUp:WT('Send the thank-you','إرسال الشكر')}],['thanks',WT('Thank-you sent','أُرسل الشكر'),'done',{}]],
+  pa:[['req','conf',WT('Confirm','تأكيد')],['conf','held',WT('Visit held','أُقيمت الزيارة')],['held','thanks',WT('Thank-you sent','أُرسل الشكر')]],
+  fi:[['req',WT('Group or visitor','المجموعة أو الزائر'),'text',1],['req',WT('Visit date','تاريخ الزيارة'),'date',1]],
+  ch:[['req',WT('Guide assigned','تعيين مرشد'),1]]},
+ {k:'bgcheck',icon:'verified_user',module:'volunteers',entity:'volunteer',name:WT('Background check renewal','تجديد التحقق من الخلفية'),desc:WT('Request, submit and record the result. Status text only, never ID numbers.','الطلب والتقديم وتسجيل النتيجة. نص الحالة فقط، دون أرقام هوية.'),
+  st:[['due',WT('Due','مستحق'),'todo',{start:1}],['req',WT('Requested','مطلوب'),'doing',{assign:['role','edit'],sla:14}],['sub',WT('Submitted','مُقدَّم'),'doing',{assign:['keep']}],['ok',WT('Cleared','مقبول'),'done',{}],['no',WT('Not cleared','غير مقبول'),'done',{notify:1}]],
+  pa:[['due','req',WT('Request check','طلب التحقق')],['req','sub',WT('Submitted','تم التقديم')],['sub','ok',WT('Cleared','مقبول')],['sub','no',WT('Not cleared','غير مقبول')]],
+  fi:[['sub',WT('Result status (text only, never ID numbers)','حالة النتيجة (نص فقط، دون أرقام هوية)'),'text',1]],
   ch:[]}];
+/* Areas a template fits (its own, plus alternatives such as Nikah for Family) and the record kind in each */
+const tplMods=tp=>[tp.module,...(tp.alt||[]).map(a=>a[0])];
+const tplEntity=(tp,m)=>m===tp.module?tp.entity:((tp.alt||[]).find(a=>a[0]===m)||[])[1]||'';
 
 /* ---------- state and data ---------- */
 const WFS={tab:'mine',wf:null,cat:'open',lwf:'',open:null,edit:null,drag:null};
@@ -173,12 +260,19 @@ const wfMine=()=>SESSION.org?loader('wf.mine',()=>db.q('WfMyDelegations',{})):nu
 const wfOv=()=>{const l=wfMine();return l&&l.data?l.data.wfOversights.map(o=>o.module):null};
 const OV_MODS=()=>ACCESS_MODULES.filter(m=>m!=='admin');
 /* Items in my areas, plus (read-only) items seen through workflow oversight */
+/* Which items are private (seen in lists or cards), so the item page can state it to the server */
+const WF_SENS={};const noteSens=list=>{for(const i of list||[])WF_SENS[i.id]=!!i.sensitive;return list};
+const mergeIds=(a,b)=>{const seen=new Set(a.map(x=>x.id));return [...a,...(b||[]).filter(x=>!seen.has(x.id))]};
 function wfItems(){if(!SESSION.org)return null;const mods=wfMods();
- return loader('wf.items',async()=>{const r=mods.length?await db.q('WfItems',{modules:mods}):{wfInstances:[],wfApprovals:[]};
+ return loader('wf.items',async()=>{const sm=mods.filter(m=>lvlOk(m,'edit'));
+  const r0=mods.length?await db.q('WfItems',{modules:mods,sensMods:sm.length?sm:['-'],hasSens:sm.length>0}):{wfInstances:[],wfApprovals:[]};
+  const r={...r0,wfInstances:noteSens(mergeIds(r0.wfInstances,sm.length?r0.sens:[]).sort((a,b)=>b.number-a.number))};
   const ov=(await db.q('WfMyDelegations',{})).wfOversights.map(o=>o.module);if(!ov.length)return r;const all=ov.includes('*');
   const extra=(await db.q('WfOversightItems',{ovAll:all,ovModules:all?OV_MODS():ov})).wfInstances.filter(i=>!mods.includes(i.module));
   return {...r,wfInstances:[...r.wfInstances,...extra.map(i=>({...i,ov:true}))].sort((a,b)=>b.number-a.number)}})}
-const wfItem=(id,m)=>loader('wf.item.'+id,async()=>{if(can(m,'view'))return db.q('WfItem',{id,module:m});
+const wfItem=(id,m)=>loader('wf.item.'+id,async()=>{if(can(m,'view')){const k=WF_SENS[id];
+  if(k!==undefined)return db.q('WfItem',{id,module:m,sensitive:k});
+  try{return await db.q('WfItem',{id,module:m,sensitive:false})}catch(e){if(!lvlOk(m,'edit'))throw e;return db.q('WfItem',{id,module:m,sensitive:true})}}
  const ov=(await db.q('WfMyDelegations',{})).wfOversights.map(o=>o.module);return db.q('WfItemOv',{id,module:m,scope:ov.includes('*')?'*':m})});
 const nowIn=d=>{const n=Date.now();return new Date(d.startsAt).getTime()<=n&&new Date(d.endsAt).getTime()>=n};
 /* Delegations I can act on now for this item (client hint only; WfApproveFor enforces every rule) */
@@ -232,7 +326,7 @@ WF.onboardingCard=()=>{if(!SESSION.org||!can('admin','manage'))return '';const X
 function wfRow(i,X,extra){const f=wfFacts(i,X);
  const sub=[f.w.name,f.s.name,i.assigneeEmail?t('wf_assignedTo',{e:i.assigneeEmail}):'',i.entityLabel].filter(Boolean).join(' · ');
  const tag=f.overdue?{label:t('wf_overdue'),tone:'bad',icon:'schedule'}:f.done?{label:t('wf_cat_done'),tone:'ok'}:(f.due||f.stepDue)?{label:t('wf_dueOn',{d:fDay(f.due||f.stepDue)}),tone:'neutral'}:null;
- return listItem({icon:extra&&extra.icon||(f.done?'task_alt':'account_tree'),tone:extra&&extra.tone||(f.overdue?'hi':f.done?'pri':'lo'),sq:true,title:`#${i.number} ${i.title}`,sub,tag,act:'wfOpen',data:{id:i.id,m:i.module}})}
+ return listItem({icon:extra&&extra.icon||(i.sensitive?'lock':f.done?'task_alt':'account_tree'),tone:extra&&extra.tone||(f.overdue?'hi':f.done?'pri':'lo'),sq:true,title:`#${i.number} ${i.title}`,sub,tag,act:'wfOpen',data:{id:i.id,m:i.module}})}
 function wfMineView(X,d){const all=d.wfInstances.filter(i=>X.S[i.status.id]);
  const appr=all.filter(i=>{const a=wfApprState(i,X,d.wfApprovals);return a&&a.can});
  const forOthers=all.filter(i=>!appr.includes(i)&&wfDelegFor(i,X,[]).length);
@@ -301,7 +395,7 @@ function wfDetailView(X){const {id,m}=WFS.open;const l=wfItem(id,m);
   ${kv('person_add',t('wf_requested'),esc(i.requesterEmail))}${kv('schedule',t('wf_started'),esc(fWhen(i.createdAt)))}</div>
   ${lvlOk(i.module,'manage')?`<div class="btn-row" style="margin-top:12px"><button class="btn text has-icon st" data-act="wfRenameDlg">${ms('edit')}${t('wf_rename')}</button><button class="btn text has-icon st wf-danger" data-act="wfDeleteItem">${ms('delete')}${t('wf_delete')}</button></div>`:edit?`<div class="btn-row" style="margin-top:12px"><button class="btn text has-icon st" data-act="wfRenameDlg">${ms('edit')}${t('wf_rename')}</button></div>`:''}`;
  return back+`<div><div class="t-label-l muted num">#${i.number} · ${esc(f.w.name)}</div><div class="t-headline">${esc(i.title)}</div></div></div>${f.overdue?wtag(t('wf_overdue'),'bad','schedule'):''}</div>
-  <div class="wf-status-row">${wtag(f.s.name,WF_TONE[f.s.category],f.done?'task_alt':f.s.approvalsNeeded?'approval':'radio_button_checked')}${l.refreshing?`<span class="spinner xs" aria-hidden="true"></span>`:''}</div>
+  <div class="wf-status-row">${wtag(f.s.name,WF_TONE[f.s.category],f.done?'task_alt':f.s.approvalsNeeded?'approval':'radio_button_checked')}${i.sensitive?wtag(t('wf_private'),'warn','lock'):''}${l.refreshing?`<span class="spinner xs" aria-hidden="true"></span>`:''}</div>
   ${actions}${gateNote}
   <div class="cols"><div>${thisStep}${otherHtml}${tasks}${comments}</div><div><section class="section"><div class="section-h"><div class="t-title-m">${t('wf_details')}</div></div>${details}</section>${history}</div></div>`}
 
@@ -319,7 +413,7 @@ WF.startDlg=function(o={},errs={},v){const X=wfDefs();if(!X||!X.ready){snack(t('
 async function wfStartSave(el){const o=(WF._start||{}).o||{};const v={wf:val('wfs_wf'),title:val('wfs_title'),due:val('wfs_due')};const e={};
  if(!v.wf)e.wf=t('wf_pickErr');if(!v.title||v.title.length<2)e.title=t('wf_titleErr');if(Object.keys(e).length)return WF.startDlg(o,e,v);
  const X=wfDefs();const w=X.W[v.wf];
- const r=await mutate('WfStart',{workflowId:v.wf,module:w.module,entity:o.entity||'',entityId:o.entityId?String(o.entityId):'',entityLabel:o.entityLabel||'',title:v.title,dueOn:v.due||null},{btn:el,close:'own'});
+ const r=await mutate('WfStart',{workflowId:v.wf,module:w.module,entity:o.entity||'',entityId:o.entityId?String(o.entityId):'',entityLabel:o.entityLabel||'',title:v.title,dueOn:v.due||null,sensitive:!!o.sensitive},{btn:el,close:'own'});
  if(r){const id=r.wfInstance_insert.id;const st=X.start(w.id);if(st&&st.followUp)try{await db.m('WfAutoFollowUp',{id,module:w.module,statusId:st.id,round:1})}catch(e){}
   await wfRefresh();const it=(wfItems().data||{wfInstances:[]}).wfInstances.find(x=>x.id===id);snack(t('wf_started2',{n:it?it.number:''}),'play_arrow');
   if(!o.stay){WFS.open={id,m:w.module};WFS.edit=null;go('workflows')}}}
@@ -373,14 +467,27 @@ WF.search=q=>{const X=wfDefs();const l=wfItems();if(!X||!X.ready||!l||!l.data)re
   .map(i=>({icon:'account_tree',title:`#${i.number} ${i.title}`,sub:t('wf_title')+' · '+X.S[i.status.id].name,act:'wfOpen',data:{id:i.id,m:i.module}}))};
 
 /* ---------- module API: MH.workflowCard({module, entity, entityId, entityLabel}) ---------- */
-WF.card=function(o){if(!o||!o.module||!SESSION.org||!lvlOk(o.module))return '';const X=wfDefs();if(!X||!X.ready)return '';
+/* MH.workflowCard(spec) returns a slot that repaints itself (also inside dialogs) whenever workflow data changes.
+   spec: {module, entity, entityId, entityLabel, sensitive, onChange(items)} */
+const WF_CARDS={};let wfCardSeq=0;
+function wfCardInner(o){if(!o||!o.module||!SESSION.org||!lvlOk(o.module))return '';const canSens=lvlOk(o.module,'edit');if(o.sensitive&&!canSens)return '';
+ const X=wfDefs();if(!X||!X.ready)return '';
  const avail=X.wfs.filter(w=>w.module===o.module&&(!w.entity||!o.entity||w.entity===o.entity));
- const l=loader(`wf.rec.${o.module}.${o.entity||''}.${o.entityId}`,()=>db.q('WfRecord',{module:o.module,entity:o.entity||'',entityId:String(o.entityId)}));
+ const l=loader(`wf.rec.${o.module}.${o.entity||''}.${o.entityId}`,async()=>{const r=await db.q('WfRecord',{module:o.module,entity:o.entity||'',entityId:String(o.entityId),canSens});return {wfInstances:noteSens(mergeIds(r.wfInstances,canSens?r.sens:[]).sort((a,b)=>b.number-a.number))}});
  const its=l.data?l.data.wfInstances:[];if(!avail.length&&!its.length)return '';
  const canStart=lvlOk(o.module,'edit')&&avail.some(w=>w.active&&X.start(w.id));
- const rows=its.map(i=>{const f=wfFacts(i,X);return `<button class="li st" data-act="wfOpen" data-id="${i.id}" data-m="${esc(i.module)}"><span class="lead sq ${f.done?'pri':f.overdue?'hi':'lo'}">${ms(f.done?'task_alt':'account_tree')}</span><span class="grow"><div class="t-body-l">#${i.number} ${esc(i.title)}</div><div class="t-body-m muted">${esc(f.w.name)}${f.stepDue&&!f.done?' · '+esc(t('wf_stepDue',{d:fDay(f.stepDue)})):''}</div></span>${wtag(f.s.name,WF_TONE[f.s.category])}</button>`}).join('');
- return `<section class="card outlined wf-rec" aria-label="${t('wf_card')}"><div class="section-h"><div class="t-title-m">${ms('account_tree')} ${t('wf_card')}</div>${canStart?`<button class="btn tonal has-icon st" data-act="wfStartFor" ${dataAttrs({m:o.module,e:o.entity||'',id:o.entityId,l:o.entityLabel||''})}>${ms('play_arrow')}${t('wf_start')}</button>`:''}</div>
-  ${!l.data?(l.status==='error'?`<div class="t-body-m muted">${esc(l.error.message)}</div>`:`<div class="t-body-m muted">${t('loading')}</div>`):rows?`<div class="list">${rows}</div>`:''}</section>`};
+ const rows=its.map(i=>{const f=wfFacts(i,X);return `<button class="li st" data-act="wfOpen" data-id="${i.id}" data-m="${esc(i.module)}"><span class="lead sq ${f.done?'pri':f.overdue?'hi':'lo'}">${ms(f.done?'task_alt':'account_tree')}</span><span class="grow"><div class="t-body-l">#${i.number} ${esc(i.title)}${i.sensitive?` ${ms('lock','sm muted')}`:''}</div><div class="t-body-m muted">${esc(f.w.name)}${f.stepDue&&!f.done?' · '+esc(t('wf_stepDue',{d:fDay(f.stepDue)})):''}</div></span>${wtag(f.s.name,WF_TONE[f.s.category])}</button>`}).join('');
+ return `<section class="card outlined wf-rec" aria-label="${t('wf_card')}"><div class="section-h"><div class="t-title-m">${ms('account_tree')} ${t('wf_card')}</div>${canStart?`<button class="btn tonal has-icon st" data-act="wfStartFor" ${dataAttrs({m:o.module,e:o.entity||'',id:o.entityId,l:o.entityLabel||'',s:o.sensitive?1:''})}>${ms('play_arrow')}${t('wf_start')}</button>`:''}</div>
+  ${!l.data?(l.status==='error'?`<div class="t-body-m muted">${esc(l.error.message)}</div>`:`<div class="t-body-m muted">${t('loading')}</div>`):rows?`<div class="list">${rows}</div>`:''}</section>`}
+WF.card=function(o){if(!o||!o.module)return '';const key=JSON.stringify([o.module,o.entity||'',String(o.entityId),!!o.sensitive]);
+ let c=WF_CARDS[key];if(!c)c=WF_CARDS[key]={n:++wfCardSeq,o,sig:null};else c.o=o;
+ return `<div class="wf-slot" data-wfc="${c.n}">${wfCardInner(o)}</div>`};
+/* Repaint every card on screen (page and dialog); call onChange when the record's items change. Runs after each render. */
+WF.repaintCards=function(){const byN={};for(const k in WF_CARDS)byN[WF_CARDS[k].n]=WF_CARDS[k];
+ document.querySelectorAll('[data-wfc]').forEach(el=>{const c=byN[el.dataset.wfc];if(!c)return;const h=wfCardInner(c.o);if(el.__h!==h&&el.innerHTML!==h){el.innerHTML=h}el.__h=h;
+  const l=LOADS[lkey(`wf.rec.${c.o.module}.${c.o.entity||''}.${c.o.entityId}`)];const its=l&&l.data?l.data.wfInstances:null;
+  if(its&&c.o.onChange){const sig=its.map(i=>i.id+':'+i.status.id+':'+i.round).join('|');if(sig!==c.sig){const first=c.sig===null;c.sig=sig;if(!first)safe(()=>c.o.onChange(its))}}})};
+onOrgChange(()=>{for(const k in WF_CARDS)delete WF_CARDS[k];for(const k in WF_SENS)delete WF_SENS[k]});
 
 /* ---------- builder ---------- */
 function wfSetupView(X){if(!X.wfs.length)return emptyView('account_tree',t('wf_none'),t('wf_noneAdmin'),`<button class="btn filled has-icon st" data-act="wfNew">${ms('add')}${t('wf_create')}</button>`);
@@ -393,10 +500,10 @@ function wfNewWizard(){return wizard({id:'wf.new',title:t('wf_new'),finishLabel:
    render:v=>`<div class="wf-tpls" role="radiogroup" aria-label="${t('wf_from')}">${[{k:'',icon:'add',name:WT(t('wf_blank'),t('wf_blank')),desc:WT(t('wf_blankSub'),t('wf_blankSub'))},...WF_TPL].map(tp=>`<button type="button" class="wf-tpl st ${v.tpl===tp.k?'on':''}" role="radio" aria-checked="${v.tpl===tp.k}" data-act="wfPickTpl" data-k="${tp.k}"><span class="lead sq ${v.tpl===tp.k?'pri':'ter'}">${ms(tp.icon)}</span><span class="grow"><span class="t-body-l">${esc(L(tp.name))}</span><span class="t-body-s muted">${esc(L(tp.desc))}</span></span>${v.tpl===tp.k?ms('check_circle','fill wf-pick'):''}</button>`).join('')}</div>`,
    read:()=>{const b=$('#dlg .wf-tpl.on');return {tpl:b?b.dataset.k:''}}},
   {id:'name',title:t('wf_nameStep'),
-   render:(v,e)=>field({id:'wn_name',label:t('wf_name'),value:v.name,err:e.name,autofocus:true,attrs:'maxlength="120"'})+field({id:'wn_desc',label:t('wf_desc'),kind:'textarea',value:v.desc,optional:true,attrs:'maxlength="1000"'})+field({id:'wn_mod',label:t('wf_module'),kind:'select',value:v.module,options:wfModOptions(),help:t('wf_moduleHelp')}),
-   read:()=>({name:val('wn_name'),desc:val('wn_desc'),module:val('wn_mod')}),
+   render:(v,e)=>field({id:'wn_name',label:t('wf_name'),value:v.name,err:e.name,autofocus:true,attrs:'maxlength="120"'})+field({id:'wn_desc',label:t('wf_desc'),kind:'textarea',value:v.desc,optional:true,attrs:'maxlength="1000"'})+field({id:'wn_mod',label:t('wf_module'),kind:'select',value:v.module,options:wfModOptions(),help:t('wf_moduleHelp')})+`<div class="switch-row"><div><div class="t-body-l">${t('wf_sens')}</div><div class="t-body-m muted">${t('wf_sensSub')}</div></div><button type="button" class="switch ${v.sensitive?'on':''}" id="wn_sens" data-act="toggleSwitch" role="switch" aria-checked="${!!v.sensitive}" aria-label="${t('wf_sens')}"></button></div>`,
+   read:()=>({name:val('wn_name'),desc:val('wn_desc'),module:val('wn_mod'),sensitive:!!val('wn_sens')}),
    validate:v=>(!v.name||v.name.length<2)?{name:t('wf_nameErr')}:null,
-   summary:v=>[[t('wf_name'),esc(v.name)],[t('wf_desc'),esc(v.desc)],[t('wf_module'),esc(wfModName(v.module))]]},
+   summary:v=>[[t('wf_name'),esc(v.name)],[t('wf_desc'),esc(v.desc)],[t('wf_module'),esc(wfModName(v.module))],[t('wf_sens'),esc(t(v.sensitive?'wf_yes':'wf_no'))]]},
   {id:'steps',title:t('wf_stepsStep'),
    render:(v,e)=>{const tp=WF_TPL.find(x=>x.k===v.tpl);if(tp)return `<div class="wf-tpl-prev">${tp.st.map(([k,n,c,o],ix)=>`<div class="wf-tpl-st"><span class="wz-dot num">${ix+1}</span><span class="grow t-body-l">${esc(L(n))}</span>${o.appr?wtag(t(o.appr>1?'wf_appr2':'wf_appr1'),'warn','approval'):''}${wtag(t('wf_cat_'+c),WF_TONE[c])}</div>`).join('')}</div><p class="t-body-s muted">${esc(t('wf_tplPreview',{s:tp.st.length,p:tp.pa.length,f:tp.fi.length,c:tp.ch.length}))}</p>`;
     return field({id:'wn_lines',label:t('wf_stepsLines'),kind:'textarea',value:v.lines||[t('wf_cat_todo'),t('wf_cat_doing'),t('wf_cat_done')].join('\n'),err:e.lines,help:t('wf_stepsHelp'),autofocus:true})},
@@ -406,7 +513,7 @@ function wfNewWizard(){return wizard({id:'wf.new',title:t('wf_new'),finishLabel:
  onFinish:async(v,btn)=>{btn.textContent=t('wf_creating');const id=await wfInstall(v);if(!id)return null;snack(t('wf_created'),'account_tree');WFS.edit=id;WFS.tab='setup';go('workflows');return true}})}
 /* Creates a workflow from a template or from a list of step names, one builder operation at a time (each is checked and audited). */
 async function wfInstall(v){const tp=WF_TPL.find(x=>x.k===v.tpl);
- try{const r=await db.m('WfCreateWorkflow',{name:v.name,description:v.desc||'',module:v.module,entity:tp&&tp.module===v.module?tp.entity:'',template:tp?tp.k:''});const wid=r.wfWorkflow_insert.id;
+ try{const r=await db.m('WfCreateWorkflow',{name:v.name,description:v.desc||'',module:v.module,entity:tp?tplEntity(tp,v.module):'',template:tp?tp.k:'',sensitive:!!(v.sensitive||(tp&&tp.sensitive))});const wid=r.wfWorkflow_insert.id;
   const ids={};const st=tp?tp.st:String(v.lines).split('\n').map(s=>s.trim()).filter(Boolean).map((n,ix,a)=>['s'+ix,n,ix===0?'todo':ix===a.length-1?'done':'doing',ix===0?{start:1}:{}]);
   for(let ix=0;ix<st.length;ix++){const [k,n,c,o]=st[ix];const asg=o.assign||['keep'];
    const x=await db.m('WfAddStatus',{workflowId:wid,name:L(n),category:c,position:ix*10,isStart:!!o.start,assignType:asg[0],assignLevel:asg[1]||'',assigneeUid:'',assigneeEmail:'',slaDays:o.sla||0,notify:!!o.notify,followUp:o.followUp?L(o.followUp):'',approvalsNeeded:o.appr||0});ids[k]=x.wfStatus_insert.id}
@@ -429,7 +536,7 @@ function wfEditView(X){const w=X.W[WFS.edit];if(!w){WFS.edit=null;return wfSetup
     <div class="btn-row wf-adds"><button class="btn text has-icon st" data-act="wfPathDlg" data-st="${s.id}">${ms('add')}${t('wf_addPath')}</button><button class="btn text has-icon st" data-act="wfFieldDlg" data-st="${s.id}">${ms('add')}${t('wf_addField')}</button><button class="btn text has-icon st" data-act="wfCheckDlg" data-st="${s.id}">${ms('add')}${t('wf_addCheck')}</button></div></div></section>`};
  return `<div class="page-head"><div class="ph-back"><button class="icon-btn st" data-act="wfEditClose" aria-label="${t('back')}">${ms('arrow_back','flip')}</button><div><div class="t-label-l muted">${esc(wfModName(w.module))}</div><div class="t-headline">${esc(w.name)}</div></div></div>
   <div class="btn-row"><button class="btn text st" data-act="wfWfDlg">${t('wf_editDetails')}</button><button class="btn tonal st" data-act="wfToggle">${t(w.active?'wf_turnOff':'wf_turnOn')}</button></div></div>
-  ${w.description?`<p class="t-body-m muted" style="margin:0 0 12px">${esc(w.description)}</p>`:''}${w.active?'':`<div class="wf-gate">${ms('pause_circle')}<span>${t('wf_offNote')}</span></div>`}${hasStart?'':`<div class="wf-gate">${ms('warning')}<span>${t('wf_startWarn')}</span></div>`}
+  ${w.description?`<p class="t-body-m muted" style="margin:0 0 12px">${esc(w.description)}</p>`:''}${w.sensitive?`<div class="wf-gate">${ms('lock')}<span>${t('wf_sensNote')}</span></div>`:''}${w.active?'':`<div class="wf-gate">${ms('pause_circle')}<span>${t('wf_offNote')}</span></div>`}${hasStart?'':`<div class="wf-gate">${ms('warning')}<span>${t('wf_startWarn')}</span></div>`}
   <div class="section-h" style="margin-top:8px"><div class="t-title-m">${t('wf_steps')}</div><button class="btn filled has-icon st" data-act="wfStepDlg">${ms('add')}${t('wf_addStep')}</button></div>
   <div class="wf-steps">${steps.map(stepCard).join('')}</div>
   <div class="btn-row" style="margin-top:24px"><button class="btn text has-icon st wf-danger" data-act="wfDeleteWf">${ms('delete')}${t('wf_deleteWf')}</button></div>`}
@@ -491,8 +598,8 @@ function wfCheckDlg(stId,id,errs={},v){const X=wfDefs();const c=id?X.checks(stId
 async function wfCheckSave(el){const X=wfDefs();const {stId,id}=WF._check;const s=X.S[stId];const v={title:val('wfc_title'),required:val('wfc_req')};
  if(!v.title)return wfCheckDlg(stId,id,{title:t('wf_labelErr')},v);
  await mutate(id?'WfUpdateCheck':'WfAddCheck',id?{id,title:v.title,required:!!v.required}:{workflowId:s.wf,statusId:stId,title:v.title,required:!!v.required,position:X.checks(stId).length*10},{btn:el,close:'own',refresh:['wf.'],success:t('wf_checkSaved')})}
-function wfWfDlg(errs={},v){const X=wfDefs();const w=X.W[WFS.edit];v=v||{name:w.name,desc:w.description};
- openDlg(head(t('wf_editDetails'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">${field({id:'ww_name',label:t('wf_name'),value:v.name,err:errs.name,autofocus:true,attrs:'maxlength="120"'})}${field({id:'ww_desc',label:t('wf_desc'),kind:'textarea',value:v.desc,optional:true,attrs:'maxlength="1000"'})}</div></div>
+function wfWfDlg(errs={},v){const X=wfDefs();const w=X.W[WFS.edit];v=v||{name:w.name,desc:w.description,sensitive:w.sensitive};
+ openDlg(head(t('wf_editDetails'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">${field({id:'ww_name',label:t('wf_name'),value:v.name,err:errs.name,autofocus:true,attrs:'maxlength="120"'})}${field({id:'ww_desc',label:t('wf_desc'),kind:'textarea',value:v.desc,optional:true,attrs:'maxlength="1000"'})}${`<div class="switch-row"><div><div class="t-body-l">${t('wf_sens')}</div><div class="t-body-m muted">${t('wf_sensSub')}</div></div><button type="button" class="switch ${v.sensitive?'on':''}" id="ww_sens" data-act="toggleSwitch" role="switch" aria-checked="${!!v.sensitive}" aria-label="${t('wf_sens')}"></button></div>`}</div></div>
  <div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="wfWfSave">${t('save')}</button></div>`)}
 function confirmDlg(text,act,data,label){openDlg(head(esc(label))+`<div class="dlg-body"><p class="t-body-l" style="margin:8px 0 0">${esc(text)}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st wf-danger-fill" data-act="${act}" ${dataAttrs(data)}>${esc(label)}</button></div>`)}
 
@@ -506,7 +613,7 @@ const WF_A={
  wfClose:()=>{WFS.open=null;render()},
  wfNoop:()=>{},
  wfStartDlg:()=>WF.startDlg({}),
- wfStartFor:d=>WF.startDlg({module:d.m,entity:d.e,entityId:d.id,entityLabel:d.l,stay:true}),
+ wfStartFor:d=>WF.startDlg({module:d.m,entity:d.e,entityId:d.id,entityLabel:d.l,sensitive:!!d.s,stay:true}),
  wfStartSave:(d,el)=>wfStartSave(el),
  wfMove:async(d,el)=>{await wfSettle();const i=curItem();if(!i)return;const X=wfDefs();const tr=X.paths(i.status.id).find(x=>x.id===d.tr);if(!tr)return;
   if(tr.gate){const l=LOADS[lkey('wf.item.'+i.id)].data;const vals=new Set(l.wfValues.map(v=>v.field.id)),dn=new Set(l.wfCheckDones.map(c=>c.item.id));const r=wfReq(i,X);
@@ -536,7 +643,7 @@ const WF_A={
  wfOpenRecord:d=>{const m=byKey[d.m];if(m&&m.openRecord&&isOn(d.m)){safe(()=>m.openRecord(d.e,d.id));return}if(m&&isOn(d.m))go(d.m)},
  /* builder */
  wfNew:()=>{WFS.tab='setup';const w=wfNewWizard();w.open()},
- wfPickTpl:(d,el)=>{const w=WZ.cur;if(!w)return;w.v.tpl=d.k;const tp=WF_TPL.find(x=>x.k===d.k);if(tp){if(!w.v.name||WF_TPL.some(x=>L(x.name)===w.v.name))w.v.name=L(tp.name);w.v.desc=L(tp.desc);w.v.module=wfModOptions().some(([m])=>m===tp.module)?tp.module:'workflows'}else if(WF_TPL.some(x=>L(x.name)===w.v.name)){w.v.name='';w.v.desc=''}w.draw()},
+ wfPickTpl:(d,el)=>{const w=WZ.cur;if(!w)return;w.v.tpl=d.k;const tp=WF_TPL.find(x=>x.k===d.k);if(tp){if(!w.v.name||WF_TPL.some(x=>L(x.name)===w.v.name))w.v.name=L(tp.name);w.v.desc=L(tp.desc);const on=wfModOptions().map(([m])=>m);w.v.module=tplMods(tp).find(m=>on.includes(m))||'workflows';w.v.sensitive=!!tp.sensitive}else if(WF_TPL.some(x=>L(x.name)===w.v.name)){w.v.name='';w.v.desc=''}w.draw()},
  wfEdit:d=>{WFS.edit=d.id;WFS.open=null;render();window.scrollTo(0,0)},
  wfEditClose:()=>{WFS.edit=null;WFS.tab='setup';render()},
  wfStepDlg:d=>wfStepDlg(d.id||null),wfStepSave:(d,el)=>wfStepSave(el),
@@ -548,9 +655,9 @@ const WF_A={
  wfCheckDlg:d=>wfCheckDlg(d.st,d.id||null),wfCheckSave:(d,el)=>wfCheckSave(el),
  wfArchiveCheck:async(d,el)=>{await mutate('WfArchiveCheck',{id:d.id},{btn:el,close:'own',refresh:['wf.'],success:t('wf_removed'),icon:'delete'})},
  wfWfDlg:()=>wfWfDlg(),
- wfWfSave:async(d,el)=>{const X=wfDefs();const w=X.W[WFS.edit];const v={name:val('ww_name'),desc:val('ww_desc')||''};if(!v.name||v.name.length<2)return wfWfDlg({name:t('wf_nameErr')},v);
-  await mutate('WfUpdateWorkflow',{id:w.id,name:v.name,description:v.desc,entity:w.entity,active:w.active},{btn:el,close:'own',refresh:['wf.'],success:t('wf_detailsSaved')})},
- wfToggle:async(d,el)=>{const X=wfDefs();const w=X.W[WFS.edit];await mutate('WfUpdateWorkflow',{id:w.id,name:w.name,description:w.description,entity:w.entity,active:!w.active},{btn:el,refresh:['wf.'],success:t('wf_detailsSaved')})},
+ wfWfSave:async(d,el)=>{const X=wfDefs();const w=X.W[WFS.edit];const v={name:val('ww_name'),desc:val('ww_desc')||'',sensitive:!!val('ww_sens')};if(!v.name||v.name.length<2)return wfWfDlg({name:t('wf_nameErr')},v);
+  await mutate('WfUpdateWorkflow',{id:w.id,name:v.name,description:v.desc,entity:w.entity,active:w.active,sensitive:v.sensitive},{btn:el,close:'own',refresh:['wf.'],success:t('wf_detailsSaved')})},
+ wfToggle:async(d,el)=>{const X=wfDefs();const w=X.W[WFS.edit];await mutate('WfUpdateWorkflow',{id:w.id,name:w.name,description:w.description,entity:w.entity,active:!w.active,sensitive:w.sensitive},{btn:el,refresh:['wf.'],success:t('wf_detailsSaved')})},
  wfDeleteWf:()=>{const X=wfDefs();const w=X.W[WFS.edit];confirmDlg(t('wf_deleteWfQ',{n:w.name}),'wfDeleteWfGo',{},t('wf_deleteWf'))},
  wfDeleteWfGo:async(d,el)=>{const r=await mutate('WfDeleteWorkflow',{id:WFS.edit},{btn:el,close:'own',success:t('wf_wfDeleted'),icon:'delete'});if(r){WFS.edit=null;WFS.tab='setup';await wfRefresh()}}
 };
@@ -610,3 +717,7 @@ const WF_D={
   const r=await wfDelegateSave(el,d.uid,who&&who.email||'',v,e=>snack(e.to||e.d,'error'));if(r){await refresh('admin.wfdel');const sec=$('#wfDelSec');if(sec)sec.innerHTML=wfDelSection(d.uid)}},
  wfOvChip:(d,el)=>{const on=!el.classList.contains('on');el.classList.toggle('on',on);el.setAttribute('aria-pressed',on);el.innerHTML=(on?ms('check'):'')+esc(el.dataset.l)}};
 for(const k in WF_D){WF_D[k].__core=true;A[k]=WF_D[k]}
+
+/* Template catalogue for admins and tests: MH.workflows.templates(), MH.workflows.install(key, module) */
+WF.templates=()=>WF_TPL.map(tp=>({key:tp.k,name:L(tp.name),module:tp.module,entity:tp.entity,modules:tplMods(tp),sensitive:!!tp.sensitive,steps:tp.st.length,paths:tp.pa.length,fields:tp.fi.length,checks:tp.ch.length}));
+WF.install=(k,module)=>{const tp=WF_TPL.find(x=>x.k===k);if(!tp)return Promise.resolve(null);return wfInstall({tpl:k,name:L(tp.name),desc:L(tp.desc),module:module||tp.module,sensitive:!!tp.sensitive})};

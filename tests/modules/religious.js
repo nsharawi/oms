@@ -267,7 +267,7 @@ module.exports = async function (t) {
 
   await t.step('workflow card on the request page offers Start workflow once a Religious workflow exists', async () => {
     const st = (wf, name, category, extra = {}) => ({ orgId: t.orgId, workflowId: wf, name, category, position: 0, isStart: false, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0, ...extra });
-    const wf = must(await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Nikah file test', description: 'Test', module: 'religious', entity: '', template: '' }), 'workflow').wfWorkflow_insert.id;
+    const wf = must(await t.m('WfCreateWorkflow', { sensitive: false, orgId: t.orgId, name: 'Nikah file test', description: 'Test', module: 'religious', entity: '', template: '' }), 'workflow').wfWorkflow_insert.id;
     const a = must(await t.m('WfAddStatus', st(wf, 'Requested', 'todo', { isStart: true })), 'start step').wfStatus_insert.id;
     const c = must(await t.m('WfAddStatus', st(wf, 'Done', 'done', { position: 10 })), 'done step').wfStatus_insert.id;
     must(await t.m('WfAddTransition', { orgId: t.orgId, workflowId: wf, fromId: a, toId: c, name: 'Finish', kind: 'move', gate: false, position: 0 }), 'path');

@@ -169,6 +169,11 @@ async function scCamera(){scStop();SC.camErr=false;if(!(navigator.mediaDevices&&
 function scOpen(opt={}){Object.assign(SC,{on:true,view:'capture',pages:[],cur:-1,filter:opt.filter||'color',name:opt.name||('Scan '+new Date().toISOString().slice(0,16).replace('T',' ').replace(':','.')),busy:false,opt});
  let el=scEl();if(!el){el=document.createElement('div');el.id='fl_scan';el.className='fl-scan';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');document.body.appendChild(el)}
  document.body.classList.add('fl-scan-on');scPaint();scCamera().then(()=>{if(SC.view==='capture')scPaint()})}
+/* The scanner's own small dialogs (page menu, discard) open inside the scanner, so a dialog underneath is never touched */
+const scSheetX=()=>{const el=scEl();if(!el)return false;const sh=el.querySelectorAll('.fl-sheet,.fl-sheet-scrim');sh.forEach(x=>x.remove());return sh.length>0};
+function scSheet(title,body,foot){const el=scEl();if(!el)return;scSheetX();
+ el.insertAdjacentHTML('beforeend',`<div class="fl-sheet-scrim" data-act="fl_s_sheetx"></div><div class="fl-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dlg-head"><button class="icon-btn st" data-act="fl_s_sheetx" aria-label="${t('close')}">${ms('close')}</button><h2 class="t-title-l">${esc(title)}</h2></div><div class="dlg-body">${body}</div>${foot?`<div class="dlg-foot">${foot}</div>`:''}</div>`);
+ setTimeout(()=>{const f=el.querySelector('.fl-sheet [data-autofocus]')||el.querySelector('.fl-sheet .dlg-head button');f&&f.focus()},30)}
 function scClose(cancelled=true){scStop();const cb=cancelled&&SC.on&&SC.opt.onCancel;SC.on=false;SC.pages=[];const el=scEl();if(el)el.remove();document.body.classList.remove('fl-scan-on');if(cb)safe(cb)}
 const scBar=(title,right='')=>`<div class="fl-sbar"><button class="icon-btn st" data-act="fl_s_close" aria-label="${t('close')}">${ms('close')}</button><div class="t-title-l grow">${esc(title)}</div>${right}</div>`;
 /* Full repaint of the scanner, used only when the structure changes (view, pages added, removed or moved). It keeps the
@@ -214,9 +219,10 @@ async function scCropSetup(p){const stage=document.getElementById('fl_stage');if
 async function scAddImages(files){for(const f of files){if(SC.pages.length>=FL_MAX_PAGES){snack(t('sc_max',{n:FL_MAX_PAGES}),'error');break}try{const img=await decode(f);SC.pages.push(await addSource(img))}catch(e){snack(t('genericErr'),'error')}}}
 
 const SC_A={
- fl_s_close:()=>{if(SC.pages.length&&SC.view!=='crop'){openDlg(head(t('sc_discard'))+`<div class="dlg-body"><p class="t-body-m">${t('sc_discardSub')}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="fl_s_discard">${t('sc_discardBtn')}</button></div>`);return}
+ fl_s_sheetx:()=>scSheetX(),
+ fl_s_close:()=>{if(SC.pages.length&&SC.view!=='crop'){scSheet(t('sc_discard'),`<p class="t-body-m">${t('sc_discardSub')}</p>`,`<button class="btn text st" data-act="fl_s_sheetx">${t('cancel')}</button><button class="btn filled st" data-act="fl_s_discard" data-autofocus>${t('sc_discardBtn')}</button>`);return}
   if(SC.view==='crop'&&SC.pages.length){SC.view=SC.opt.fromReview?'pages':'capture';SC.opt.fromReview=false;if(SC.view==='capture')scCamera().then(()=>{if(SC.view==='capture')scPaint()});scPaint();return}scClose()},
- fl_s_discard:()=>{closeDlg();scClose()},
+ fl_s_discard:()=>{scSheetX();scClose()},
  fl_s_shoot:async(d,el)=>{const v=document.getElementById('fl_video');if(!v||!v.videoWidth)return;if(SC.pages.length>=FL_MAX_PAGES){snack(t('sc_max',{n:FL_MAX_PAGES}),'error');return}el.disabled=true;
   const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);SC.pages.push(await addSource(c));SC.cur=SC.pages.length-1;SC.view='crop';SC.opt.fromReview=false;scPaint()},
  fl_s_review:()=>{SC.view='pages';scPaint()},
@@ -224,15 +230,15 @@ const SC_A={
  fl_s_keep:async()=>{await scThumb(SC.pages[SC.cur]);SC.view='capture';scPaint();scCamera().then(()=>{if(SC.view==='capture')scPaint()})},
  fl_s_cropok:async()=>{await scThumb(SC.pages[SC.cur]);SC.view='pages';SC.opt.fromReview=false;scPaint()},
  fl_s_page:d=>{const k=+d.i,n=SC.pages.length;const it=(act,ic,lbl,dis)=>`<button class="li st" data-act="${act}" data-i="${k}" ${dis?'disabled':''}><span class="lead sq lo">${ms(ic,ic.startsWith('arrow')?'flip':'')}</span><span class="grow t-body-l">${lbl}</span></button>`;
-  openDlg(head(t('sc_pageN',{n:k+1}))+`<div class="dlg-body"><div class="list">${it('fl_s_rot','rotate_left',t('sc_rotL'))}${it('fl_s_rotr','rotate_right',t('sc_rotR'))}${it('fl_s_edit','crop',t('sc_crop'))}${it('fl_s_up','arrow_back',t('sc_earlier'),!k)}${it('fl_s_down','arrow_forward',t('sc_later'),k>=n-1)}${it('fl_s_del','delete',t('sc_del'))}</div></div>`)},
- fl_s_rot:async d=>{closeDlg();const p=SC.pages[+d.i];p.rot=(p.rot+270)%360;await scThumb(p);scPaint()},
- fl_s_rotr:async d=>{closeDlg();const p=SC.pages[+d.i];p.rot=(p.rot+90)%360;await scThumb(p);scPaint()},
- fl_s_up:d=>{closeDlg();const i=+d.i;if(i<1)return;[SC.pages[i-1],SC.pages[i]]=[SC.pages[i],SC.pages[i-1]];scPaint()},
- fl_s_down:d=>{closeDlg();const i=+d.i;if(i>=SC.pages.length-1)return;[SC.pages[i+1],SC.pages[i]]=[SC.pages[i],SC.pages[i+1]];scPaint()},
+  scSheet(t('sc_pageN',{n:k+1}),`<div class="list">${it('fl_s_rot','rotate_left',t('sc_rotL'))}${it('fl_s_rotr','rotate_right',t('sc_rotR'))}${it('fl_s_edit','crop',t('sc_crop'))}${it('fl_s_up','arrow_back',t('sc_earlier'),!k)}${it('fl_s_down','arrow_forward',t('sc_later'),k>=n-1)}${it('fl_s_del','delete',t('sc_del'))}</div>`)},
+ fl_s_rot:async d=>{scSheetX();const p=SC.pages[+d.i];p.rot=(p.rot+270)%360;await scThumb(p);scPaint()},
+ fl_s_rotr:async d=>{scSheetX();const p=SC.pages[+d.i];p.rot=(p.rot+90)%360;await scThumb(p);scPaint()},
+ fl_s_up:d=>{scSheetX();const i=+d.i;if(i<1)return;[SC.pages[i-1],SC.pages[i]]=[SC.pages[i],SC.pages[i-1]];scPaint()},
+ fl_s_down:d=>{scSheetX();const i=+d.i;if(i>=SC.pages.length-1)return;[SC.pages[i+1],SC.pages[i]]=[SC.pages[i],SC.pages[i+1]];scPaint()},
  fl_s_whole:()=>{const p=SC.pages[SC.cur];p.quad=[[0,0],[p.w,0],[p.w,p.h],[0,p.h]];scPaint()},
  fl_s_filter:async d=>{SC.filter=d.v;scPatch();const f=d.v;for(const p of SC.pages){if(SC.filter!==f)return;await scThumb(p);scPatch()}},
- fl_s_edit:d=>{closeDlg();SC.cur=+d.i;SC.view='crop';SC.opt.fromReview=true;scPaint()},
- fl_s_del:d=>{closeDlg();SC.pages.splice(+d.i,1);scPaint()},
+ fl_s_edit:d=>{scSheetX();SC.cur=+d.i;SC.view='crop';SC.opt.fromReview=true;scPaint()},
+ fl_s_del:d=>{scSheetX();SC.pages.splice(+d.i,1);scPaint()},
  fl_s_add:()=>{SC.view='capture';scPaint();scCamera().then(()=>{if(SC.view==='capture')scPaint()})},
  fl_s_save:async(d,el)=>{const n=SC.pages.length;if(!n){snack(t('sc_none'),'error');return}const nm=(($('#fl_s_name')||{}).value||'').trim()||SC.name;SC.name=nm;
   SC.busy=t('sc_making');scPatch();
@@ -261,7 +267,8 @@ document.addEventListener('change',e=>{const el=e.target;if(!(el instanceof HTML
  if(el.dataset.flkIn!=null){const files=[...el.files];el.value='';if(files.length)flUploadMany(+el.dataset.flkIn,files);return}
  if(el.dataset.scIn){const files=[...el.files];el.value='';if(!files.length)return;const first=SC.pages.length;scAddImages(files).then(()=>{if(SC.pages.length===first)return scPaint();if(files.length===1){SC.cur=SC.pages.length-1;SC.view='crop';SC.opt.fromReview=false}else SC.view='pages';scPaint()})}});
 document.addEventListener('input',e=>{if(e.target.id==='fl_s_name')SC.name=e.target.value});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&SC.on&&!$('#dlg').classList.contains('on')){e.stopPropagation();A.fl_s_close()}},true);
+/* Esc closes the scanner (or its own sheet), never a dialog underneath it */
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||!SC.on)return;e.preventDefault();e.stopImmediatePropagation();if(!scSheetX())A.fl_s_close()},true);
 
 /* ---------- public API ---------- */
 window.MH.files={
@@ -283,7 +290,7 @@ register({key:'files',icon:'folder',core:false,defaultOn:false,order:95,
  .fl-bar{height:4px;border-radius:2px;background:var(--surface-highest);overflow:hidden;margin-top:6px;max-width:none}.fl-bar i{display:block;height:100%;background:var(--primary)}
  .fl-prev{padding-bottom:16px}.fl-img{display:block;max-width:100%;max-height:70vh;margin:0 auto;border-radius:8px}.fl-pdf{width:100%;height:70vh;border:0;border-radius:8px;background:var(--surface-c)}
  @media(max-width:599.98px){.fl-tag{display:none}.fl-row .fl-hit{padding-inline:8px}}
- body.fl-scan-on{overflow:hidden}.fl-scan{position:fixed;inset:0;z-index:39;display:flex;flex-direction:column;background:var(--surface);color:var(--on-surface);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+ body.fl-scan-on{overflow:hidden}.fl-sheet-scrim{position:absolute;inset:0;z-index:2;background:rgba(0,0,0,.32)}.fl-sheet{position:absolute;z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);width:min(400px,calc(100% - 32px));max-height:calc(100% - 48px);overflow:auto;border-radius:28px;background:var(--surface-low);color:var(--on-surface);display:flex;flex-direction:column;--dlg-bg:var(--surface-low)}.fl-sheet .dlg-head h2{margin:0;flex:1;padding-inline:8px}.fl-scan{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:var(--surface);color:var(--on-surface);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
  .fl-sbar{display:flex;align-items:center;gap:4px;min-height:64px;padding:0 12px 0 4px}.fl-sbar .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline:8px}
  .fl-cam{flex:1;min-height:0;background:#000;display:grid;place-items:center;overflow:hidden}.fl-cam video{width:100%;height:100%;object-fit:contain}.fl-nocam{color:#fff;display:grid;justify-items:center;gap:12px;padding:24px;text-align:center;max-width:420px}
  .fl-cbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;min-height:96px}.fl-cbar.fl-wrap{flex-wrap:wrap;min-height:72px}.fl-cbar .grow{flex:1}.fl-lbl{cursor:pointer}

@@ -326,7 +326,7 @@ module.exports = async function (t) {
   });
 
   await step('event page shows plan, files and workflow cards; results wizard updates stock', async () => {
-    const wf = await t.m('WfCreateWorkflow', { name: 'Outreach event debrief', description: '', module: 'dawah', entity: 'campaign', template: '' });
+    const wf = await t.m('WfCreateWorkflow', { sensitive: false, name: 'Outreach event debrief', description: '', module: 'dawah', entity: 'campaign', template: '' });
     if (!wf.ok) throw new Error('create workflow: ' + wf.error);
     const s0 = await t.m('WfAddStatus', { workflowId: wf.data.wfWorkflow_insert.id, name: 'To debrief', category: 'todo', position: 0, isStart: true, assignType: 'none', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
     if (!s0.ok) throw new Error('add status: ' + s0.error);

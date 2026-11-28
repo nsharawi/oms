@@ -184,7 +184,7 @@ module.exports = async function (t) {
     if (a.stage !== 'enrolled' || !a.contractSigned || !a.depositPaid) throw new Error('application not completed');
   });
   await t.step('UI: workflow and files cards on student, family, class and staff pages', async () => {
-    must(await t.m('WfCreateWorkflow', { name: 'Student support plan', description: '', module: 'education', entity: '', template: '' }), 'workflow');
+    must(await t.m('WfCreateWorkflow', { sensitive: false, name: 'Student support plan', description: '', module: 'education', entity: '', template: '' }), 'workflow');
     await t.page.reload(); await t.waitText(/Assalamu alaikum|Dashboard/); await t.go('education');
     await area('stu', /Directory/);
     await t.page.evaluate(() => { const b = [...document.querySelectorAll('#ed_stuList [data-act="ed_open"]')].find((x) => /Sara Saleh/.test(x.textContent)); b.click(); });
