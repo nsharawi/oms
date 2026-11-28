@@ -336,7 +336,7 @@ module.exports = async function (t) {
     await t.waitText(/Coroner hold · waiting for toxicology/);
     await t.waitText(/Waiting for doctor's signature/);
     deny(await t.m('FnSetHold', { orgId: t.otherOrgId, caseId, holdCoroner: false, holdWaitFor: '', flags: {} }), 'cross-org hold', /not found/);
-    must(await t.m('FnSetHold', { orgId: t.orgId, caseId, holdCoroner: false, holdWaitFor: '', flags: {} }), 'clear hold');
+    must(await t.m('FnSetHold', { orgId: t.orgId, caseId, holdCoroner: false, holdWaitFor: '', flags: { docWait: '' } }), 'clear hold');
     await click('[data-act="fn_ctab"][data-v="docs"]');
     await click('#main [data-act="fn_deliver"][data-k="decl"]');
     await t.waitText(/Declaration \(right to control disposition\)\s*Given/);
@@ -483,8 +483,8 @@ module.exports = async function (t) {
     const link = d.fnFamilyLinks.find((x) => x.funeralCase.id === hid);
     if (!link || JSON.stringify(link).includes(token) || JSON.stringify(link).includes(h)) throw new Error('token or hash exposed to staff list');
     if (new Date(link.expiresAt) < new Date(Date.now() + 2.5 * 86400e3)) throw new Error('expiry not set server-side: ' + link.expiresAt);
-    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId: hid, h, days: 30 }), 'link valid longer than 14 days');
-    deny(await t.m('FnCreateFamilyLink', { orgId: t.otherOrgId, caseId: hid, h, days: 3 }), 'cross-org link', /not found/);
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId: hid, h, days: 30, answers: '{}' }), 'link valid longer than 14 days');
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.otherOrgId, caseId: hid, h, days: 3, answers: '{}' }), 'cross-org link', /not found/);
     // the family, signed out
     await page.evaluate(async () => { const b = document.createElement('button'); b.dataset.act = 'signOut'; document.body.appendChild(b); b.click(); b.remove(); });
     await t.waitText(/Sign in/);
@@ -579,7 +579,7 @@ module.exports = async function (t) {
     deny(await t.m('FnAddPriceItem', { orgId: t.orgId, code: 'basic', name: 'X', priceCents: 1, unit: 'flat', descr: null }), 'FnAddPriceItem as viewer', /Manage access/);
     deny(await t.m('FnCheckItem', { orgId: t.orgId, caseId, listKey: 'rep', item: 'certs', note: null }), 'FnCheckItem as viewer', /Edit access/);
     deny(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5 as viewer', /Edit access/);
-    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId, h: 'b'.repeat(64), days: 3 }), 'family link as viewer', /Edit access/);
+    deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId, h: 'b'.repeat(64), days: 3, answers: '{}' }), 'family link as viewer', /Edit access/);
     deny(await t.m('FnAddAmendment', { orgId: t.orgId, caseId, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'amendment as viewer', /Edit access/);
     await t.go('funeral');
     await t.waitText(/Janazah announcements.*Amina Yusuf/);

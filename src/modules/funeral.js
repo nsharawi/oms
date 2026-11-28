@@ -351,7 +351,7 @@ const splitName=n=>{const a=String(n).trim().split(/\s+/);return a.length<2?[a[0
 function prefill(c,k){const nm=splitName(c.name.en),v=x=>c.v[x]??prefill(c,x);
  switch(k){case'f1':return nm[0];case'f2':return nm[1];case'f3':return nm[2];case'f4':return c.dob?ymd(c.dob):'';case'f5':return c.age!=null?String(c.age):'';case'f6':return c.g==='m'?'Male':'Female';
  case'f7':return ymd(c.dod);case'f8':return String(c.dod.getHours()).padStart(2,'0')+String(c.dod.getMinutes()).padStart(2,'0');case'f26':return c.nok.name.en+(c.nok.rel.en&&c.nok.rel.en!=='—'?', '+c.nok.rel.en:'');
- case'f39':return c.steps.burial.at?ymd(c.steps.burial.at):'';case'f40':return burialName(c,'en');case'f41':return 'Burial';case'f44':return c.fe.name;case'f45':return c.fe.lic;case'f105':return c.place.en==='—'?'':c.place.en;
+ case'f39':return c.steps.burial.at?ymd(c.steps.burial.at):'';case'f40':return burialName(c,'en');case'f41':return 'Burial';case'f44':return c.fe.name;case'f45':return c.fe.lic;case'f105':return c.place.en==='—'?'':c.place.en;case'f106':return cityFromAddr((W5.fac.find(f=>f.name===c.place.en)||{}).address||(c.fc&&c.fc.addr)||'');
  case'p1a':return v('f1');case'p1b':return v('f2');case'p1c':return v('f3');case'p2':return v('f6');case'p3':return v('f4');case'p4':return v('f7');case'p6a':return v('f106');case'p6b':return v('f104');
  case'p7a':return c.nok.name.en;case'p7b':return c.nok.rel.en==='—'?'':c.nok.rel.en;case'p7c':return v('f27');case'p8a':return c.fd.name&&c.fe.name?c.fd.name+', '+c.fe.name+(c.fe.addr?', '+c.fe.addr:''):'';case'p8b':return c.fd.lic;
  case'p11':return 'A. Burial or scattering in a cemetery (includes entombment)';case'p12a':return burialName(c,'en');}
@@ -1223,7 +1223,7 @@ function fcWizard(){return MH.wizard({id:'funeral.fc',title:t('fn_fcT'),finishLa
  initial:{cn:'',cp:'',cr:'',price:false,name:'',g:'m',dob:'',fac:'',dod:isoDay(nowD()),tod:'',age:'',pt:'hosp',place:'',pron:'',hospice:false,cor:'unknown',rel:'pending',addr:'',fcon:'',fph:'',ready:'',lbs:'',stairs:false,notes:'',by:st.lastBy||'',at:loc16(nowD())},
  steps:[
  {id:'caller',title:t('fn_wsKin'),sub:t('fn_fcPriceRule'),
-  render:(v,e)=>say(1,t('fn_fcS1',{org:orgName()}))+F({id:'fn_wCn',label:t('fn_fcCaller'),value:v.cn,err:e.cn,autofocus:true,attrs:'autocomplete="off"'})
+  render:(v,e)=>say(1,t('fn_fcS1',{org:orgName()}))+F({id:'fn_wCn',label:t('fn_fcCaller'),value:v.cn,err:e.cn,autofocus:true,attrs:'autocomplete="off" list="fn_kinList"'})+`<datalist id="fn_kinList">${pastKin().map(k=>`<option value="${esc(k.name)}">`).join('')}</datalist>`
    +`<div class="row2">${F({id:'fn_wCp',label:t('fn_phone'),kind:'tel',value:v.cp,err:e.cp,dir:'ltr',help:t('fn_wPhoneHelp')})}${F({id:'fn_wCr',label:t('fn_relation'),kind:'select',options:kinOpts(v.cr),value:v.cr,err:e.cr})}</div>`
    +sw('fn_wPrice',v.price,t('fn_fcPriceQ'),t('fn_fcPriceHelp')),
   read:()=>({cn:V('fn_wCn'),cp:V('fn_wCp'),cr:V('fn_wCr'),price:V('fn_wPrice')}),
@@ -1234,7 +1234,7 @@ function fcWizard(){return MH.wizard({id:'funeral.fc',title:t('fn_fcT'),finishLa
    +seg('fn_wG',t('fn_gender'),[['m',t('fn_male')],['f',t('fn_female')]],v.g)
    +`<div class="row2">${F({id:'fn_wDod',label:t('fn_dod'),kind:'date',value:v.dod,err:e.dod,attrs:`max="${isoDay(nowD())}"`})}${F({id:'fn_wTod',label:t('fn_tod'),kind:'time',value:v.tod,help:t('fn_todHelp'),optional:true})}</div>
    <div class="row2">${F({id:'fn_wDob',label:t('fn_dob'),kind:'date',value:v.dob,optional:true,attrs:`max="${isoDay(nowD())}"`})}${F({id:'fn_wAge',label:t('fn_age'),kind:'number',value:v.age,err:e.age,optional:true,help:t('fn_dobAge'),attrs:'min="0" max="120" inputmode="numeric"'})}</div>`
-   +F({id:'fn_wFac',label:t('fn_wFac'),kind:'select',options:[['',t('fn_choose')],...W5.fac.map(f=>[f.id,f.name])],value:v.fac,optional:true,help:t('fn_wFacHelp')})
+   +F({id:'fn_wFac',label:t('fn_wFac'),kind:'select',options:[['',t('fn_choose')],...facByUse().map(f=>[f.id,f.name])],value:v.fac,optional:true,help:t('fn_wFacHelp')})
    +`<div class="row2">${F({id:'fn_wPt',label:t('fn_placeType'),kind:'select',options:PT(),value:v.pt})}${F({id:'fn_wPlace',label:t('fn_placeName'),value:v.place,optional:true})}</div>`,
   read:()=>{const r={name:V('fn_wName'),g:V('fn_wG')||'m',dob:V('fn_wDob'),fac:V('fn_wFac'),dod:V('fn_wDod'),tod:V('fn_wTod'),age:V('fn_wAge'),pt:V('fn_wPt'),place:V('fn_wPlace')};const a=ageFrom(r.dob,r.dod);if(a)r.age=a;const f=facOf(r.fac);if(f&&!r.place)r.place=f.name;return r},
   validate:v=>{const e={};if(!v.name)e.name=t('fn_err_name');if(v.dob&&v.dod&&v.dob>v.dod)e.dob=t('fn_err_date');if(v.age!==''&&(!(+v.age>=0&&+v.age<=120)||!Number.isInteger(+v.age)))e.age=t('fn_err_age');if(!v.dod||v.dod>isoDay(nowD()))e.dod=t('fn_err_dod');return e},
@@ -1296,7 +1296,7 @@ function arrWizard(){const c=cur(),a=c.arr;
 
 /* --- 3. California paperwork, in legal order: coroner → certifier → funeral director → who decides → certificate → permit --- */
 function paperWizard(){const c=cur(),S=c.steps;
- const init={cor:c.cor||'unknown',med:loc16(c.medAt),dob:c.dob?isoDay(c.dob):'',fe:c.fe.name,fel:c.fe.lic,fd:c.fd.name,fdl:c.fd.lic,rn:c.rtc.name,rr:c.rtc.rel,rc:c.rtc.cat||0,
+ const lf=c.fe.name||c.fd.name?{}:lastFd();const init={cor:c.cor||'unknown',med:loc16(c.medAt),dob:c.dob?isoDay(c.dob):'',fe:c.fe.name||lf.fe||'',fel:c.fe.lic||lf.fel||'',fd:c.fd.name||lf.fd||'',fdl:c.fd.lic||lf.fdl||'',rn:c.rtc.name,rr:c.rtc.rel,rc:c.rtc.cat||0,
   dc:S.dc.at?'done':'no',dcBy:S.dc.by||st.lastBy||'',pm:S.permit.at?'done':'no',pmBy:S.permit.by||S.dc.by||st.lastBy||''};
  const FILED=()=>[['no',t('fn_wpNo')],['yes',t('fn_wpYes')]],GOT=()=>[['no',t('fn_wpNo')],['yes',t('fn_wpYesP')]];
  const doneInfo=k=>kv('check_circle',t('fn_fDone'),esc(t('fn_wpAlready',{d:dt(S[k].at),n:S[k].by||'—'})));
@@ -1461,6 +1461,13 @@ RULES.push(
   t:P('Fetal death registration starts at 20 weeks','تسجيل وفاة الجنين يبدأ من 20 أسبوعًا'),m:P('A fetal death at or beyond the 20th week of gestation must be registered within 8 calendar days and before disposition. Under 20 weeks this registration does not apply.','يجب تسجيل وفاة الجنين عند الأسبوع العشرين من الحمل أو بعده خلال 8 أيام تقويمية وقبل التصرّف فيه. ولا ينطبق هذا التسجيل قبل 20 أسبوعًا.')},
  {id:'r_fet2',cite:'Cal. Health & Safety Code §7054.3',url:LEG(['HSC','7054.3']),chk:'https://codes.findlaw.com/ca/health-and-safety-code/hsc-sect-7054-3/',verify:true,
   t:P('Under 20 weeks: burial or incineration','قبل 20 أسبوعًا: الدفن أو الحرق'),m:P('A recognizable fetus under 20 weeks that is not buried must be incinerated. Ask the local registrar and the cemetery what paperwork they need for a burial.','الجنين المميَّز قبل 20 أسبوعًا إن لم يُدفن وجب حرقه. اسأل المسجّل المحلي والمقبرة عن الأوراق المطلوبة للدفن.')});
+/* ---- auto-fill helpers: ZIP → city (static ZIP dataset), repeat families, remembered choices ---- */
+const tcase=s_=>String(s_).toLowerCase().replace(/\b\w/g,m=>m.toUpperCase());
+function zipCity(z){const d=DATA.zip;if(d.s!=='ok'){load('zip');return null}const m=new RegExp('(?:^|;)'+z+',[^,;]*,[^,;]*,(\\d+)').exec(d.j.rows);if(!m)return null;const [city,state]=d.j.cities[+m[1]].split('|');return {city:tcase(city),state}}
+const cityFromAddr=a=>{const m=/\b(\d{5})(?:-\d{4})?\b/.exec(a||'');const r=m&&zipCity(m[1]);return r?r.city:''};
+const pastKin=()=>{const seen={},out=[];for(const c of st.cases){const n=c.nok.name.en;if(n&&n!=='—'&&!seen[n]){seen[n]=1;out.push({name:n,phone:c.nok.phone,rel:c.nok.rel.en==='—'?'':c.nok.rel.en})}}return out};
+const facByUse=()=>{const n={};for(const c of st.cases)n[c.place.en]=(n[c.place.en]||0)+1;return W5.fac.slice().sort((a,b)=>(n[b.name]||0)-(n[a.name]||0)||a.name.localeCompare(b.name))};
+const lastFd=()=>{const c=st.cases.find(x=>x.fd.name||x.fe.name);return c?{fe:c.fe.name,fel:c.fe.lic,fd:c.fd.name,fdl:c.fd.lic}:{}};
 /* ---- facilities directory ---- */
 function facTab(){const add=`<button class="btn tonal has-icon st" data-act="fn_facAdd">${ms('add_business')}${t('fn_facAdd')}</button>`;
  if(!W5.fac.length)return MH.emptyView('local_hospital',t('fn_facEmpty'),t('fn_facEmptySub'),add);
@@ -1618,7 +1625,7 @@ const A5={
  fn_facSave:async(d,el)=>{const v={name:V('fn_faName'),kind:V('fn_faKind'),addr:V('fn_faAddr'),phone:V('fn_faPhone')},e={};if(v.name.length<2)e.name=t('fn_err_name');if(v.addr.length<5)e.addr=t('fn_err_addr');if(e.name||e.addr)return facDlg(e,v);
   await mut('FnAddFacility',{name:v.name,kind:v.kind,address:v.addr,phone:v.phone},{btn:el,close:'own',success:t('fn_facSaved'),icon:'local_hospital'})},
  fn_facDel:async(d,el)=>{const f=facOf(d.id);if(f)await mut('FnDeleteFacility',{id:f.id},{btn:el,success:t('fn_facDeleted')})},
- fn_edrs:()=>{const c=cur();if(!c)return;if(signed(c))return snack(t('fn_wsLocked'),'lock');edrsWizard().open()},
+ fn_edrs:()=>{const c=cur();if(!c)return;load('zip');if(signed(c))return snack(t('fn_wsLocked'),'lock');edrsWizard().open()},
  fn_edrsSign:()=>{openDlg(head(t('fn_edrsSignBtn'))+`<div class="dlg-body"><p class="t-body-m" style="margin:0">${t('fn_edrsSignQ')}</p></div>${foot(`<button class="btn filled has-icon st" data-act="fn_edrsSignGo">${ms('lock')}${t('fn_edrsSignBtn')}</button>`)}`)},
  fn_edrsSignGo:async(d,el)=>{await mut('FnEdrsSigned',{caseId:cur().id},{btn:el,close:'own',success:t('fn_edrsSignedSnack'),icon:'lock'})},
  fn_amend:()=>amendDlg(),
@@ -1883,6 +1890,8 @@ body.fn-printing #dlg .dlg-head,body.fn-printing #dlg .dlg-foot,body.fn-printing
   if(id.startsWith('fn_c_')||id==='fn_cFund'){const s=$('#fn_cSum');if(s)s.innerHTML=costSum(costVals());return true}
   return id.startsWith('fn_')},
  onChange(e){const id=e.target.id||'';
+  if(id==='fn_wCn'){const k=pastKin().find(x=>x.name===e.target.value),ph=document.getElementById('fn_wCp'),rl=document.getElementById('fn_wCr');if(k){if(ph&&!ph.value)ph.value=k.phone||'';if(rl&&!rl.value&&k.rel)rl.value=k.rel}return true}
+  if(id==='fn_e_f23'){const r=zipCity(e.target.value.slice(0,5)),ci=document.getElementById('fn_e_f21'),stt=document.getElementById('fn_e_f25');if(r){if(ci&&!ci.value)ci.value=r.city;if(stt&&!stt.value&&r.state==='CA')stt.value='California'}return true}
   if(id==='fn_wFac'){const f=facOf(e.target.value),p=document.getElementById('fn_wPlace'),pt=document.getElementById('fn_wPt');if(f&&p)p.value=f.name;if(f&&pt)pt.value=f.kind==='hosp'?'hosp':f.kind==='other'?'other':'care';return true}
   if(id==='fn_wDob'||id==='fn_wDod'){const a=ageFrom(V('fn_wDob'),V('fn_wDod')),g=document.getElementById('fn_wAge');if(a&&g)g.value=a;return true}
   if(id==='fn_rel'){const c=cur();if(c)mut('FnSetRelease',{caseId:c.id,releaseStatus:e.target.value},{success:t('fn_relSaved')});return true}
