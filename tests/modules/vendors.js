@@ -16,6 +16,13 @@ module.exports = async function (t) {
   const must = async (op, vars) => { const r = await t.m(op, vars); if (!r.ok) throw new Error(op + ': ' + r.error); return r.data; };
   const pad = (n) => String(n).padStart(2, '0');
   const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  // Signing out clears the remembered organization, so pick the test organization again after signing back in.
+  const asAdmin = async () => {
+    await t.signInAs(t.admin.email, t.admin.password);
+    await t.waitText(/Assalamu alaikum/);
+    await page.evaluate((id) => { try { localStorage.setItem('oms-org', id); } catch (e) {} }, t.orgId);
+    await page.reload(); await t.waitText(/Assalamu alaikum/);
+  };
   let vendorId, v2, v3, blockedId, req1, req2, orderId;
 
   await step('empty states for a new organization', async () => {
@@ -178,8 +185,7 @@ module.exports = async function (t) {
   });
 
   await step('issue the purchase order with the next PO number, receive partly then fully', async () => {
-    await t.signInAs(t.admin.email, t.admin.password);
-    await t.waitText(/Assalamu alaikum/);
+    await asAdmin();
     await t.go('vendors'); await tab('req');
     await t.waitText(/Folding tables for the hall/);
     await act('vn_req', { id: req1 });
