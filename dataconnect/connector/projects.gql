@@ -6,17 +6,17 @@
 query PjData($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "projects"}) @redact
     @check(expr: "this != null", message: "You do not have access to Projects") { level }
-  pjProjects(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) { id name kind status health owner sponsor startOn targetOn summary createdAt updatedAt }
-  pjPhases(where: {orgId: {eq: $orgId}}, orderBy: [{sort: ASC}, {createdAt: ASC}]) { id name kind status sort startOn endOn project { id } }
-  pjTasks(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id title status priority assignee dueOn notes completedAt createdAt project { id } phase { id } }
-  pjCheckItems(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id text done task { id } }
-  pjBudgetLines(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id category budgetCents committedCents spentCents note project { id } }
-  pjFundings(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id source kind pledgedCents receivedCents campaignName note project { id } }
-  pjRisks(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) { id kind title likelihood impact status owner responsePlan reviewOn createdAt project { id } }
-  pjDecisions(where: {orgId: {eq: $orgId}}, orderBy: [{decidedOn: DESC}, {createdAt: DESC}]) { id title decidedOn decidedBy rationale project { id } }
+  pjProjects(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id name kind status health owner sponsor startOn targetOn summary createdAt updatedAt }
+  pjPhases(where: {orgId: {eq: $orgId}}, orderBy: [{sort: ASC}, {createdAt: ASC}], limit: 5000) { id name kind status sort startOn endOn project { id } }
+  pjTasks(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id title status priority assignee dueOn notes completedAt createdAt project { id } phase { id } }
+  pjCheckItems(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id text done task { id } }
+  pjBudgetLines(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id category budgetCents committedCents spentCents note project { id } }
+  pjFundings(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id source kind pledgedCents receivedCents campaignName note project { id } }
+  pjRisks(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id kind title likelihood impact status owner responsePlan reviewOn createdAt project { id } }
+  pjDecisions(where: {orgId: {eq: $orgId}}, orderBy: [{decidedOn: DESC}, {createdAt: DESC}], limit: 5000) { id title decidedOn decidedBy rationale project { id } }
   pjUpdates(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 500) { id health summary nextSteps blockers authorEmail createdAt project { id } }
-  pjPermits(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id permitType agency refNumber status submittedOn approvedOn expiresOn note project { id } }
-  pjInspections(where: {orgId: {eq: $orgId}}, orderBy: [{scheduledOn: ASC}, {createdAt: ASC}]) { id inspType scheduledOn result inspector note project { id } permit { id } }
+  pjPermits(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id permitType agency refNumber status submittedOn approvedOn expiresOn note project { id } }
+  pjInspections(where: {orgId: {eq: $orgId}}, orderBy: [{scheduledOn: ASC}, {createdAt: ASC}], limit: 5000) { id inspType scheduledOn result inspector note project { id } permit { id } }
 }
 
 mutation PjCreateProject($orgId: UUID!, $name: String!, $kind: String!, $status: String!, $owner: String, $sponsor: String, $startOn: Date, $targetOn: Date, $summary: String) @auth(expr: "size(vars.name) >= 3 && size(vars.name) <= 120 && vars.kind in ['capital', 'program', 'other'] && vars.status in ['planned', 'active', 'onhold', 'done'] && (!has(vars.owner) || vars.owner == null || size(vars.owner) <= 120) && (!has(vars.sponsor) || vars.sponsor == null || size(vars.sponsor) <= 120) && (!has(vars.summary) || vars.summary == null || size(vars.summary) <= 2000)") @transaction {
@@ -68,7 +68,7 @@ mutation PjUpdateProject($orgId: UUID!, $id: UUID!, $name: String!, $kind: Strin
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjProject_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, kind: $kind, status: $status, owner: $owner, sponsor: $sponsor, startOn: $startOn, targetOn: $targetOn, summary: $summary, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "project.update", entity: "project", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -80,7 +80,7 @@ mutation PjDeleteProject($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjProjects(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjCheckItem_deleteMany(where: {projectId: {eq: $id}, orgId: {eq: $orgId}})
   pjInspection_deleteMany(where: {projectId: {eq: $id}, orgId: {eq: $orgId}})
@@ -102,7 +102,7 @@ mutation PjAddPhase($orgId: UUID!, $projectId: UUID!, $name: String!, $kind: Str
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjPhase_insert(data: {orgId: $orgId, projectId: $projectId, name: $name, kind: $kind, status: $status, sort: $sort, startOn: $startOn, endOn: $endOn})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "phase.create", entity: "phase", entityId_expr: "string(response.pjPhase_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -114,7 +114,7 @@ mutation PjUpdatePhase($orgId: UUID!, $id: UUID!, $name: String!, $kind: String!
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjPhases(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This phase was not found in your organization") { id }
+    pjPhases(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This phase was not found in your organization") { id }
   }
   pjPhase_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, kind: $kind, status: $status, sort: $sort, startOn: $startOn, endOn: $endOn, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "phase.update", entity: "phase", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -126,7 +126,7 @@ mutation PjDeletePhase($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjPhases(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This phase was not found in your organization") { id }
+    pjPhases(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This phase was not found in your organization") { id }
   }
   pjTask_updateMany(where: {phaseId: {eq: $id}, orgId: {eq: $orgId}}, data: {phaseId: null, updatedAt_expr: "request.time"})
   pjPhase_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
@@ -139,8 +139,8 @@ mutation PjAddTask($orgId: UUID!, $projectId: UUID!, $status: String!, $phaseId:
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
-    pjPhases(where: {id: {eq: $phaseId}, orgId: {eq: $orgId}, projectId: {eq: $projectId}}) @check(expr: "!has(vars.phaseId) || vars.phaseId == null || this.size() == 1", message: "Choose a phase from this project") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjPhases(where: {id: {eq: $phaseId}, orgId: {eq: $orgId}, projectId: {eq: $projectId}}, limit: 5000) @check(expr: "!has(vars.phaseId) || vars.phaseId == null || this.size() == 1", message: "Choose a phase from this project") { id }
   }
   pjTask_insert(data: {orgId: $orgId, projectId: $projectId, status: $status, phaseId: $phaseId, title: $title, priority: $priority, assignee: $assignee, dueOn: $dueOn, notes: $notes})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "task.create", entity: "task", entityId_expr: "string(response.pjTask_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -152,8 +152,8 @@ mutation PjUpdateTask($orgId: UUID!, $id: UUID!, $projectId: UUID!, $phaseId: UU
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}, projectId: {eq: $projectId}}) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id }
-    pjPhases(where: {id: {eq: $phaseId}, orgId: {eq: $orgId}, projectId: {eq: $projectId}}) @check(expr: "!has(vars.phaseId) || vars.phaseId == null || this.size() == 1", message: "Choose a phase from this project") { id }
+    pjTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}, projectId: {eq: $projectId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id }
+    pjPhases(where: {id: {eq: $phaseId}, orgId: {eq: $orgId}, projectId: {eq: $projectId}}, limit: 5000) @check(expr: "!has(vars.phaseId) || vars.phaseId == null || this.size() == 1", message: "Choose a phase from this project") { id }
   }
   pjTask_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {phaseId: $phaseId, title: $title, priority: $priority, assignee: $assignee, dueOn: $dueOn, notes: $notes, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "task.update", entity: "task", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -165,7 +165,7 @@ mutation PjSetTaskStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id }
+    pjTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id }
   }
   pjTask_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, completedAt: null, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "task.status", entity: "task", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
@@ -177,7 +177,7 @@ mutation PjCompleteTask($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id }
+    pjTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id }
   }
   pjTask_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "done", completedAt_expr: "request.time", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "task.complete", entity: "task", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -189,7 +189,7 @@ mutation PjDeleteTask($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id }
+    pjTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id }
   }
   pjCheckItem_deleteMany(where: {taskId: {eq: $id}, orgId: {eq: $orgId}})
   pjTask_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
@@ -202,7 +202,7 @@ mutation PjAddCheckItem($orgId: UUID!, $taskId: UUID!, $text: String!) @auth(exp
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjTasks(where: {id: {eq: $taskId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id project { id } }
+    pjTasks(where: {id: {eq: $taskId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This task was not found in your organization") { id project { id } }
   }
   pjCheckItem_insert(data: {orgId: $orgId, taskId: $taskId, projectId_expr: "response.query.pjTasks[0].project.id", text: $text, done: false})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "checkitem.create", entity: "task", entityId_expr: "string(vars.taskId)", summary: $text, actorEmail_expr: "auth.token.email"})
@@ -214,7 +214,7 @@ mutation PjSetCheckItem($orgId: UUID!, $id: UUID!, $done: Boolean!) @auth(level:
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjCheckItems(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist item was not found in your organization") { id }
+    pjCheckItems(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This checklist item was not found in your organization") { id }
   }
   pjCheckItem_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {done: $done, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "checkitem.set", entity: "checkitem", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -226,7 +226,7 @@ mutation PjDeleteCheckItem($orgId: UUID!, $id: UUID!) @auth(level: USER) @transa
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjCheckItems(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist item was not found in your organization") { id }
+    pjCheckItems(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This checklist item was not found in your organization") { id }
   }
   pjCheckItem_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "checkitem.delete", entity: "checkitem", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -238,7 +238,7 @@ mutation PjAddBudgetLine($orgId: UUID!, $projectId: UUID!, $category: String!, $
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjBudgetLine_insert(data: {orgId: $orgId, projectId: $projectId, category: $category, budgetCents: $budgetCents, committedCents: $committedCents, spentCents: $spentCents, note: $note})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "budgetline.create", entity: "budgetline", entityId_expr: "string(response.pjBudgetLine_insert.id)", summary: $category, actorEmail_expr: "auth.token.email"})
@@ -250,7 +250,7 @@ mutation PjUpdateBudgetLine($orgId: UUID!, $id: UUID!, $category: String!, $comm
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjBudgetLines(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budgetline was not found in your organization") { id }
+    pjBudgetLines(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budgetline was not found in your organization") { id }
   }
   pjBudgetLine_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {category: $category, committedCents: $committedCents, spentCents: $spentCents, note: $note, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "budgetline.update", entity: "budgetline", entityId_expr: "string(vars.id)", summary: $category, actorEmail_expr: "auth.token.email"})
@@ -262,7 +262,7 @@ mutation PjDeleteBudgetLine($orgId: UUID!, $id: UUID!) @auth(level: USER) @trans
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjBudgetLines(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budgetline was not found in your organization") { id }
+    pjBudgetLines(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budgetline was not found in your organization") { id }
   }
   pjBudgetLine_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "budgetline.delete", entity: "budgetline", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -274,7 +274,7 @@ mutation PjSetBudgetAmount($orgId: UUID!, $id: UUID!, $budgetCents: Int!) @auth(
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjBudgetLines(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budget line was not found in your organization") { id }
+    pjBudgetLines(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budget line was not found in your organization") { id }
   }
   pjBudgetLine_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {budgetCents: $budgetCents, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "budgetline.rebaseline", entity: "budgetline", entityId_expr: "string(vars.id)", summary_expr: "string(vars.budgetCents)", actorEmail_expr: "auth.token.email"})
@@ -286,7 +286,7 @@ mutation PjAddFunding($orgId: UUID!, $projectId: UUID!, $source: String!, $kind:
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjFunding_insert(data: {orgId: $orgId, projectId: $projectId, source: $source, kind: $kind, pledgedCents: $pledgedCents, receivedCents: $receivedCents, campaignName: $campaignName, note: $note})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "funding.create", entity: "funding", entityId_expr: "string(response.pjFunding_insert.id)", summary: $source, actorEmail_expr: "auth.token.email"})
@@ -298,7 +298,7 @@ mutation PjUpdateFunding($orgId: UUID!, $id: UUID!, $source: String!, $kind: Str
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjFundings(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funding was not found in your organization") { id }
+    pjFundings(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This funding was not found in your organization") { id }
   }
   pjFunding_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {source: $source, kind: $kind, pledgedCents: $pledgedCents, receivedCents: $receivedCents, campaignName: $campaignName, note: $note, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "funding.update", entity: "funding", entityId_expr: "string(vars.id)", summary: $source, actorEmail_expr: "auth.token.email"})
@@ -310,7 +310,7 @@ mutation PjDeleteFunding($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjFundings(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This funding was not found in your organization") { id }
+    pjFundings(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This funding was not found in your organization") { id }
   }
   pjFunding_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "funding.delete", entity: "funding", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -322,7 +322,7 @@ mutation PjAddRisk($orgId: UUID!, $projectId: UUID!, $kind: String!, $title: Str
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjRisk_insert(data: {orgId: $orgId, projectId: $projectId, kind: $kind, title: $title, likelihood: $likelihood, impact: $impact, status: $status, owner: $owner, responsePlan: $responsePlan, reviewOn: $reviewOn})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "risk.create", entity: "risk", entityId_expr: "string(response.pjRisk_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -334,7 +334,7 @@ mutation PjUpdateRisk($orgId: UUID!, $id: UUID!, $kind: String!, $title: String!
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjRisks(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This risk was not found in your organization") { id }
+    pjRisks(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This risk was not found in your organization") { id }
   }
   pjRisk_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {kind: $kind, title: $title, likelihood: $likelihood, impact: $impact, status: $status, owner: $owner, responsePlan: $responsePlan, reviewOn: $reviewOn, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "risk.update", entity: "risk", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -346,7 +346,7 @@ mutation PjDeleteRisk($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjRisks(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This risk was not found in your organization") { id }
+    pjRisks(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This risk was not found in your organization") { id }
   }
   pjRisk_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "risk.delete", entity: "risk", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -358,7 +358,7 @@ mutation PjAddDecision($orgId: UUID!, $projectId: UUID!, $title: String!, $decid
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjDecision_insert(data: {orgId: $orgId, projectId: $projectId, title: $title, decidedOn: $decidedOn, decidedBy: $decidedBy, rationale: $rationale})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "decision.create", entity: "decision", entityId_expr: "string(response.pjDecision_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -370,7 +370,7 @@ mutation PjUpdateDecision($orgId: UUID!, $id: UUID!, $title: String!, $decidedOn
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjDecisions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This decision was not found in your organization") { id }
+    pjDecisions(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This decision was not found in your organization") { id }
   }
   pjDecision_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, decidedOn: $decidedOn, decidedBy: $decidedBy, rationale: $rationale, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "decision.update", entity: "decision", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -382,7 +382,7 @@ mutation PjDeleteDecision($orgId: UUID!, $id: UUID!) @auth(level: USER) @transac
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjDecisions(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This decision was not found in your organization") { id }
+    pjDecisions(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This decision was not found in your organization") { id }
   }
   pjDecision_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "decision.delete", entity: "decision", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -394,7 +394,7 @@ mutation PjPostUpdate($orgId: UUID!, $projectId: UUID!, $health: String!, $summa
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjUpdate_insert(data: {orgId: $orgId, projectId: $projectId, health: $health, summary: $summary, nextSteps: $nextSteps, blockers: $blockers, authorEmail_expr: "auth.token.email"})
   pjProject_update(first: {where: {id: {eq: $projectId}, orgId: {eq: $orgId}}}, data: {health: $health, updatedAt_expr: "request.time"})
@@ -407,7 +407,7 @@ mutation PjDeleteUpdate($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjUpdates(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This status update was not found in your organization") { id }
+    pjUpdates(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This status update was not found in your organization") { id }
   }
   pjUpdate_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "update.delete", entity: "update", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -419,7 +419,7 @@ mutation PjAddPermit($orgId: UUID!, $projectId: UUID!, $permitType: String!, $ag
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
   }
   pjPermit_insert(data: {orgId: $orgId, projectId: $projectId, permitType: $permitType, agency: $agency, refNumber: $refNumber, status: $status, submittedOn: $submittedOn, approvedOn: $approvedOn, expiresOn: $expiresOn, note: $note})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "permit.create", entity: "permit", entityId_expr: "string(response.pjPermit_insert.id)", summary: $permitType, actorEmail_expr: "auth.token.email"})
@@ -431,7 +431,7 @@ mutation PjUpdatePermit($orgId: UUID!, $id: UUID!, $permitType: String!, $agency
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjPermits(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This permit was not found in your organization") { id }
+    pjPermits(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This permit was not found in your organization") { id }
   }
   pjPermit_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {permitType: $permitType, agency: $agency, refNumber: $refNumber, status: $status, submittedOn: $submittedOn, approvedOn: $approvedOn, expiresOn: $expiresOn, note: $note, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "permit.update", entity: "permit", entityId_expr: "string(vars.id)", summary: $permitType, actorEmail_expr: "auth.token.email"})
@@ -443,7 +443,7 @@ mutation PjDeletePermit($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjPermits(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This permit was not found in your organization") { id }
+    pjPermits(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This permit was not found in your organization") { id }
   }
   pjInspection_updateMany(where: {permitId: {eq: $id}, orgId: {eq: $orgId}}, data: {permitId: null, updatedAt_expr: "request.time"})
   pjPermit_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
@@ -456,8 +456,8 @@ mutation PjAddInspection($orgId: UUID!, $projectId: UUID!, $permitId: UUID, $ins
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
-    pjPermits(where: {id: {eq: $permitId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.permitId) || vars.permitId == null || this.size() == 1", message: "Choose a permit from this project") { id }
+    pjProjects(where: {id: {eq: $projectId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This project was not found in your organization") { id }
+    pjPermits(where: {id: {eq: $permitId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "!has(vars.permitId) || vars.permitId == null || this.size() == 1", message: "Choose a permit from this project") { id }
   }
   pjInspection_insert(data: {orgId: $orgId, projectId: $projectId, permitId: $permitId, inspType: $inspType, scheduledOn: $scheduledOn, result: $result, inspector: $inspector, note: $note})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "inspection.create", entity: "inspection", entityId_expr: "string(response.pjInspection_insert.id)", summary: $inspType, actorEmail_expr: "auth.token.email"})
@@ -469,8 +469,8 @@ mutation PjUpdateInspection($orgId: UUID!, $id: UUID!, $permitId: UUID, $inspTyp
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Projects")
     }
-    pjInspections(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This inspection was not found in your organization") { id }
-    pjPermits(where: {id: {eq: $permitId}, orgId: {eq: $orgId}}) @check(expr: "!has(vars.permitId) || vars.permitId == null || this.size() == 1", message: "Choose a permit from this project") { id }
+    pjInspections(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This inspection was not found in your organization") { id }
+    pjPermits(where: {id: {eq: $permitId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "!has(vars.permitId) || vars.permitId == null || this.size() == 1", message: "Choose a permit from this project") { id }
   }
   pjInspection_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {permitId: $permitId, inspType: $inspType, scheduledOn: $scheduledOn, result: $result, inspector: $inspector, note: $note, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "inspection.update", entity: "inspection", entityId_expr: "string(vars.id)", summary: $inspType, actorEmail_expr: "auth.token.email"})
@@ -482,7 +482,7 @@ mutation PjDeleteInspection($orgId: UUID!, $id: UUID!) @auth(level: USER) @trans
       @check(expr: "this != null", message: "You do not have access to Projects") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Projects to do this")
     }
-    pjInspections(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This inspection was not found in your organization") { id }
+    pjInspections(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This inspection was not found in your organization") { id }
   }
   pjInspection_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "projects", action: "inspection.delete", entity: "inspection", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})

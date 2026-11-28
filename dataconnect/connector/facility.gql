@@ -162,7 +162,7 @@ mutation FcCompleteWorkOrder($orgId: UUID!, $id: UUID!, $signedBy: String!, $sig
       @check(expr: "this != null", message: "You do not have access to Facility") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Facility to make changes")
     }
-    fcWoSteps(where: {wo: {id: {eq: $id}}, orgId: {eq: $orgId}, done: {eq: false}}) @check(expr: "this.size() == 0", message: "Finish the checklist before signing off") { id }
+    fcWoSteps(where: {wo: {id: {eq: $id}}, orgId: {eq: $orgId}, done: {eq: false}}, limit: 5000) @check(expr: "this.size() == 0", message: "Finish the checklist before signing off") { id }
   }
   fcWorkOrder_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "done", doneOn: $doneOn, signedBy: $signedBy, signNote: $signNote, updatedAt_expr: "request.time"})
     @check(expr: "this != null", message: "This work order was not found in your organization")

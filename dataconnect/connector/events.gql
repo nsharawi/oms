@@ -7,15 +7,15 @@
 query EvListEvents($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
     @check(expr: "this != null", message: "You do not have access to Events") { level }
-  evEvents(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}]) {
+  evEvents(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}], limit: 5000) {
     id title category startsAt endsAt repeatWeekly location host description seating status updatedAt
-    ticketTypes: evTicketTypes_on_event(orderBy: [{sortOrder: ASC}]) { id name priceCents capacity sortOrder }
+    ticketTypes: evTicketTypes_on_event(orderBy: [{sortOrder: ASC}], limit: 5000) { id name priceCents capacity sortOrder }
   }
   # Ticket counts only (no names): one row per ticket line of an active registration
-  evRegItems(where: {orgId: {eq: $orgId}, registration: {status: {eq: "registered"}}}) {
+  evRegItems(where: {orgId: {eq: $orgId}, registration: {status: {eq: "registered"}}}, limit: 5000) {
     quantity event { id } ticketType { id } registration { sessionDate }
   }
-  evWaitlists(where: {orgId: {eq: $orgId}, status: {eq: "waiting"}}) { id quantity sessionDate event { id } }
+  evWaitlists(where: {orgId: {eq: $orgId}, status: {eq: "waiting"}}, limit: 5000) { id quantity sessionDate event { id } }
 }
 
 query EvAttendees($orgId: UUID!, $eventId: UUID!) @auth(level: USER) {
@@ -23,14 +23,14 @@ query EvAttendees($orgId: UUID!, $eventId: UUID!) @auth(level: USER) {
     @check(expr: "this != null", message: "You do not have access to Events") {
     level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to see attendees")
   }
-  evRegistrations(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{createdAt: DESC}]) {
+  evRegistrations(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{createdAt: DESC}], limit: 5000) {
     id name email phone section status checkedIn checkedInAt paidAt paidMethod sessionDate createdAt
-    evRegItems_on_registration { quantity ticketType { id name priceCents } }
+    evRegItems_on_registration(limit: 5000) { quantity ticketType { id name priceCents } }
   }
-  evWaitlists(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}, status: {eq: "waiting"}}, orderBy: [{createdAt: ASC}]) {
+  evWaitlists(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}, status: {eq: "waiting"}}, orderBy: [{createdAt: ASC}], limit: 5000) {
     id name email quantity sessionDate ownerUid createdAt
   }
-  evMessages(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{createdAt: DESC}]) {
+  evMessages(where: {orgId: {eq: $orgId}, event: {id: {eq: $eventId}}}, orderBy: [{createdAt: DESC}], limit: 5000) {
     id audience subject recipientCount delivery createdAt
   }
 }
@@ -39,12 +39,12 @@ query EvAttendees($orgId: UUID!, $eventId: UUID!) @auth(level: USER) {
 query EvMine($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "events"}) @redact
     @check(expr: "this != null", message: "You do not have access to Events") { level }
-  evRegistrations(where: {orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}}, orderBy: [{createdAt: DESC}]) {
+  evRegistrations(where: {orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}}, orderBy: [{createdAt: DESC}], limit: 5000) {
     id name email phone section status checkedIn checkedInAt paidAt paidMethod sessionDate createdAt
     event { id title startsAt endsAt location repeatWeekly }
-    evRegItems_on_registration { quantity ticketType { id name priceCents } }
+    evRegItems_on_registration(limit: 5000) { quantity ticketType { id name priceCents } }
   }
-  evWaitlists(where: {orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}, status: {eq: "waiting"}}) {
+  evWaitlists(where: {orgId: {eq: $orgId}, ownerUid: {eq_expr: "auth.uid"}, status: {eq: "waiting"}}, limit: 5000) {
     id quantity sessionDate event { id }
   }
 }

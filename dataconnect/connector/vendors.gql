@@ -10,7 +10,7 @@
 query VnData($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "vendors"}) @redact
     @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") { level }
-  vnSettings(where: {orgId: {eq: $orgId}}) { quoteCents managerCents dualCents poPrefix poStart }
+  vnSettings(where: {orgId: {eq: $orgId}}, limit: 5000) { quoteCents managerCents dualCents poPrefix poStart }
   vnVendors(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 2000) { id name category status website phone email address notes blockReason w9Status w9On createdAt }
   vnContacts(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name role email phone isPrimary vendor { id } }
   vnInsurances(where: {orgId: {eq: $orgId}}, orderBy: [{expiresOn: DESC}], limit: 5000) { id kind insurer limits startsOn expiresOn additionalInsured vendor { id } }
@@ -44,7 +44,7 @@ mutation VnEnsureSettings($orgId: UUID!) @auth(level: USER) @transaction {
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnSettings(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Purchasing rules are already set up") { id }
+    vnSettings(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 0", message: "Purchasing rules are already set up") { id }
   }
   vnSetting_insert(data: {orgId: $orgId})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "settings.default", entity: "settings", actorEmail_expr: "auth.token.email"})
@@ -69,7 +69,7 @@ mutation VnUpdateVendor($orgId: UUID!, $id: UUID!, $name: String!, $category: St
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnVendors(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
+    vnVendors(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
   }
   vnVendor_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, category: $category, website: $website, phone: $phone, email: $email, address: $address, notes: $notes, w9Status: $w9Status, w9On: $w9On, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "vendor.update", entity: "vendor", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -81,7 +81,7 @@ mutation VnSetVendorStatus($orgId: UUID!, $id: UUID!, $status: String!, $reason:
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnVendors(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
+    vnVendors(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
   }
   vnVendor_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, blockReason: $reason, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "vendor.status", entity: "vendor", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
@@ -94,7 +94,7 @@ mutation VnDeleteVendor($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this == 'manage'", message: "Only Vendors and purchasing managers can do this")
     }
-    vnVendors(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
+    vnVendors(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
     ord: vnOrders(where: {vendorId: {eq: $id}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() == 0", message: "This vendor has purchase orders, so it cannot be deleted. Block it instead.") { id }
     req: vnRequests(where: {vendorId: {eq: $id}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() == 0", message: "This vendor is on a purchase request, so it cannot be deleted. Block it instead.") { id }
     quo: vnQuotes(where: {vendorId: {eq: $id}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() == 0", message: "This vendor has quotes on a purchase request, so it cannot be deleted. Block it instead.") { id }
@@ -112,7 +112,7 @@ mutation VnAddContact($orgId: UUID!, $vendorId: UUID!, $name: String!, $role: St
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
+    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
   }
   vnContact_insert(data: {orgId: $orgId, vendorId: $vendorId, name: $name, role: $role, email: $email, phone: $phone, isPrimary: $isPrimary})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "contact.add", entity: "vendor", entityId_expr: "string(vars.vendorId)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -124,7 +124,7 @@ mutation VnUpdateContact($orgId: UUID!, $id: UUID!, $name: String!, $role: Strin
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnContacts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This contact was not found in your organization") { id }
+    vnContacts(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This contact was not found in your organization") { id }
   }
   vnContact_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, role: $role, email: $email, phone: $phone, isPrimary: $isPrimary, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "contact.update", entity: "contact", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -136,7 +136,7 @@ mutation VnRemoveContact($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnContacts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This contact was not found in your organization") { id }
+    vnContacts(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This contact was not found in your organization") { id }
   }
   vnContact_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "contact.remove", entity: "contact", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -148,7 +148,7 @@ mutation VnAddInsurance($orgId: UUID!, $vendorId: UUID!, $kind: String!, $insure
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
+    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
   }
   vnInsurance_insert(data: {orgId: $orgId, vendorId: $vendorId, kind: $kind, insurer: $insurer, limits: $limits, startsOn: $startsOn, expiresOn: $expiresOn, additionalInsured: $additionalInsured})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "insurance.add", entity: "vendor", entityId_expr: "string(vars.vendorId)", summary: $insurer, actorEmail_expr: "auth.token.email"})
@@ -160,7 +160,7 @@ mutation VnUpdateInsurance($orgId: UUID!, $id: UUID!, $kind: String!, $insurer: 
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnInsurances(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This insurance certificate was not found in your organization") { id }
+    vnInsurances(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This insurance certificate was not found in your organization") { id }
   }
   vnInsurance_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {kind: $kind, insurer: $insurer, limits: $limits, startsOn: $startsOn, expiresOn: $expiresOn, additionalInsured: $additionalInsured, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "insurance.update", entity: "insurance", entityId_expr: "string(vars.id)", summary: $insurer, actorEmail_expr: "auth.token.email"})
@@ -172,7 +172,7 @@ mutation VnRemoveInsurance($orgId: UUID!, $id: UUID!) @auth(level: USER) @transa
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnInsurances(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This insurance certificate was not found in your organization") { id }
+    vnInsurances(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This insurance certificate was not found in your organization") { id }
   }
   vnInsurance_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "insurance.remove", entity: "insurance", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -184,7 +184,7 @@ mutation VnAddContract($orgId: UUID!, $vendorId: UUID!, $title: String!, $starts
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
+    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This vendor was not found in your organization") { id }
   }
   vnContract_insert(data: {orgId: $orgId, vendorId: $vendorId, title: $title, startsOn: $startsOn, endsOn: $endsOn, autoRenew: $autoRenew, renewMonths: $renewMonths, noticeDays: $noticeDays, valueCents: $valueCents, notes: $notes, status: "active"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "contract.add", entity: "contract", entityId_expr: "string(response.vnContract_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -196,7 +196,7 @@ mutation VnUpdateContract($orgId: UUID!, $id: UUID!, $title: String!, $startsOn:
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnContracts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This contract was not found in your organization") { id }
+    vnContracts(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This contract was not found in your organization") { id }
   }
   vnContract_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, startsOn: $startsOn, endsOn: $endsOn, autoRenew: $autoRenew, renewMonths: $renewMonths, noticeDays: $noticeDays, valueCents: $valueCents, status: $status, notes: $notes, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "contract.update", entity: "contract", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -208,7 +208,7 @@ mutation VnRemoveContract($orgId: UUID!, $id: UUID!) @auth(level: USER) @transac
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this == 'manage'", message: "Only Vendors and purchasing managers can do this")
     }
-    vnContracts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This contract was not found in your organization") { id }
+    vnContracts(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This contract was not found in your organization") { id }
   }
   vnContract_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "contract.remove", entity: "contract", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -235,7 +235,7 @@ mutation VnUpdateRequest($orgId: UUID!, $id: UUID!, $title: String!, $category: 
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}) @check(expr: "this.size() == 1", message: "Only a draft or returned request can be changed") { id }
+    vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "Only a draft or returned request can be changed") { id }
   }
   vnRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, category: $category, neededBy: $neededBy, justification: $justification, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "request.update", entity: "request", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -248,8 +248,8 @@ mutation VnSetRequestVendor($orgId: UUID!, $id: UUID!, $vendorId: UUID!) @auth(l
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}) @check(expr: "this.size() == 1", message: "Only a draft or returned request can be changed") { id }
-    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}, status: {ne: "blocked"}}) @check(expr: "this.size() == 1", message: "Choose a vendor in your organization that is not blocked") { id }
+    vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "Only a draft or returned request can be changed") { id }
+    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}, status: {ne: "blocked"}}, limit: 5000) @check(expr: "this.size() == 1", message: "Choose a vendor in your organization that is not blocked") { id }
   }
   vnQuote_updateMany(where: {requestId: {eq: $id}, orgId: {eq: $orgId}}, data: {chosen: false, updatedAt_expr: "request.time"})
   vnRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {vendorId: $vendorId, quoteChosen: false, chosenCents: 0, updatedAt_expr: "request.time"})
@@ -262,7 +262,7 @@ mutation VnAddLine($orgId: UUID!, $requestId: UUID!, $description: String!, $qty
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}) @check(expr: "this.size() == 1 && this[0].lineCount < 50", message: "Lines can be added only to a draft or returned request, up to 50 lines") { id lineCount }
+    vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}, limit: 5000) @check(expr: "this.size() == 1 && this[0].lineCount < 50", message: "Lines can be added only to a draft or returned request, up to 50 lines") { id lineCount }
   }
   vnRequestLine_insert(data: {orgId: $orgId, requestId: $requestId, description: $description, qty: $qty, unitCents: $unitCents, lineCents: $lineCents})
   vnRequest_update(first: {where: {id: {eq: $requestId}, orgId: {eq: $orgId}}}, data: {totalCents_update: {inc: $lineCents}, qtyTotal_update: {inc: $qty}, lineCount_update: {inc: 1}, updatedAt_expr: "request.time"})
@@ -275,8 +275,8 @@ mutation VnRemoveLine($orgId: UUID!, $requestId: UUID!, $id: UUID!, $qty: Int!, 
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    req: vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}) @check(expr: "this.size() == 1", message: "Lines can be removed only from a draft or returned request") { totalCents qtyTotal lineCount }
-    vnRequestLines(where: {id: {eq: $id}, orgId: {eq: $orgId}, requestId: {eq: $requestId}}) @check(expr: "this.size() == 1 && this[0].qty == vars.qty && this[0].lineCents == vars.lineCents", message: "This line was not found on the request. Reload and try again.") { qty lineCents }
+    req: vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "Lines can be removed only from a draft or returned request") { totalCents qtyTotal lineCount }
+    vnRequestLines(where: {id: {eq: $id}, orgId: {eq: $orgId}, requestId: {eq: $requestId}}, limit: 5000) @check(expr: "this.size() == 1 && this[0].qty == vars.qty && this[0].lineCents == vars.lineCents", message: "This line was not found on the request. Reload and try again.") { qty lineCents }
   }
   vnRequestLine_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
   vnRequest_update(first: {where: {id: {eq: $requestId}, orgId: {eq: $orgId}}}, data: {totalCents_expr: "response.query.req[0].totalCents - vars.lineCents", qtyTotal_expr: "response.query.req[0].qtyTotal - vars.qty", lineCount_expr: "response.query.req[0].lineCount - 1", updatedAt_expr: "request.time"})
@@ -289,9 +289,9 @@ mutation VnAddQuote($orgId: UUID!, $requestId: UUID!, $vendorId: UUID!, $amountC
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}) @check(expr: "this.size() == 1 && this[0].quoteCount < 10", message: "Quotes can be added only to a draft or returned request, up to 10 quotes") { quoteCount }
-    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}, status: {ne: "blocked"}}) @check(expr: "this.size() == 1", message: "Choose a vendor in your organization that is not blocked") { id }
-    dup: vnQuotes(where: {requestId: {eq: $requestId}, vendorId: {eq: $vendorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "This vendor already has a quote on this request. Remove it first to replace it.") { id }
+    vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}, limit: 5000) @check(expr: "this.size() == 1 && this[0].quoteCount < 10", message: "Quotes can be added only to a draft or returned request, up to 10 quotes") { quoteCount }
+    vnVendors(where: {id: {eq: $vendorId}, orgId: {eq: $orgId}, status: {ne: "blocked"}}, limit: 5000) @check(expr: "this.size() == 1", message: "Choose a vendor in your organization that is not blocked") { id }
+    dup: vnQuotes(where: {requestId: {eq: $requestId}, vendorId: {eq: $vendorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 0", message: "This vendor already has a quote on this request. Remove it first to replace it.") { id }
   }
   vnQuote_insert(data: {orgId: $orgId, requestId: $requestId, vendorId: $vendorId, amountCents: $amountCents, validUntil: $validUntil, notes: $notes})
   vnRequest_update(first: {where: {id: {eq: $requestId}, orgId: {eq: $orgId}}}, data: {quoteCount_update: {inc: 1}, updatedAt_expr: "request.time"})
@@ -304,8 +304,8 @@ mutation VnRemoveQuote($orgId: UUID!, $requestId: UUID!, $id: UUID!) @auth(level
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    req: vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}) @check(expr: "this.size() == 1", message: "Quotes can be removed only from a draft or returned request") { quoteCount }
-    vnQuotes(where: {id: {eq: $id}, orgId: {eq: $orgId}, requestId: {eq: $requestId}}) @check(expr: "this.size() == 1 && this[0].chosen == false", message: "This is the chosen quote. Choose another quote before removing it.") { chosen }
+    req: vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "Quotes can be removed only from a draft or returned request") { quoteCount }
+    vnQuotes(where: {id: {eq: $id}, orgId: {eq: $orgId}, requestId: {eq: $requestId}}, limit: 5000) @check(expr: "this.size() == 1 && this[0].chosen == false", message: "This is the chosen quote. Choose another quote before removing it.") { chosen }
   }
   vnQuote_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
   vnRequest_update(first: {where: {id: {eq: $requestId}, orgId: {eq: $orgId}}}, data: {quoteCount_expr: "response.query.req[0].quoteCount - 1", updatedAt_expr: "request.time"})
@@ -319,8 +319,8 @@ mutation VnChooseQuote($orgId: UUID!, $requestId: UUID!, $id: UUID!, $reason: St
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}) @check(expr: "this.size() == 1", message: "A quote can be chosen only on a draft or returned request") { id }
-    q: vnQuotes(where: {id: {eq: $id}, orgId: {eq: $orgId}, requestId: {eq: $requestId}}) @check(expr: "this.size() == 1 && this[0].vendor.status != 'blocked'", message: "This quote was not found, or its vendor is blocked") { amountCents vendor { id status } }
+    vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "A quote can be chosen only on a draft or returned request") { id }
+    q: vnQuotes(where: {id: {eq: $id}, orgId: {eq: $orgId}, requestId: {eq: $requestId}}, limit: 5000) @check(expr: "this.size() == 1 && this[0].vendor.status != 'blocked'", message: "This quote was not found, or its vendor is blocked") { amountCents vendor { id status } }
   }
   vnQuote_updateMany(where: {requestId: {eq: $requestId}, orgId: {eq: $orgId}}, data: {chosen: false, updatedAt_expr: "request.time"})
   vnQuote_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {chosen: true, updatedAt_expr: "request.time"})
@@ -336,15 +336,15 @@ mutation VnSubmitRequest($orgId: UUID!, $id: UUID!, $total: Int!, $quotesNeeded:
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    rules: vnSettings(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "Purchasing rules are not set up yet. Reload and try again.") { id }
-    qn: vnSettings(where: {orgId: {eq: $orgId}, quoteCents: {lt: $total}}) @check(expr: "this.size() == (vars.quotesNeeded ? 1 : 0)", message: "The purchasing rules changed. Reload and try again.") { id }
-    mg: vnSettings(where: {orgId: {eq: $orgId}, managerCents: {lt: $total}}) @check(expr: "this.size() == (vars.manager ? 1 : 0)", message: "The purchasing rules changed. Reload and try again.") { id }
-    du: vnSettings(where: {orgId: {eq: $orgId}, dualCents: {lt: $total}}) @check(expr: "this.size() == (vars.dual ? 1 : 0)", message: "The purchasing rules changed. Reload and try again.") { id }
-    req: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}) @check(expr: "this.size() == 1", message: "Only a draft or returned request can be submitted") { id }
-    tot: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, totalCents: {eq: $total}}) @check(expr: "this.size() == 1", message: "The request total changed. Reload and try again.") { id }
-    lin: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, lineCount: {gt: 0}}) @check(expr: "this.size() == 1", message: "Add at least one item before submitting") { id }
-    ven: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && this[0].vendor != null && this[0].vendor.status != 'blocked'", message: "Choose a vendor that is not blocked, or choose one of the quotes, before submitting") { vendor { id status } }
-    quo: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "vars.quotesNeeded == false || vars.soleSource != null || (this[0].quoteChosen == true && this[0].quoteCount >= 3)", message: "This amount needs 3 quotes with one chosen, or a sole-source reason") { quoteChosen quoteCount }
+    rules: vnSettings(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "Purchasing rules are not set up yet. Reload and try again.") { id }
+    qn: vnSettings(where: {orgId: {eq: $orgId}, quoteCents: {lt: $total}}, limit: 5000) @check(expr: "this.size() == (vars.quotesNeeded ? 1 : 0)", message: "The purchasing rules changed. Reload and try again.") { id }
+    mg: vnSettings(where: {orgId: {eq: $orgId}, managerCents: {lt: $total}}, limit: 5000) @check(expr: "this.size() == (vars.manager ? 1 : 0)", message: "The purchasing rules changed. Reload and try again.") { id }
+    du: vnSettings(where: {orgId: {eq: $orgId}, dualCents: {lt: $total}}, limit: 5000) @check(expr: "this.size() == (vars.dual ? 1 : 0)", message: "The purchasing rules changed. Reload and try again.") { id }
+    req: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "returned"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "Only a draft or returned request can be submitted") { id }
+    tot: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, totalCents: {eq: $total}}, limit: 5000) @check(expr: "this.size() == 1", message: "The request total changed. Reload and try again.") { id }
+    lin: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, lineCount: {gt: 0}}, limit: 5000) @check(expr: "this.size() == 1", message: "Add at least one item before submitting") { id }
+    ven: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1 && this[0].vendor != null && this[0].vendor.status != 'blocked'", message: "Choose a vendor that is not blocked, or choose one of the quotes, before submitting") { vendor { id status } }
+    quo: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "vars.quotesNeeded == false || vars.soleSource != null || (this[0].quoteChosen == true && this[0].quoteCount >= 3)", message: "This amount needs 3 quotes with one chosen, or a sole-source reason") { quoteChosen quoteCount }
   }
   vnRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "pending", quotesNeeded: $quotesNeeded, soleSource: $soleSource, approverLevel_expr: "vars.manager ? 'manage' : 'edit'", approvalsNeeded_expr: "vars.dual ? 2 : 1", approvalsCount: 0, round_update: {inc: 1}, submittedAt_expr: "request.time", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "request.submit", entity: "request", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -357,10 +357,10 @@ mutation VnDecideRequest($orgId: UUID!, $id: UUID!, $round: Int!, $decision: Str
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    req: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}, round: {eq: $round}}) @check(expr: "this.size() == 1", message: "This request is no longer waiting for approval. Reload to see its status.") { approvalsCount approvalsNeeded }
-    lvl: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, approverLevel: {eq: "manage"}}) @check(expr: "this.size() == 0", message: "This amount needs an approver with Manage access to Vendors and purchasing") { id }
-    mine: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq_expr: "auth.uid"}}) @check(expr: "this.size() == 0", message: "You cannot approve or decline your own request. Another approver must decide.") { id }
-    again: vnApprovals(where: {requestId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq_expr: "auth.uid"}}) @check(expr: "this.size() == 0", message: "You already approved this request. A different approver must give the second approval.") { id }
+    req: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}, round: {eq: $round}}, limit: 5000) @check(expr: "this.size() == 1", message: "This request is no longer waiting for approval. Reload to see its status.") { approvalsCount approvalsNeeded }
+    lvl: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, approverLevel: {eq: "manage"}}, limit: 5000) @check(expr: "this.size() == 0", message: "This amount needs an approver with Manage access to Vendors and purchasing") { id }
+    mine: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq_expr: "auth.uid"}}, limit: 5000) @check(expr: "this.size() == 0", message: "You cannot approve or decline your own request. Another approver must decide.") { id }
+    again: vnApprovals(where: {requestId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq_expr: "auth.uid"}}, limit: 5000) @check(expr: "this.size() == 0", message: "You already approved this request. A different approver must give the second approval.") { id }
   }
   vnApproval_insert(data: {orgId: $orgId, requestId: $id, round: $round, decision: $decision, note: $note, approverUid_expr: "auth.uid", approverEmail_expr: "auth.token.email"})
   vnRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {
@@ -377,9 +377,9 @@ mutation VnDecideRequestMgr($orgId: UUID!, $id: UUID!, $round: Int!, $decision: 
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this == 'manage'", message: "Only Vendors and purchasing managers can do this")
     }
-    req: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}, round: {eq: $round}}) @check(expr: "this.size() == 1", message: "This request is no longer waiting for approval. Reload to see its status.") { approvalsCount approvalsNeeded }
-    mine: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq_expr: "auth.uid"}}) @check(expr: "this.size() == 0", message: "You cannot approve or decline your own request. Another approver must decide.") { id }
-    again: vnApprovals(where: {requestId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq_expr: "auth.uid"}}) @check(expr: "this.size() == 0", message: "You already approved this request. A different approver must give the second approval.") { id }
+    req: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}, round: {eq: $round}}, limit: 5000) @check(expr: "this.size() == 1", message: "This request is no longer waiting for approval. Reload to see its status.") { approvalsCount approvalsNeeded }
+    mine: vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq_expr: "auth.uid"}}, limit: 5000) @check(expr: "this.size() == 0", message: "You cannot approve or decline your own request. Another approver must decide.") { id }
+    again: vnApprovals(where: {requestId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq_expr: "auth.uid"}}, limit: 5000) @check(expr: "this.size() == 0", message: "You already approved this request. A different approver must give the second approval.") { id }
   }
   vnApproval_insert(data: {orgId: $orgId, requestId: $id, round: $round, decision: $decision, note: $note, approverUid_expr: "auth.uid", approverEmail_expr: "auth.token.email"})
   vnRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {
@@ -395,7 +395,7 @@ mutation VnCancelRequest($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "pending", "returned", "approved"]}}) @check(expr: "this.size() == 1", message: "This request cannot be cancelled now") { id }
+    vnRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["draft", "pending", "returned", "approved"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "This request cannot be cancelled now") { id }
   }
   vnRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "cancelled", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "request.cancel", entity: "request", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -411,10 +411,10 @@ mutation VnIssueOrder($orgId: UUID!, $requestId: UUID!, $expectedOn: Date, $ship
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    req: vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {eq: "approved"}}) @check(expr: "this.size() == 1", message: "Only an approved request can become a purchase order") { title totalCents qtyTotal vendor { id status } }
-    ven: vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && this[0].vendor != null && this[0].vendor.status != 'blocked'", message: "The vendor is missing or blocked. Cancel this request and start a new one.") { vendor { id status } }
+    req: vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}, status: {eq: "approved"}}, limit: 5000) @check(expr: "this.size() == 1", message: "Only an approved request can become a purchase order") { title totalCents qtyTotal vendor { id status } }
+    ven: vnRequests(where: {id: {eq: $requestId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1 && this[0].vendor != null && this[0].vendor.status != 'blocked'", message: "The vendor is missing or blocked. Cancel this request and start a new one.") { vendor { id status } }
     last: vnOrders(where: {orgId: {eq: $orgId}}, orderBy: [{number: DESC}], limit: 1) { number }
-    rules: vnSettings(where: {orgId: {eq: $orgId}}) { poStart }
+    rules: vnSettings(where: {orgId: {eq: $orgId}}, limit: 5000) { poStart }
   }
   vnOrder_insert(data: {orgId: $orgId, requestId: $requestId,
     number_expr: "response.query.last.size() > 0 && response.query.last[0].number + 1 > (response.query.rules.size() > 0 ? response.query.rules[0].poStart : 1001) ? response.query.last[0].number + 1 : (response.query.rules.size() > 0 ? response.query.rules[0].poStart : 1001)",
@@ -431,7 +431,7 @@ mutation VnMarkOrderSent($orgId: UUID!, $id: UUID!) @auth(level: USER) @transact
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnOrders(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["issued", "partial"]}}) @check(expr: "this.size() == 1", message: "This purchase order is not open") { id }
+    vnOrders(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["issued", "partial"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "This purchase order is not open") { id }
   }
   vnOrder_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {sentAt_expr: "request.time", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "order.sent", entity: "order", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -443,7 +443,7 @@ mutation VnUpdateOrder($orgId: UUID!, $id: UUID!, $expectedOn: Date, $shipTo: St
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnOrders(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["issued", "partial"]}}) @check(expr: "this.size() == 1", message: "Only an open purchase order can be changed") { id }
+    vnOrders(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["issued", "partial"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "Only an open purchase order can be changed") { id }
   }
   vnOrder_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {expectedOn: $expectedOn, shipTo: $shipTo, notes: $notes, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "order.update", entity: "order", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -456,8 +456,8 @@ mutation VnReceive($orgId: UUID!, $orderId: UUID!, $requestId: UUID!, $lineId: U
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    ord: vnOrders(where: {id: {eq: $orderId}, orgId: {eq: $orgId}, requestId: {eq: $requestId}, status: {in: ["issued", "partial"]}}) @check(expr: "this.size() == 1", message: "This purchase order is not open for receiving") { qtyOrdered qtyReceived }
-    vnRequestLines(where: {id: {eq: $lineId}, orgId: {eq: $orgId}, requestId: {eq: $requestId}}) @check(expr: "this.size() == 1 && this[0].receivedQty + vars.qty <= this[0].qty", message: "That is more than is left to receive on this line") { qty receivedQty }
+    ord: vnOrders(where: {id: {eq: $orderId}, orgId: {eq: $orgId}, requestId: {eq: $requestId}, status: {in: ["issued", "partial"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "This purchase order is not open for receiving") { qtyOrdered qtyReceived }
+    vnRequestLines(where: {id: {eq: $lineId}, orgId: {eq: $orgId}, requestId: {eq: $requestId}}, limit: 5000) @check(expr: "this.size() == 1 && this[0].receivedQty + vars.qty <= this[0].qty", message: "That is more than is left to receive on this line") { qty receivedQty }
   }
   vnReceipt_insert(data: {orgId: $orgId, poId: $orderId, lineId: $lineId, qty: $qty, receivedOn: $receivedOn, note: $note, receivedByEmail_expr: "auth.token.email"})
   vnRequestLine_update(first: {where: {id: {eq: $lineId}, orgId: {eq: $orgId}}}, data: {receivedQty_update: {inc: $qty}, updatedAt_expr: "request.time"})
@@ -472,7 +472,7 @@ mutation VnCloseOrder($orgId: UUID!, $id: UUID!, $note: String) @auth(expr: "var
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnOrders(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["received", "partial"]}}) @check(expr: "this.size() == 1 && (this[0].status == 'received' || (vars.note != null && size(vars.note) >= 3))", message: "Only a received order can be closed. To close a partly received order, give a reason.") { status }
+    vnOrders(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["received", "partial"]}}, limit: 5000) @check(expr: "this.size() == 1 && (this[0].status == 'received' || (vars.note != null && size(vars.note) >= 3))", message: "Only a received order can be closed. To close a partly received order, give a reason.") { status }
   }
   vnOrder_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "closed", closedAt_expr: "request.time", closeNote: $note, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "order.close", entity: "order", entityId_expr: "string(vars.id)", summary: $note, actorEmail_expr: "auth.token.email"})
@@ -485,7 +485,7 @@ mutation VnCancelOrder($orgId: UUID!, $id: UUID!, $requestId: UUID!, $note: Stri
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this == 'manage'", message: "Only Vendors and purchasing managers can do this")
     }
-    vnOrders(where: {id: {eq: $id}, orgId: {eq: $orgId}, requestId: {eq: $requestId}, status: {eq: "issued"}, qtyReceived: {eq: 0}}) @check(expr: "this.size() == 1", message: "Only an order with nothing received yet can be cancelled") { id }
+    vnOrders(where: {id: {eq: $id}, orgId: {eq: $orgId}, requestId: {eq: $requestId}, status: {eq: "issued"}, qtyReceived: {eq: 0}}, limit: 5000) @check(expr: "this.size() == 1", message: "Only an order with nothing received yet can be cancelled") { id }
   }
   vnOrder_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "cancelled", closedAt_expr: "request.time", closeNote: $note, updatedAt_expr: "request.time"})
   vnRequest_update(first: {where: {id: {eq: $requestId}, orgId: {eq: $orgId}}}, data: {status: "cancelled", updatedAt_expr: "request.time"})
@@ -500,8 +500,8 @@ mutation VnAddReview($orgId: UUID!, $orderId: UUID!, $vendorId: UUID!, $rating: 
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Vendors and purchasing")
     }
-    vnOrders(where: {id: {eq: $orderId}, orgId: {eq: $orgId}, vendorId: {eq: $vendorId}, status: {in: ["partial", "received", "closed"]}}) @check(expr: "this.size() == 1", message: "A vendor can be rated after something on the order is received") { id }
-    vnReviews(where: {poId: {eq: $orderId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "This order already has a rating") { id }
+    vnOrders(where: {id: {eq: $orderId}, orgId: {eq: $orgId}, vendorId: {eq: $vendorId}, status: {in: ["partial", "received", "closed"]}}, limit: 5000) @check(expr: "this.size() == 1", message: "A vendor can be rated after something on the order is received") { id }
+    vnReviews(where: {poId: {eq: $orderId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 0", message: "This order already has a rating") { id }
   }
   vnReview_insert(data: {orgId: $orgId, poId: $orderId, vendorId: $vendorId, rating: $rating, onTime: $onTime, note: $note, reviewerEmail_expr: "auth.token.email"})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "review.add", entity: "vendor", entityId_expr: "string(vars.vendorId)", summary_expr: "string(vars.rating)", actorEmail_expr: "auth.token.email"})
@@ -513,7 +513,7 @@ mutation VnRemoveReview($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
       @check(expr: "this != null", message: "You do not have access to Vendors and purchasing") {
       level @check(expr: "this == 'manage'", message: "Only Vendors and purchasing managers can do this")
     }
-    vnReviews(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "This rating was not found in your organization") { id }
+    vnReviews(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "This rating was not found in your organization") { id }
   }
   vnReview_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
   auditEvent_insert(data: {orgId: $orgId, module: "vendors", action: "review.remove", entity: "review", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})

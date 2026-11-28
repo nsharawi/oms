@@ -62,6 +62,8 @@ function normErr(e){
  if(!navigator.onLine||/network|fetch|Failed to fetch/i.test(msg+code))kind='offline';
  else if(/permission|unauthenticated|not have access|only .* can|must be|PERMISSION_DENIED|UNAUTHENTICATED/i.test(msg+code))kind='perm';
  // @check messages are written for people: show them as-is
+ // Several failed @checks arrive as one multi-line message: use the first line, without " (aborted)"
+ msg=String(msg).split('\n').map(x=>x.replace(/\s*\((?:aborted|rolled back)\)\s*$/,'').trim()).filter(Boolean)[0]||'';
  const m=msg.match(/^(?:.*?:\s)?([A-Z][^:]{8,200})$/);const human=m?m[1]:'';
  return {__norm:true,kind,message:human&&kind!=='offline'?human:t(kind==='offline'?'offline':kind==='perm'?'permErr':'genericErr'),raw:msg,code}}
 const db={
@@ -104,7 +106,9 @@ async function setOrg(o){SESSION.org=o;SESSION.levels=o?o.levels:{};SESSION.mods
 async function bootSession(){
  try{await fbInit()}catch(e){SESSION.err=normErr(e.code==='cfg'?{message:t('cfgErr')}:e);SESSION.ready=true;render();return}
  if(FB.isSignInWithEmailLink(FBX.auth,location.href)){const em=store.get('oms-email');if(em){try{await FB.signInWithEmailLink(FBX.auth,em,location.href);store.set('oms-email',null)}catch(e){SESSION.siError=t('si_failed')}history.replaceState(null,'',location.pathname+location.hash)}else{SESSION.siState='confirm'}}
- FB.onAuthStateChanged(FBX.auth,async u=>{SESSION.user=u;SESSION.ready=false;SESSION.err=null;render();
+ FB.onAuthStateChanged(FBX.auth,async u=>{SESSION.user=u;SESSION.ready=false;SESSION.err=null;
+  // A different person may be signing in: drop the previous user's organization, access and cached data first
+  SESSION.org=null;SESSION.levels={};SESSION.mods={};for(const k in LOADS)delete LOADS[k];render();
   if(u){try{await loadSession()}catch(e){SESSION.err=normErr(e)}}else{SESSION.orgs=[];SESSION.org=null;SESSION.levels={}}
   SESSION.ready=true;render()})}
 

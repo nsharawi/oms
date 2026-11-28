@@ -6,7 +6,7 @@
 query GvFunds($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"}) @redact
     @check(expr: "this != null", message: "You do not have access to Giving") { level }
-  gvFunds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) {
+  gvFunds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) {
     id name story goalCents endsOn zakatEligible featured status createdAt
   }
   wall: gvGifts(where: {orgId: {eq: $orgId}, status: {eq: "completed"}, anonymous: {eq: false}}, orderBy: [{receivedOn: DESC}, {createdAt: DESC}], limit: 5000) {
@@ -22,18 +22,18 @@ query GvManage($orgId: UUID!) @auth(level: USER) {
     @check(expr: "this != null", message: "You do not have access to Giving") {
     level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to see donors and gifts")
   }
-  gvDonors(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name email phone notes createdAt }
+  gvDonors(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name email phone notes createdAt }
   gvGifts(where: {orgId: {eq: $orgId}}, orderBy: [{receivedOn: DESC}, {createdAt: DESC}], limit: 5000) {
     id amountCents feeCents designation method frequency status payment anonymous dedicationType dedicationName
     checkNumber donorName donorEmail receivedOn createdAt fund { id } donor { id } plan { id } pledge { id }
   }
-  gvPledges(where: {orgId: {eq: $orgId}}, orderBy: [{dueOn: ASC}]) {
+  gvPledges(where: {orgId: {eq: $orgId}}, orderBy: [{dueOn: ASC}], limit: 5000) {
     id event amountCents dueOn lastRemindedAt status createdAt donor { id } fund { id }
   }
-  gvPlans(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) {
+  gvPlans(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) {
     id amountCents designation dayOfMonth status createdAt donor { id } fund { id }
   }
-  gvReceiptBatches(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) { id year donorCount totalCents createdAt }
+  gvReceiptBatches(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id year donorCount totalCents createdAt }
 }
 
 mutation GvCreateFund($orgId: UUID!, $name: String!, $story: String, $goalCents: Int!, $endsOn: Date, $zakatEligible: Boolean!, $featured: Boolean!) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120 && vars.goalCents >= 100 && vars.goalCents <= 10000000000") @transaction {
@@ -53,7 +53,7 @@ mutation GvUpdateFund($orgId: UUID!, $id: UUID!, $name: String!, $story: String,
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    fund: gvFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
+    fund: gvFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
   }
   gvFund_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, story: $story, goalCents: $goalCents, endsOn: $endsOn, zakatEligible: $zakatEligible, featured: $featured, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "fund.update", entity: "fund", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -65,7 +65,7 @@ mutation GvSetFundStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
     }
-    fund: gvFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
+    fund: gvFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
   }
   gvFund_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "fund.status", entity: "fund", summary: $status, actorEmail_expr: "auth.token.email"})
@@ -88,7 +88,7 @@ mutation GvUpdateDonor($orgId: UUID!, $id: UUID!, $name: String!, $email: String
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    donor: gvDonors(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+    donor: gvDonors(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
   }
   gvDonor_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, email: $email, phone: $phone, notes: $notes, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "donor.update", entity: "donor", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -100,8 +100,8 @@ mutation GvRecordGift($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCen
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
-    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
   }
   gvGift_insert(data: {orgId: $orgId, donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, dedicationType: $dedicationType, dedicationName: $dedicationName, status: "completed", payment: "received"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.record", entity: "gift", actorEmail_expr: "auth.token.email"})
@@ -113,7 +113,7 @@ mutation GvRecordAnonGift($orgId: UUID!, $fundId: UUID!, $amountCents: Int!, $de
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
   }
   gvGift_insert(data: {orgId: $orgId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, dedicationType: $dedicationType, dedicationName: $dedicationName, status: "completed", payment: "received"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.record", entity: "gift", actorEmail_expr: "auth.token.email"})
@@ -125,8 +125,8 @@ mutation GvRecordPledgePayment($orgId: UUID!, $pledgeId: UUID!, $donorId: UUID!,
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    pledge: gvPledges(where: {id: {eq: $pledgeId}, orgId: {eq: $orgId}, donorId: {eq: $donorId}, fundId: {eq: $fundId}, status: {eq: "open"}}) @check(expr: "this.size() == 1", message: "That pledge was not found or is cancelled") { id }
-    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+    pledge: gvPledges(where: {id: {eq: $pledgeId}, orgId: {eq: $orgId}, donorId: {eq: $donorId}, fundId: {eq: $fundId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() == 1", message: "That pledge was not found or is cancelled") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
   }
   gvGift_insert(data: {orgId: $orgId, pledgeId: $pledgeId, donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, status: "completed", payment: "received"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.payment", entity: "gift", actorEmail_expr: "auth.token.email"})
@@ -138,8 +138,8 @@ mutation GvRecordPlanPayment($orgId: UUID!, $planId: UUID!, $donorId: UUID!, $fu
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    plan: gvPlans(where: {id: {eq: $planId}, orgId: {eq: $orgId}, donorId: {eq: $donorId}, fundId: {eq: $fundId}, designation: {eq: $designation}, status: {eq: "active"}}) @check(expr: "this.size() == 1", message: "That monthly plan was not found or is not active") { id }
-    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+    plan: gvPlans(where: {id: {eq: $planId}, orgId: {eq: $orgId}, donorId: {eq: $donorId}, fundId: {eq: $fundId}, designation: {eq: $designation}, status: {eq: "active"}}, limit: 5000) @check(expr: "this.size() == 1", message: "That monthly plan was not found or is not active") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
   }
   gvGift_insert(data: {orgId: $orgId, planId: $planId, frequency: "monthly", donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, status: "completed", payment: "received"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "plan.payment", entity: "gift", actorEmail_expr: "auth.token.email"})
@@ -151,7 +151,7 @@ mutation GvVoidGift($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
     }
-    gift: gvGifts(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {ne: "void"}}) @check(expr: "this.size() == 1", message: "That gift was not found in this organization") { id }
+    gift: gvGifts(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {ne: "void"}}, limit: 5000) @check(expr: "this.size() == 1", message: "That gift was not found in this organization") { id }
   }
   gvGift_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "void", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.void", entity: "gift", actorEmail_expr: "auth.token.email"})
@@ -163,8 +163,8 @@ mutation GvConfirmGift($orgId: UUID!, $id: UUID!, $donorId: UUID!, $method: Stri
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
     }
-    gift: gvGifts(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}}) @check(expr: "this.size() == 1", message: "That gift was not found or is not pending") { id }
-    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+    gift: gvGifts(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}}, limit: 5000) @check(expr: "this.size() == 1", message: "That gift was not found or is not pending") { id }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
   }
   gvGift_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}}}, data: {donorId: $donorId, method: $method, status: "completed", payment: "received", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "gift.confirm", entity: "gift", actorEmail_expr: "auth.token.email"})
@@ -176,8 +176,8 @@ mutation GvCreatePlan($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $amountCen
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
-    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
   }
   gvPlan_insert(data: {orgId: $orgId, donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, dayOfMonth: $dayOfMonth})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "plan.create", entity: "plan", actorEmail_expr: "auth.token.email"})
@@ -189,7 +189,7 @@ mutation GvSetPlanStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(expr
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    plan: gvPlans(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That monthly plan was not found in this organization") { id }
+    plan: gvPlans(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That monthly plan was not found in this organization") { id }
   }
   gvPlan_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "plan.status", entity: "plan", summary: $status, actorEmail_expr: "auth.token.email"})
@@ -201,8 +201,8 @@ mutation GvCreatePledge($orgId: UUID!, $donorId: UUID!, $fundId: UUID!, $event: 
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
-    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That campaign was not found in this organization") { id }
   }
   gvPledge_insert(data: {orgId: $orgId, donorId: $donorId, fundId: $fundId, event: $event, amountCents: $amountCents, dueOn: $dueOn})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.create", entity: "pledge", summary: $event, actorEmail_expr: "auth.token.email"})
@@ -214,7 +214,7 @@ mutation GvRemindPledge($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
     }
-    pledge: gvPledges(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() == 1", message: "That pledge was not found in this organization") { id }
+    pledge: gvPledges(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() == 1", message: "That pledge was not found in this organization") { id }
   }
   gvPledge_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {lastRemindedAt_expr: "request.time", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.remind", entity: "pledge", summary: "Reminder recorded; email is not connected", actorEmail_expr: "auth.token.email"})
@@ -226,7 +226,7 @@ mutation GvCancelPledge($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
     }
-    pledge: gvPledges(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 1", message: "That pledge was not found in this organization") { id }
+    pledge: gvPledges(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That pledge was not found in this organization") { id }
   }
   gvPledge_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "cancelled", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.cancel", entity: "pledge", actorEmail_expr: "auth.token.email"})
@@ -251,7 +251,7 @@ mutation GvDonate($orgId: UUID!, $fundId: UUID!, $amountCents: Int!, $feeCents: 
     insecureReason: "Public donation intent: insert-only, status and payment are set server-side, inputs are validated, nothing is returned but the new id")
   @transaction {
   query @redact {
-    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}, status: {eq: "active"}})
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}, status: {eq: "active"}}, limit: 5000)
       @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This campaign is not open for giving, or does not accept zakat") { id zakatEligible }
   }
   gvGift_insert(data: {orgId: $orgId, fundId: $fundId, amountCents: $amountCents, feeCents: $feeCents, designation: $designation, method: "card",

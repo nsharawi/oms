@@ -2,7 +2,7 @@
 
 query EdBase($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @redact @check(expr: "this != null", message: "You do not have access to Education") { level }
-  edSettings(where: {orgId: {eq: $orgId}}) { tuitionK5Cents tuition68Cents sibling2Pct sibling3Pct chronicPct }
+  edSettings(where: {orgId: {eq: $orgId}}, limit: 5000) { tuitionK5Cents tuition68Cents sibling2Pct sibling3Pct chronicPct }
   edTerms(where: {orgId: {eq: $orgId}}, orderBy: [{startsOn: ASC}], limit: 5000) { id name schoolYear startsOn endsOn }
   edPrograms(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind schedule monthlyFeeCents }
   edStaffMembers(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name role email phone hiredOn active }
@@ -97,7 +97,7 @@ mutation EdDeleteTerm($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    trm: edTerms(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
+    trm: edTerms(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
   }
   edReportEntry_deleteMany(where: {termId: {eq: $id}, orgId: {eq: $orgId}})
   edTerm_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
@@ -119,7 +119,7 @@ mutation EdUpdateProgram($orgId: UUID!, $id: UUID!, $name: String!, $kind: Strin
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    prg: edPrograms(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This program was not found in your organization") { id }
+    prg: edPrograms(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This program was not found in your organization") { id }
   }
   edProgram_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, kind: $kind, schedule: $schedule, monthlyFeeCents: $monthlyFeeCents, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "program.update", entity: "program", summary: $name, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -140,7 +140,7 @@ mutation EdUpdateStaff($orgId: UUID!, $id: UUID!, $name: String!, $role: String!
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stf: edStaffMembers(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    stf: edStaffMembers(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
   }
   edStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, role: $role, email: $email, phone: $phone, hiredOn: $hiredOn, active: $active, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "staff.update", entity: "staff", summary: $name, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -151,7 +151,7 @@ mutation EdSaveStaffCheck($orgId: UUID!, $staffId: UUID!, $fingerprintStatus: St
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    stf: edStaffMembers(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    stf: edStaffMembers(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
   }
   edStaffCheck_upsert(data: {orgId: $orgId, staffId: $staffId, fingerprintStatus: $fingerprintStatus, fingerprintOn: $fingerprintOn, reporterTrainedOn: $reporterTrainedOn, tbScreenedOn: $tbScreenedOn, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "staff.compliance", entity: "staff", entityId_expr: "vars.staffId", actorEmail_expr: "auth.token.email"})
@@ -162,7 +162,7 @@ mutation EdCreateSection($orgId: UUID!, $programId: UUID!, $name: String!, $subj
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    prg: edPrograms(where: {id: {eq: $programId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This program was not found in your organization") { id }
+    prg: edPrograms(where: {id: {eq: $programId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This program was not found in your organization") { id }
   }
   edSection_insert(data: {orgId: $orgId, programId: $programId, name: $name, subject: $subject, gradeLevel: $gradeLevel, teacherId: $teacherId, room: $room, period: $period, capacity: $capacity})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.create", entity: "section", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -173,7 +173,7 @@ mutation EdUpdateSection($orgId: UUID!, $id: UUID!, $name: String!, $teacherId: 
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    sec: edSections(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
   }
   edSection_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, teacherId: $teacherId, room: $room, period: $period, capacity: $capacity, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.update", entity: "section", summary: $name, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -184,7 +184,7 @@ mutation EdSetWeights($orgId: UUID!, $id: UUID!, $weights: Any!) @auth(level: US
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    sec: edSections(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
   }
   edSection_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {weights: $weights, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.weights", entity: "section", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -195,8 +195,8 @@ mutation EdAddToSection($orgId: UUID!, $sectionId: UUID!, $studentId: UUID!) @au
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edSectionStudent_upsert(data: {orgId: $orgId, sectionId: $sectionId, studentId: $studentId, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.enroll", entity: "section", entityId_expr: "vars.sectionId", actorEmail_expr: "auth.token.email"})
@@ -207,8 +207,8 @@ mutation EdRemoveFromSection($orgId: UUID!, $sectionId: UUID!, $studentId: UUID!
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edSectionStudent_deleteMany(where: {sectionId: {eq: $sectionId}, studentId: {eq: $studentId}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "section.unenroll", entity: "section", entityId_expr: "vars.sectionId", actorEmail_expr: "auth.token.email"})
@@ -230,7 +230,7 @@ mutation EdUpdateFamily($orgId: UUID!, $id: UUID!, $name: String!, $address: Str
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    fam: edFamilies(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
+    fam: edFamilies(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edFamily_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, address: $address, carTag: $carTag, plan: $plan, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "family.update", entity: "family", summary: $name, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -241,7 +241,7 @@ mutation EdAddGuardian($orgId: UUID!, $familyId: UUID!, $name: String!, $relatio
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
+    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edGuardian_insert(data: {orgId: $orgId, familyId: $familyId, name: $name, relation: $relation, phone: $phone, email: $email})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "guardian.create", entity: "family", summary: $name, entityId_expr: "vars.familyId", actorEmail_expr: "auth.token.email"})
@@ -252,7 +252,7 @@ mutation EdCreateStudent($orgId: UUID!, $familyId: UUID!, $firstName: String!, $
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
+    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edStudent_insert(data: {orgId: $orgId, familyId: $familyId, firstName: $firstName, lastName: $lastName, gradeLevel: $gradeLevel, gender: $gender, birthDate: $birthDate, status: $status, enrolledOn: $enrolledOn})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "student.create", entity: "student", summary: $firstName, actorEmail_expr: "auth.token.email"})
@@ -263,7 +263,7 @@ mutation EdUpdateStudent($orgId: UUID!, $id: UUID!, $firstName: String!, $lastNa
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edStudent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {firstName: $firstName, lastName: $lastName, gradeLevel: $gradeLevel, gender: $gender, birthDate: $birthDate, status: $status, notes: $notes, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "student.update", entity: "student", summary: $firstName, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -274,7 +274,7 @@ mutation EdSaveHealth($orgId: UUID!, $studentId: UUID!, $allergies: String, $sev
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHealth_upsert(data: {orgId: $orgId, studentId: $studentId, allergies: $allergies, severe: $severe, medications: $medications, conditions: $conditions, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "health.save", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -285,7 +285,7 @@ mutation EdSetImmunization($orgId: UUID!, $studentId: UUID!, $vaccine: String!, 
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edImmunization_upsert(data: {orgId: $orgId, studentId: $studentId, vaccine: $vaccine, doses: $doses, dueOn: $dueOn, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "immunization.save", entity: "student", summary: $vaccine, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -296,7 +296,7 @@ mutation EdAddPickup($orgId: UUID!, $studentId: UUID!, $name: String!, $relation
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edPickup_insert(data: {orgId: $orgId, studentId: $studentId, name: $name, relation: $relation, phone: $phone, canPickUp: $canPickUp})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "pickup.create", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -307,7 +307,7 @@ mutation EdRemovePickup($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    pk: edPickups(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This contact was not found in your organization") { id }
+    pk: edPickups(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This contact was not found in your organization") { id }
   }
   edPickup_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "pickup.delete", entity: "pickup", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -318,7 +318,7 @@ mutation EdSetCustody($orgId: UUID!, $studentId: UUID!, $note: String!) @auth(le
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edCustody_upsert(data: {orgId: $orgId, studentId: $studentId, note: $note, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "custody.save", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -329,7 +329,7 @@ mutation EdClearCustody($orgId: UUID!, $studentId: UUID!) @auth(level: USER) @tr
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edCustody_deleteMany(where: {studentId: {eq: $studentId}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "custody.clear", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -358,7 +358,7 @@ mutation EdUpdateApplication($orgId: UUID!, $id: UUID!, $stage: String!, $decisi
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    app: edApplications(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This application was not found in your organization") { id }
+    app: edApplications(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This application was not found in your organization") { id }
   }
   edApplication_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {stage: $stage, decision: $decision, assessOn: $assessOn, assessScore: $assessScore, assessNotes: $assessNotes, contractSigned: $contractSigned, depositPaid: $depositPaid, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "application.update", entity: "application", summary: $stage, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -369,8 +369,8 @@ mutation EdEnrollApplication($orgId: UUID!, $id: UUID!, $familyId: UUID!, $first
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
-    ready: edApplications(where: {id: {eq: $id}, orgId: {eq: $orgId}, contractSigned: {eq: true}, depositPaid: {eq: true}, stage: {ne: "enrolled"}}) @check(expr: "this.size() > 0", message: "Record the signed contract and the deposit before enrolling") { id }
+    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
+    ready: edApplications(where: {id: {eq: $id}, orgId: {eq: $orgId}, contractSigned: {eq: true}, depositPaid: {eq: true}, stage: {ne: "enrolled"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Record the signed contract and the deposit before enrolling") { id }
   }
   edStudent_insert(data: {orgId: $orgId, familyId: $familyId, firstName: $firstName, lastName: $lastName, gradeLevel: $gradeLevel, birthDate: $birthDate, status: $status, enrolledOn: $enrolledOn})
   edApplication_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {stage: "enrolled", studentId_expr: "response.edStudent_insert.id", updatedAt_expr: "request.time"})
@@ -382,7 +382,7 @@ mutation EdMarkAttendance($orgId: UUID!, $studentId: UUID!, $day: Date!, $scope:
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edAttendance_upsert(data: {orgId: $orgId, studentId: $studentId, day: $day, scope: $scope, code: $code, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "attendance.mark", entity: "student", summary: $code, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -393,7 +393,7 @@ mutation EdCreateAssignment($orgId: UUID!, $sectionId: UUID!, $title: String!, $
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
   }
   edAssignment_insert(data: {orgId: $orgId, sectionId: $sectionId, title: $title, category: $category, points: $points, dueOn: $dueOn})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "assignment.create", entity: "assignment", summary: $title, actorEmail_expr: "auth.token.email"})
@@ -404,7 +404,7 @@ mutation EdDeleteAssignment($orgId: UUID!, $id: UUID!) @auth(level: USER) @trans
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    asg: edAssignments(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This assignment was not found in your organization") { id }
+    asg: edAssignments(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This assignment was not found in your organization") { id }
   }
   edScore_deleteMany(where: {assignmentId: {eq: $id}, orgId: {eq: $orgId}})
   edAssignment_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
@@ -416,8 +416,8 @@ mutation EdSetScore($orgId: UUID!, $assignmentId: UUID!, $studentId: UUID!, $sco
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    asg: edAssignments(where: {id: {eq: $assignmentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This assignment was not found in your organization") { id }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    asg: edAssignments(where: {id: {eq: $assignmentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This assignment was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edScore_upsert(data: {orgId: $orgId, assignmentId: $assignmentId, studentId: $studentId, score: $score, flag: $flag, comment: $comment, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "score.set", entity: "assignment", entityId_expr: "vars.assignmentId", actorEmail_expr: "auth.token.email"})
@@ -428,7 +428,7 @@ mutation EdAddJuz($orgId: UUID!, $studentId: UUID!, $juz: Int!) @auth(level: USE
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHifzJuz_upsert(data: {orgId: $orgId, studentId: $studentId, juz: $juz, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.juz.add", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -439,7 +439,7 @@ mutation EdRemoveJuz($orgId: UUID!, $studentId: UUID!, $juz: Int!) @auth(level: 
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHifzJuz_deleteMany(where: {studentId: {eq: $studentId}, juz: {eq: $juz}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.juz.remove", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -450,7 +450,7 @@ mutation EdLogHifzLesson($orgId: UUID!, $studentId: UUID!, $day: Date!, $sabaqSu
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHifzLesson_insert(data: {orgId: $orgId, studentId: $studentId, day: $day, sabaqSurah: $sabaqSurah, sabaqFrom: $sabaqFrom, sabaqTo: $sabaqTo, sabaqQuality: $sabaqQuality, sabqiJuz: $sabqiJuz, sabqiQuality: $sabqiQuality, manzilJuz: $manzilJuz, manzilQuality: $manzilQuality, note: $note})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.lesson", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -461,7 +461,7 @@ mutation EdRecordHifzTest($orgId: UUID!, $studentId: UUID!, $juz: Int!, $day: Da
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edHifzTest_insert(data: {orgId: $orgId, studentId: $studentId, juz: $juz, day: $day, score: $score, result: $result, examiner: $examiner})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "hifz.test", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -472,7 +472,7 @@ mutation EdCreateInvoice($orgId: UUID!, $familyId: UUID!, $title: String!, $issu
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
+    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edInvoice_insert(data: {orgId: $orgId, familyId: $familyId, title: $title, issuedOn: $issuedOn, dueOn: $dueOn, amountCents: $amountCents, discountCents: $discountCents, aidCents: $aidCents, status: "open"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "invoice.create", entity: "family", summary: $title, entityId_expr: "vars.familyId", actorEmail_expr: "auth.token.email"})
@@ -483,7 +483,7 @@ mutation EdVoidInvoice($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    inv: edInvoices(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This invoice was not found in your organization") { id }
+    inv: edInvoices(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This invoice was not found in your organization") { id }
   }
   edInvoice_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "void", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "invoice.void", entity: "invoice", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -494,7 +494,7 @@ mutation EdRecordPayment($orgId: UUID!, $familyId: UUID!, $amountCents: Int!, $m
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
+    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edPayment_insert(data: {orgId: $orgId, familyId: $familyId, amountCents: $amountCents, method: $method, reference: $reference, paidOn: $paidOn})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "payment.record", entity: "family", entityId_expr: "vars.familyId", actorEmail_expr: "auth.token.email"})
@@ -505,7 +505,7 @@ mutation EdCreateAid($orgId: UUID!, $familyId: UUID!, $schoolYear: String!, $inc
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
+    fam: edFamilies(where: {id: {eq: $familyId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This family was not found in your organization") { id }
   }
   edAid_insert(data: {orgId: $orgId, familyId: $familyId, schoolYear: $schoolYear, incomeCents: $incomeCents, householdSize: $householdSize, requestedCents: $requestedCents, status: "submitted"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "aid.create", entity: "family", entityId_expr: "vars.familyId", actorEmail_expr: "auth.token.email"})
@@ -516,7 +516,7 @@ mutation EdDecideAid($orgId: UUID!, $id: UUID!, $status: String!, $awardCents: I
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    aid: edAidRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This aid request was not found in your organization") { id }
+    aid: edAidRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This aid request was not found in your organization") { id }
   }
   edAid_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, awardCents: $awardCents, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "aid.decide", entity: "aid", summary: $status, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -527,7 +527,7 @@ mutation EdLogIncident($orgId: UUID!, $studentId: UUID!, $day: Date!, $category:
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edIncident_insert(data: {orgId: $orgId, studentId: $studentId, day: $day, category: $category, severity: $severity, location: $location, description: $description, action: $action, parentNotified: $parentNotified, followUp: $followUp, status: "open"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "incident.create", entity: "student", summary: $category, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -538,7 +538,7 @@ mutation EdUpdateIncident($orgId: UUID!, $id: UUID!, $parentNotified: Boolean!, 
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    inc: edIncidents(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This incident was not found in your organization") { id }
+    inc: edIncidents(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This incident was not found in your organization") { id }
   }
   edIncident_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {parentNotified: $parentNotified, followUpDone: $followUpDone, status: $status, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "incident.update", entity: "incident", summary: $status, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -549,7 +549,7 @@ mutation EdAddMerit($orgId: UUID!, $studentId: UUID!, $day: Date!, $category: St
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edMerit_insert(data: {orgId: $orgId, studentId: $studentId, day: $day, category: $category, points: $points})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "merit.create", entity: "student", summary: $category, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -580,7 +580,7 @@ mutation EdDeleteEvent($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    evt: edEvents(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This event was not found in your organization") { id }
+    evt: edEvents(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This event was not found in your organization") { id }
   }
   edEvent_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "event.delete", entity: "event", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -591,9 +591,9 @@ mutation EdSaveReportEntry($orgId: UUID!, $studentId: UUID!, $sectionId: UUID!, 
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
-    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
-    trm: edTerms(where: {id: {eq: $termId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    trm: edTerms(where: {id: {eq: $termId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This grading period was not found in your organization") { id }
   }
   edReportEntry_upsert(data: {orgId: $orgId, studentId: $studentId, sectionId: $sectionId, termId: $termId, comment: $comment, conduct: $conduct, effort: $effort, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "reportcard.entry", entity: "student", entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -604,7 +604,7 @@ mutation EdSaveReenrollment($orgId: UUID!, $studentId: UUID!, $schoolYear: Strin
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $studentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edReenrollment_upsert(data: {orgId: $orgId, studentId: $studentId, schoolYear: $schoolYear, intent: $intent, nextGrade: $nextGrade, feePaid: $feePaid, contractSigned: $contractSigned, note: $note, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "reenrollment.save", entity: "student", summary: $intent, entityId_expr: "vars.studentId", actorEmail_expr: "auth.token.email"})
@@ -615,7 +615,7 @@ mutation EdPromoteStudent($orgId: UUID!, $id: UUID!, $gradeLevel: Int, $status: 
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this == 'manage'", message: "Only Education managers can do this")
     }
-    stu: edStudents(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
+    stu: edStudents(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This student was not found in your organization") { id }
   }
   edStudent_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {gradeLevel: $gradeLevel, status: $status, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "student.promote", entity: "student", summary: $status, entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
@@ -626,8 +626,8 @@ mutation EdCreateCoverage($orgId: UUID!, $day: Date!, $absentId: UUID!, $section
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    abs: edStaffMembers(where: {id: {eq: $absentId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
-    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
+    abs: edStaffMembers(where: {id: {eq: $absentId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    sec: edSections(where: {id: {eq: $sectionId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This class was not found in your organization") { id }
     subq: edStaffMembers(where: {id: {eq: $subId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "!has(vars.subId) || vars.subId == null || this.size() > 0", message: "This substitute was not found in your organization") { id }
   }
   edCoverage_insert(data: {orgId: $orgId, day: $day, absentId: $absentId, sectionId: $sectionId, subId: $subId, reason: $reason, status: $status, note: $note})
@@ -639,7 +639,7 @@ mutation EdAssignSub($orgId: UUID!, $id: UUID!, $subId: UUID, $status: String!) 
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    cov: edCoverages(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This coverage record was not found in your organization") { id }
+    cov: edCoverages(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This coverage record was not found in your organization") { id }
     subq: edStaffMembers(where: {id: {eq: $subId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "!has(vars.subId) || vars.subId == null || this.size() > 0", message: "This substitute was not found in your organization") { id }
   }
   edCoverage_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {subId: $subId, status: $status, updatedAt_expr: "request.time"})
@@ -651,7 +651,7 @@ mutation EdDeleteCoverage($orgId: UUID!, $id: UUID!) @auth(level: USER) @transac
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "education"}) @check(expr: "this != null", message: "You do not have access to Education") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Education to do this")
     }
-    cov: edCoverages(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This coverage record was not found in your organization") { id }
+    cov: edCoverages(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This coverage record was not found in your organization") { id }
   }
   edCoverage_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "education", action: "coverage.delete", entity: "coverage", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})

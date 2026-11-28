@@ -7,15 +7,15 @@
 query FiData($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "finance"}) @redact
     @check(expr: "this != null", message: "You do not have access to Finance") { level }
-  fiConfigs(where: {orgId: {eq: $orgId}}) { id fyStartMonth approvalThreshold lockedThrough apAccount { id } }
-  fiAccounts(where: {orgId: {eq: $orgId}}, orderBy: [{code: ASC}]) { id code name acctType subtype functional irs990Line last4 active }
-  fiFunds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id name kind netAssetClass description active }
-  fiJournals(where: {orgId: {eq: $orgId}}, orderBy: [{txnDate: DESC}, {createdAt: DESC}]) { id txnDate memo source status payee method checkNo debitTotal creditTotal reverses { id } reversedBy { id } postedAt createdAt createdBy }
-  fiLines(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id journal { id } account { id } fund { id } debit credit functional zakatCat memo posted txnDate recon { id } }
-  fiBills(where: {orgId: {eq: $orgId}}, orderBy: [{billDate: DESC}, {createdAt: DESC}]) { id kind status payee ref billDate dueDate amount memo expenseAccount { id } fund { id } functional zakatCat hasReceipt submittedBy submittedEmail approvedEmail approvedAt rejectReason entry { id } paidOn method checkNo bankAccount { id } payEntry { id } createdAt }
-  fiRecons(where: {orgId: {eq: $orgId}}, orderBy: [{statementDate: DESC}]) { id account { id } statementDate beginBalance statementBalance clearedDebits clearedCredits status finishedAt }
-  fiBudgets(where: {orgId: {eq: $orgId}}, orderBy: [{fiscalYear: DESC}]) { id name fiscalYear status }
-  fiBudgetLines(where: {orgId: {eq: $orgId}}) { id budget { id } account { id } fund { id } annual months }
+  fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) { id fyStartMonth approvalThreshold lockedThrough apAccount { id } }
+  fiAccounts(where: {orgId: {eq: $orgId}}, orderBy: [{code: ASC}], limit: 5000) { id code name acctType subtype functional irs990Line last4 active }
+  fiFunds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id name kind netAssetClass description active }
+  fiJournals(where: {orgId: {eq: $orgId}}, orderBy: [{txnDate: DESC}, {createdAt: DESC}], limit: 5000) { id txnDate memo source status payee method checkNo debitTotal creditTotal reverses { id } reversedBy { id } postedAt createdAt createdBy }
+  fiLines(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id journal { id } account { id } fund { id } debit credit functional zakatCat memo posted txnDate recon { id } }
+  fiBills(where: {orgId: {eq: $orgId}}, orderBy: [{billDate: DESC}, {createdAt: DESC}], limit: 5000) { id kind status payee ref billDate dueDate amount memo expenseAccount { id } fund { id } functional zakatCat hasReceipt submittedBy submittedEmail approvedEmail approvedAt rejectReason entry { id } paidOn method checkNo bankAccount { id } payEntry { id } createdAt }
+  fiRecons(where: {orgId: {eq: $orgId}}, orderBy: [{statementDate: DESC}], limit: 5000) { id account { id } statementDate beginBalance statementBalance clearedDebits clearedCredits status finishedAt }
+  fiBudgets(where: {orgId: {eq: $orgId}}, orderBy: [{fiscalYear: DESC}], limit: 5000) { id name fiscalYear status }
+  fiBudgetLines(where: {orgId: {eq: $orgId}}, limit: 5000) { id budget { id } account { id } fund { id } annual months }
 }
 
 mutation FiSetup($orgId: UUID!, $fyStartMonth: Int!, $approvalThreshold: Int!) @auth(expr: "vars.fyStartMonth >= 1 && vars.fyStartMonth <= 12 && vars.approvalThreshold >= 0 && vars.approvalThreshold <= 1000000000") @transaction {
@@ -24,7 +24,7 @@ mutation FiSetup($orgId: UUID!, $fyStartMonth: Int!, $approvalThreshold: Int!) @
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Finance is already set up for this organization") { id }
+    fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 0", message: "Finance is already set up for this organization") { id }
   }
   fiConfig_insert(data: {orgId: $orgId, fyStartMonth: $fyStartMonth, approvalThreshold: $approvalThreshold})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "finance.setup", entity: "config", summary_expr: "'threshold ' + string(vars.approvalThreshold)", actorEmail_expr: "auth.token.email"})
@@ -36,9 +36,9 @@ mutation FiAdoptTemplate($orgId: UUID!) @auth(level: USER) @transaction {
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
-    na: fiAccounts(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Your chart of accounts already has accounts. Add more one at a time.") { id }
-    nf: fiFunds(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Your organization already has funds. Add more one at a time.") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    na: fiAccounts(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 0", message: "Your chart of accounts already has accounts. Add more one at a time.") { id }
+    nf: fiFunds(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 0", message: "Your organization already has funds. Add more one at a time.") { id }
   }
   a1000: fiAccount_insert(data: {orgId: $orgId, code: "1000", name: "Operating checking", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
   a1010: fiAccount_insert(data: {orgId: $orgId, code: "1010", name: "Savings", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
@@ -117,8 +117,8 @@ mutation FiSaveConfig($orgId: UUID!, $fyStartMonth: Int!, $approvalThreshold: In
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
-    ap: fiAccounts(where: {id: {eq: $apAccountId}, orgId: {eq: $orgId}, acctType: {eq: "liability"}}) @check(expr: "this.size() > 0", message: "Choose a liability account for accounts payable") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    ap: fiAccounts(where: {id: {eq: $apAccountId}, orgId: {eq: $orgId}, acctType: {eq: "liability"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose a liability account for accounts payable") { id }
   }
   fiConfig_updateMany(where: {orgId: {eq: $orgId}}, data: {fyStartMonth: $fyStartMonth, approvalThreshold: $approvalThreshold, apAccountId: $apAccountId, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "config.update", entity: "config", summary_expr: "'threshold ' + string(vars.approvalThreshold)", actorEmail_expr: "auth.token.email"})
@@ -130,7 +130,7 @@ mutation FiClosePeriod($orgId: UUID!, $lockedThrough: Date!) @auth(level: USER) 
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
   }
   fiConfig_updateMany(where: {orgId: {eq: $orgId}}, data: {lockedThrough: $lockedThrough, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "period.close", entity: "config", summary_expr: "'closed through ' + string(vars.lockedThrough)", actorEmail_expr: "auth.token.email"})
@@ -142,7 +142,7 @@ mutation FiReopenAll($orgId: UUID!) @auth(level: USER) @transaction {
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
   }
   fiConfig_updateMany(where: {orgId: {eq: $orgId}}, data: {lockedThrough: null, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "period.reopen", entity: "config", summary: "All periods reopened", actorEmail_expr: "auth.token.email"})
@@ -154,7 +154,7 @@ mutation FiCreateAccount($orgId: UUID!, $code: String!, $name: String!, $acctTyp
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    dup: fiAccounts(where: {orgId: {eq: $orgId}, code: {eq: $code}}) @check(expr: "this.size() == 0", message: "Another account already uses this number. Pick a different number.") { id }
+    dup: fiAccounts(where: {orgId: {eq: $orgId}, code: {eq: $code}}, limit: 5000) @check(expr: "this.size() == 0", message: "Another account already uses this number. Pick a different number.") { id }
   }
   fiAccount_insert(data: {orgId: $orgId, code: $code, name: $name, acctType: $acctType, subtype: $subtype, functional: $functional, irs990Line: $irs990Line, last4: $last4, active: true})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "account.create", entity: "account", entityId_expr: "string(response.fiAccount_insert.id)", summary_expr: "vars.code + ' ' + vars.name", actorEmail_expr: "auth.token.email"})
@@ -166,8 +166,8 @@ mutation FiUpdateAccount($orgId: UUID!, $id: UUID!, $code: String!, $name: Strin
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    a: fiAccounts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This account was not found in your organization") { id }
-    dup: fiAccounts(where: {orgId: {eq: $orgId}, code: {eq: $code}, id: {ne: $id}}) @check(expr: "this.size() == 0", message: "Another account already uses this number. Pick a different number.") { id }
+    a: fiAccounts(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This account was not found in your organization") { id }
+    dup: fiAccounts(where: {orgId: {eq: $orgId}, code: {eq: $code}, id: {ne: $id}}, limit: 5000) @check(expr: "this.size() == 0", message: "Another account already uses this number. Pick a different number.") { id }
   }
   fiAccount_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {code: $code, name: $name, subtype: $subtype, functional: $functional, irs990Line: $irs990Line, last4: $last4, active: $active, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "account.update", entity: "account", entityId_expr: "string(vars.id)", summary_expr: "vars.code + ' ' + vars.name", actorEmail_expr: "auth.token.email"})
@@ -179,7 +179,7 @@ mutation FiCreateFund($orgId: UUID!, $name: String!, $kind: String!, $netAssetCl
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
   }
   fiFund_insert(data: {orgId: $orgId, name: $name, kind: $kind, netAssetClass: $netAssetClass, description: $description, active: true})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "fund.create", entity: "fund", entityId_expr: "string(response.fiFund_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -191,7 +191,7 @@ mutation FiUpdateFund($orgId: UUID!, $id: UUID!, $name: String!, $kind: String!,
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    f: fiFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+    f: fiFunds(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
   }
   fiFund_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, kind: $kind, netAssetClass: $netAssetClass, description: $description, active: $active, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "fund.update", entity: "fund", entityId_expr: "string(vars.id)", summary_expr: "vars.name + ' · ' + vars.netAssetClass", actorEmail_expr: "auth.token.email"})
@@ -203,7 +203,7 @@ mutation FiCreateEntry($orgId: UUID!, $txnDate: Date!, $memo: String, $source: S
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
   }
   fiJournal_insert(data: {orgId: $orgId, txnDate: $txnDate, memo: $memo, source: $source, status: "draft", payee: $payee, method: $method, checkNo: $checkNo})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.create", entity: "journal", entityId_expr: "string(response.fiJournal_insert.id)", summary_expr: "vars.source + ' draft ' + string(vars.txnDate)", actorEmail_expr: "auth.token.email"})
@@ -215,7 +215,7 @@ mutation FiCreateReversalDraft($orgId: UUID!, $reversesId: UUID!, $txnDate: Date
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    o: fiJournals(where: {id: {eq: $reversesId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}) @check(expr: "this.size() > 0", message: "Only a posted entry that has not been reversed can be reversed") { id }
+    o: fiJournals(where: {id: {eq: $reversesId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only a posted entry that has not been reversed can be reversed") { id }
   }
   fiJournal_insert(data: {orgId: $orgId, txnDate: $txnDate, memo: $memo, source: "reversal", status: "draft", reversesId: $reversesId, method: "", checkNo: ""})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.reverse.draft", entity: "journal", entityId_expr: "string(response.fiJournal_insert.id)", summary_expr: "'reverses ' + string(vars.reversesId)", actorEmail_expr: "auth.token.email"})
@@ -227,7 +227,7 @@ mutation FiUpdateEntry($orgId: UUID!, $id: UUID!, $txnDate: Date!, $memo: String
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Only a draft can be changed. Posted entries are corrected by reversing them.") { id }
+    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only a draft can be changed. Posted entries are corrected by reversing them.") { id }
   }
   fiJournal_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {txnDate: $txnDate, memo: $memo, payee: $payee, method: $method, checkNo: $checkNo, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "entry.update", entity: "journal", entityId_expr: "string(vars.id)", summary_expr: "'draft ' + string(vars.txnDate)", actorEmail_expr: "auth.token.email"})
@@ -239,9 +239,9 @@ mutation FiAddLine($orgId: UUID!, $journalId: UUID!, $accountId: UUID!, $fundId:
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    j: fiJournals(where: {id: {eq: $journalId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Lines can only be added to a draft entry") { id }
-    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This account was not found in your organization") { id }
-    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+    j: fiJournals(where: {id: {eq: $journalId}, orgId: {eq: $orgId}, status: {eq: "draft"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Lines can only be added to a draft entry") { id }
+    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This account was not found in your organization") { id }
+    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
   }
   fiLine_insert(data: {orgId: $orgId, journalId: $journalId, accountId: $accountId, fundId: $fundId, debit: $debit, credit: $credit, functional: $functional, zakatCat: $zakatCat, memo: $memo, posted: false})
   fiJournal_update(first: {where: {id: {eq: $journalId}, orgId: {eq: $orgId}}}, data: {debitTotal_update: {inc: $debit}, creditTotal_update: {inc: $credit}, updatedAt_expr: "request.time"})
@@ -254,8 +254,8 @@ mutation FiRemoveLine($orgId: UUID!, $id: UUID!, $journalId: UUID!, $debit: Int!
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    j: fiJournals(where: {id: {eq: $journalId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Lines can only be removed from a draft entry") { id }
-    l: fiLines(where: {id: {eq: $id}, journalId: {eq: $journalId}, orgId: {eq: $orgId}, debit: {eq: $debit}, credit: {eq: $credit}}) @check(expr: "this.size() > 0", message: "This line was not found on the draft") { id }
+    j: fiJournals(where: {id: {eq: $journalId}, orgId: {eq: $orgId}, status: {eq: "draft"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Lines can only be removed from a draft entry") { id }
+    l: fiLines(where: {id: {eq: $id}, journalId: {eq: $journalId}, orgId: {eq: $orgId}, debit: {eq: $debit}, credit: {eq: $credit}}, limit: 5000) @check(expr: "this.size() > 0", message: "This line was not found on the draft") { id }
   }
   fiLine_deleteMany(where: {id: {eq: $id}, journalId: {eq: $journalId}, orgId: {eq: $orgId}, posted: {eq: false}})
   fiJournal_update(first: {where: {id: {eq: $journalId}, orgId: {eq: $orgId}}}, data: {debitTotal_update: {dec: $debit}, creditTotal_update: {dec: $credit}, updatedAt_expr: "request.time"})
@@ -268,9 +268,9 @@ mutation FiPostEntry($orgId: UUID!, $id: UUID!, $txnDate: Date!) @auth(level: US
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}, txnDate: {eq: $txnDate}, reversesId: {isNull: true}}) @check(expr: "this.size() > 0", message: "This draft was not found. Reload and try again.") { id }
-    bal: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0 && this[0].debitTotal == this[0].creditTotal && this[0].debitTotal > 0", message: "Debits and credits must be equal and above zero before the entry can be posted") { debitTotal creditTotal }
-    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}, txnDate: {eq: $txnDate}, reversesId: {isNull: true}}, limit: 5000) @check(expr: "this.size() > 0", message: "This draft was not found. Reload and try again.") { id }
+    bal: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0 && this[0].debitTotal == this[0].creditTotal && this[0].debitTotal > 0", message: "Debits and credits must be equal and above zero before the entry can be posted") { debitTotal creditTotal }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}, limit: 5000) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
   }
   fiJournal_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "posted", postedAt_expr: "request.time", postedBy_expr: "auth.uid", updatedAt_expr: "request.time"})
   fiLine_updateMany(where: {journalId: {eq: $id}, orgId: {eq: $orgId}}, data: {posted: true, txnDate: $txnDate, updatedAt_expr: "request.time"})
@@ -283,10 +283,10 @@ mutation FiPostReversal($orgId: UUID!, $id: UUID!, $txnDate: Date!, $reversesId:
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}, txnDate: {eq: $txnDate}, reversesId: {eq: $reversesId}}) @check(expr: "this.size() > 0", message: "This reversal draft was not found. Reload and try again.") { id }
-    o: fiJournals(where: {id: {eq: $reversesId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
-    bal: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0 && this[0].debitTotal == this[0].creditTotal && this[0].debitTotal > 0", message: "Debits and credits must be equal and above zero before the entry can be posted") { debitTotal creditTotal }
-    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}, txnDate: {eq: $txnDate}, reversesId: {eq: $reversesId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This reversal draft was not found. Reload and try again.") { id }
+    o: fiJournals(where: {id: {eq: $reversesId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}, limit: 5000) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
+    bal: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0 && this[0].debitTotal == this[0].creditTotal && this[0].debitTotal > 0", message: "Debits and credits must be equal and above zero before the entry can be posted") { debitTotal creditTotal }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}, limit: 5000) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
   }
   fiJournal_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "posted", postedAt_expr: "request.time", postedBy_expr: "auth.uid", updatedAt_expr: "request.time"})
   fiLine_updateMany(where: {journalId: {eq: $id}, orgId: {eq: $orgId}}, data: {posted: true, txnDate: $txnDate, updatedAt_expr: "request.time"})
@@ -300,7 +300,7 @@ mutation FiDeleteDraft($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "Only a draft can be discarded. Posted entries are corrected by reversing them.") { id debitTotal }
+    j: fiJournals(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only a draft can be discarded. Posted entries are corrected by reversing them.") { id debitTotal }
   }
   fiLine_deleteMany(where: {journalId: {eq: $id}, orgId: {eq: $orgId}, posted: {eq: false}})
   fiJournal_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "draft"}})
@@ -313,9 +313,9 @@ mutation FiSubmitBill($orgId: UUID!, $kind: String!, $payee: String!, $ref: Stri
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
-    a: fiAccounts(where: {id: {eq: $expenseAccountId}, orgId: {eq: $orgId}, acctType: {eq: "expense"}}) @check(expr: "this.size() > 0", message: "Choose an expense account from your chart of accounts") { id }
-    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    a: fiAccounts(where: {id: {eq: $expenseAccountId}, orgId: {eq: $orgId}, acctType: {eq: "expense"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose an expense account from your chart of accounts") { id }
+    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
   }
   fiBill_insert(data: {orgId: $orgId, kind: $kind, payee: $payee, ref: $ref, billDate: $billDate, dueDate: $dueDate, amount: $amount, memo: $memo, expenseAccountId: $expenseAccountId, fundId: $fundId, functional: $functional, zakatCat: $zakatCat, hasReceipt: $hasReceipt, status: "submitted", submittedBy_expr: "auth.uid", submittedEmail_expr: "auth.token.email"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.submit", entity: "bill", entityId_expr: "string(response.fiBill_insert.id)", summary_expr: "vars.payee + ' · ' + string(vars.amount)", actorEmail_expr: "auth.token.email"})
@@ -327,10 +327,10 @@ mutation FiUpdateBill($orgId: UUID!, $id: UUID!, $kind: String!, $payee: String!
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["submitted", "rejected"]}}) @check(expr: "this.size() > 0", message: "Only a bill waiting for approval or sent back can be changed") { id }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
-    a: fiAccounts(where: {id: {eq: $expenseAccountId}, orgId: {eq: $orgId}, acctType: {eq: "expense"}}) @check(expr: "this.size() > 0", message: "Choose an expense account from your chart of accounts") { id }
-    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["submitted", "rejected"]}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only a bill waiting for approval or sent back can be changed") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    a: fiAccounts(where: {id: {eq: $expenseAccountId}, orgId: {eq: $orgId}, acctType: {eq: "expense"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose an expense account from your chart of accounts") { id }
+    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
   }
   fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {kind: $kind, payee: $payee, ref: $ref, billDate: $billDate, dueDate: $dueDate, amount: $amount, memo: $memo, expenseAccountId: $expenseAccountId, fundId: $fundId, functional: $functional, zakatCat: $zakatCat, hasReceipt: $hasReceipt, status: "submitted", submittedBy_expr: "auth.uid", submittedEmail_expr: "auth.token.email", rejectReason: null, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.update", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "vars.payee + ' · ' + string(vars.amount)", actorEmail_expr: "auth.token.email"})
@@ -342,10 +342,10 @@ mutation FiApproveBill($orgId: UUID!, $id: UUID!, $billDate: Date!) @auth(level:
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}, billDate: {eq: $billDate}}) @check(expr: "this.size() > 0", message: "This bill was not found or is not waiting for approval") { amount payee memo functional zakatCat expenseAccount { id } fund { id } }
-    other: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, submittedBy: {ne_expr: "auth.uid"}}) @check(expr: "this.size() > 0", message: "Someone other than the person who entered this bill must approve it") { id }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
-    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $billDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}, billDate: {eq: $billDate}}, limit: 5000) @check(expr: "this.size() > 0", message: "This bill was not found or is not waiting for approval") { amount payee memo functional zakatCat expenseAccount { id } fund { id } }
+    other: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, submittedBy: {ne_expr: "auth.uid"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Someone other than the person who entered this bill must approve it") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $billDate}}, limit: 5000) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
   }
   je: fiJournal_insert(data: {orgId: $orgId, txnDate: $billDate, memo_expr: "response.query.b[0].memo", source: "bill", status: "posted", payee_expr: "response.query.b[0].payee", method: "", checkNo: "", debitTotal_expr: "response.query.b[0].amount", creditTotal_expr: "response.query.b[0].amount", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
   l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.b[0].expenseAccount.id", fundId_expr: "response.query.b[0].fund.id", debit_expr: "response.query.b[0].amount", credit: 0, functional_expr: "response.query.b[0].functional", zakatCat_expr: "response.query.b[0].zakatCat", posted: true, txnDate: $billDate})
@@ -360,10 +360,10 @@ mutation FiApproveSmallBill($orgId: UUID!, $id: UUID!, $billDate: Date!, $amount
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}, billDate: {eq: $billDate}, amount: {eq: $amount}}) @check(expr: "this.size() > 0", message: "This bill was not found or is not waiting for approval") { amount payee memo functional zakatCat expenseAccount { id } fund { id } }
-    th: fiConfigs(where: {orgId: {eq: $orgId}, approvalThreshold: {gt: $amount}}) @check(expr: "this.size() > 0", message: "This amount needs approval by a second person with Manage access") { id }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
-    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $billDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}, billDate: {eq: $billDate}, amount: {eq: $amount}}, limit: 5000) @check(expr: "this.size() > 0", message: "This bill was not found or is not waiting for approval") { amount payee memo functional zakatCat expenseAccount { id } fund { id } }
+    th: fiConfigs(where: {orgId: {eq: $orgId}, approvalThreshold: {gt: $amount}}, limit: 5000) @check(expr: "this.size() > 0", message: "This amount needs approval by a second person with Manage access") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $billDate}}, limit: 5000) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
   }
   je: fiJournal_insert(data: {orgId: $orgId, txnDate: $billDate, memo_expr: "response.query.b[0].memo", source: "bill", status: "posted", payee_expr: "response.query.b[0].payee", method: "", checkNo: "", debitTotal_expr: "response.query.b[0].amount", creditTotal_expr: "response.query.b[0].amount", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
   l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.b[0].expenseAccount.id", fundId_expr: "response.query.b[0].fund.id", debit_expr: "response.query.b[0].amount", credit: 0, functional_expr: "response.query.b[0].functional", zakatCat_expr: "response.query.b[0].zakatCat", posted: true, txnDate: $billDate})
@@ -378,7 +378,7 @@ mutation FiRejectBill($orgId: UUID!, $id: UUID!, $reason: String!) @auth(expr: "
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}}) @check(expr: "this.size() > 0", message: "This bill is not waiting for approval") { id }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "submitted"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This bill is not waiting for approval") { id }
   }
   fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "rejected", rejectReason: $reason, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.reject", entity: "bill", entityId_expr: "string(vars.id)", summary: $reason, actorEmail_expr: "auth.token.email"})
@@ -390,7 +390,7 @@ mutation FiCancelBill($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["submitted", "rejected"]}}) @check(expr: "this.size() > 0", message: "Only a bill that is not approved yet can be cancelled") { payee amount }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {in: ["submitted", "rejected"]}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only a bill that is not approved yet can be cancelled") { payee amount }
   }
   fiBill_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "void", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "bill.cancel", entity: "bill", entityId_expr: "string(vars.id)", summary_expr: "response.query.b[0].payee + ' · ' + string(response.query.b[0].amount)", actorEmail_expr: "auth.token.email"})
@@ -402,10 +402,10 @@ mutation FiPayBill($orgId: UUID!, $id: UUID!, $bankAccountId: UUID!, $paidOn: Da
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "approved"}}) @check(expr: "this.size() > 0", message: "Only an approved bill can be paid") { amount payee memo fund { id } }
-    bk: fiAccounts(where: {id: {eq: $bankAccountId}, orgId: {eq: $orgId}, subtype: {in: ["bank", "cash"]}}) @check(expr: "this.size() > 0", message: "Choose the bank or cash account the money came from") { id }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
-    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $paidOn}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "approved"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only an approved bill can be paid") { amount payee memo fund { id } }
+    bk: fiAccounts(where: {id: {eq: $bankAccountId}, orgId: {eq: $orgId}, subtype: {in: ["bank", "cash"]}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose the bank or cash account the money came from") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}, apAccountId: {isNull: false}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose an accounts payable account in Finance settings first") { apAccount { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $paidOn}}, limit: 5000) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
   }
   je: fiJournal_insert(data: {orgId: $orgId, txnDate: $paidOn, memo_expr: "response.query.b[0].memo", source: "payment", status: "posted", payee_expr: "response.query.b[0].payee", method: $method, checkNo: $checkNo, debitTotal_expr: "response.query.b[0].amount", creditTotal_expr: "response.query.b[0].amount", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
   l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.cfg[0].apAccount.id", fundId_expr: "response.query.b[0].fund.id", debit_expr: "response.query.b[0].amount", credit: 0, functional: "", zakatCat: "", posted: true, txnDate: $paidOn})
@@ -420,11 +420,11 @@ mutation FiVoidApprovedBill($orgId: UUID!, $id: UUID!, $entryId: UUID!, $txnDate
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "approved"}, entryId: {eq: $entryId}}) @check(expr: "this.size() > 0", message: "Only an approved, unpaid bill can be voided") { payee amount memo }
-    oj: fiJournals(where: {id: {eq: $entryId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
-    dl: fiLines(where: {journalId: {eq: $entryId}, orgId: {eq: $orgId}, debit: {gt: 0}}) @check(expr: "this.size() == 1", message: "The original entry has no lines") { debit functional zakatCat account { id } fund { id } }
-    cl: fiLines(where: {journalId: {eq: $entryId}, orgId: {eq: $orgId}, credit: {gt: 0}}) @check(expr: "this.size() == 1", message: "The original entry has no lines") { credit functional zakatCat account { id } fund { id } }
-    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "approved"}, entryId: {eq: $entryId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only an approved, unpaid bill can be voided") { payee amount memo }
+    oj: fiJournals(where: {id: {eq: $entryId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}, limit: 5000) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
+    dl: fiLines(where: {journalId: {eq: $entryId}, orgId: {eq: $orgId}, debit: {gt: 0}}, limit: 5000) @check(expr: "this.size() == 1", message: "The original entry has no lines") { debit functional zakatCat account { id } fund { id } }
+    cl: fiLines(where: {journalId: {eq: $entryId}, orgId: {eq: $orgId}, credit: {gt: 0}}, limit: 5000) @check(expr: "this.size() == 1", message: "The original entry has no lines") { credit functional zakatCat account { id } fund { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}, limit: 5000) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
   }
   je: fiJournal_insert(data: {orgId: $orgId, txnDate: $txnDate, memo_expr: "response.query.b[0].memo", source: "reversal", status: "posted", payee_expr: "response.query.b[0].payee", method: "", checkNo: "", reversesId: $entryId, debitTotal_expr: "response.query.dl[0].debit", creditTotal_expr: "response.query.dl[0].debit", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
   l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.cl[0].account.id", fundId_expr: "response.query.cl[0].fund.id", debit_expr: "response.query.cl[0].credit", credit: 0, functional_expr: "response.query.cl[0].functional", zakatCat_expr: "response.query.cl[0].zakatCat", posted: true, txnDate: $txnDate})
@@ -440,11 +440,11 @@ mutation FiVoidPayment($orgId: UUID!, $id: UUID!, $payEntryId: UUID!, $txnDate: 
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "paid"}, payEntryId: {eq: $payEntryId}}) @check(expr: "this.size() > 0", message: "Only a paid bill can have its payment voided") { payee amount memo }
-    oj: fiJournals(where: {id: {eq: $payEntryId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
-    dl: fiLines(where: {journalId: {eq: $payEntryId}, orgId: {eq: $orgId}, debit: {gt: 0}}) @check(expr: "this.size() == 1", message: "The original entry has no lines") { debit functional zakatCat account { id } fund { id } }
-    cl: fiLines(where: {journalId: {eq: $payEntryId}, orgId: {eq: $orgId}, credit: {gt: 0}}) @check(expr: "this.size() == 1", message: "The original entry has no lines") { credit functional zakatCat account { id } fund { id } }
-    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
+    b: fiBills(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "paid"}, payEntryId: {eq: $payEntryId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only a paid bill can have its payment voided") { payee amount memo }
+    oj: fiJournals(where: {id: {eq: $payEntryId}, orgId: {eq: $orgId}, status: {eq: "posted"}, reversedById: {isNull: true}}, limit: 5000) @check(expr: "this.size() > 0", message: "The original entry is not posted or was already reversed") { id }
+    dl: fiLines(where: {journalId: {eq: $payEntryId}, orgId: {eq: $orgId}, debit: {gt: 0}}, limit: 5000) @check(expr: "this.size() == 1", message: "The original entry has no lines") { debit functional zakatCat account { id } fund { id } }
+    cl: fiLines(where: {journalId: {eq: $payEntryId}, orgId: {eq: $orgId}, credit: {gt: 0}}, limit: 5000) @check(expr: "this.size() == 1", message: "The original entry has no lines") { credit functional zakatCat account { id } fund { id } }
+    lk: fiConfigs(where: {orgId: {eq: $orgId}, lockedThrough: {ge: $txnDate}}, limit: 5000) @check(expr: "this.size() == 0", message: "The books are closed for this date. Use a later date, or ask a Finance manager to reopen the period.") { id }
   }
   je: fiJournal_insert(data: {orgId: $orgId, txnDate: $txnDate, memo_expr: "response.query.b[0].memo", source: "reversal", status: "posted", payee_expr: "response.query.b[0].payee", method: "", checkNo: "", reversesId: $payEntryId, debitTotal_expr: "response.query.dl[0].debit", creditTotal_expr: "response.query.dl[0].debit", postedAt_expr: "request.time", postedBy_expr: "auth.uid"})
   l1: fiLine_insert(data: {orgId: $orgId, journalId_expr: "response.je.id", accountId_expr: "response.query.cl[0].account.id", fundId_expr: "response.query.cl[0].fund.id", debit_expr: "response.query.cl[0].credit", credit: 0, functional_expr: "response.query.cl[0].functional", zakatCat_expr: "response.query.cl[0].zakatCat", posted: true, txnDate: $txnDate})
@@ -460,8 +460,8 @@ mutation FiStartRecon($orgId: UUID!, $accountId: UUID!, $statementDate: Date!, $
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}, subtype: {in: ["bank", "cash"]}}) @check(expr: "this.size() > 0", message: "Choose a bank or cash account") { id }
-    open: fiRecons(where: {orgId: {eq: $orgId}, accountId: {eq: $accountId}, status: {eq: "open"}}) @check(expr: "this.size() == 0", message: "Finish or delete the reconciliation already in progress for this account first") { id }
+    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}, subtype: {in: ["bank", "cash"]}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose a bank or cash account") { id }
+    open: fiRecons(where: {orgId: {eq: $orgId}, accountId: {eq: $accountId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() == 0", message: "Finish or delete the reconciliation already in progress for this account first") { id }
   }
   fiRecon_insert(data: {orgId: $orgId, accountId: $accountId, statementDate: $statementDate, beginBalance: $beginBalance, statementBalance: $statementBalance, status: "open"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.start", entity: "recon", entityId_expr: "string(response.fiRecon_insert.id)", summary_expr: "string(vars.statementDate) + ' · ' + string(vars.statementBalance)", actorEmail_expr: "auth.token.email"})
@@ -473,7 +473,7 @@ mutation FiUpdateRecon($orgId: UUID!, $id: UUID!, $statementDate: Date!, $statem
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "This reconciliation is finished. Reopen it to make changes.") { id }
+    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This reconciliation is finished. Reopen it to make changes.") { id }
   }
   fiRecon_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {statementDate: $statementDate, statementBalance: $statementBalance, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.update", entity: "recon", entityId_expr: "string(vars.id)", summary_expr: "string(vars.statementDate) + ' · ' + string(vars.statementBalance)", actorEmail_expr: "auth.token.email"})
@@ -485,8 +485,8 @@ mutation FiClearLine($orgId: UUID!, $id: UUID!, $reconId: UUID!, $accountId: UUI
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    r: fiRecons(where: {id: {eq: $reconId}, orgId: {eq: $orgId}, accountId: {eq: $accountId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "This reconciliation is not open for this account") { id }
-    l: fiLines(where: {id: {eq: $id}, orgId: {eq: $orgId}, accountId: {eq: $accountId}, posted: {eq: true}, reconId: {isNull: true}, debit: {eq: $debit}, credit: {eq: $credit}}) @check(expr: "this.size() > 0", message: "This transaction was not found, is not posted, or is already cleared") { id }
+    r: fiRecons(where: {id: {eq: $reconId}, orgId: {eq: $orgId}, accountId: {eq: $accountId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This reconciliation is not open for this account") { id }
+    l: fiLines(where: {id: {eq: $id}, orgId: {eq: $orgId}, accountId: {eq: $accountId}, posted: {eq: true}, reconId: {isNull: true}, debit: {eq: $debit}, credit: {eq: $credit}}, limit: 5000) @check(expr: "this.size() > 0", message: "This transaction was not found, is not posted, or is already cleared") { id }
   }
   fiLine_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {reconId: $reconId, updatedAt_expr: "request.time"})
   fiRecon_update(first: {where: {id: {eq: $reconId}, orgId: {eq: $orgId}}}, data: {clearedDebits_update: {inc: $debit}, clearedCredits_update: {inc: $credit}, updatedAt_expr: "request.time"})
@@ -499,8 +499,8 @@ mutation FiUnclearLine($orgId: UUID!, $id: UUID!, $reconId: UUID!, $debit: Int!,
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    r: fiRecons(where: {id: {eq: $reconId}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "This reconciliation is finished. Reopen it to make changes.") { id }
-    l: fiLines(where: {id: {eq: $id}, orgId: {eq: $orgId}, reconId: {eq: $reconId}, debit: {eq: $debit}, credit: {eq: $credit}}) @check(expr: "this.size() > 0", message: "This transaction is not cleared in this reconciliation") { id }
+    r: fiRecons(where: {id: {eq: $reconId}, orgId: {eq: $orgId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This reconciliation is finished. Reopen it to make changes.") { id }
+    l: fiLines(where: {id: {eq: $id}, orgId: {eq: $orgId}, reconId: {eq: $reconId}, debit: {eq: $debit}, credit: {eq: $credit}}, limit: 5000) @check(expr: "this.size() > 0", message: "This transaction is not cleared in this reconciliation") { id }
   }
   fiLine_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {reconId: null, updatedAt_expr: "request.time"})
   fiRecon_update(first: {where: {id: {eq: $reconId}, orgId: {eq: $orgId}}}, data: {clearedDebits_update: {dec: $debit}, clearedCredits_update: {dec: $credit}, updatedAt_expr: "request.time"})
@@ -513,8 +513,8 @@ mutation FiFinishRecon($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "This reconciliation is not open") { id }
-    bal: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0 && this[0].beginBalance + this[0].clearedDebits - this[0].clearedCredits == this[0].statementBalance", message: "The cleared balance does not match the statement balance yet. Mark the missing transactions as cleared, or check the statement balance.") { statementDate statementBalance beginBalance clearedDebits clearedCredits }
+    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This reconciliation is not open") { id }
+    bal: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0 && this[0].beginBalance + this[0].clearedDebits - this[0].clearedCredits == this[0].statementBalance", message: "The cleared balance does not match the statement balance yet. Mark the missing transactions as cleared, or check the statement balance.") { statementDate statementBalance beginBalance clearedDebits clearedCredits }
   }
   fiRecon_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "done", finishedAt_expr: "request.time", finishedBy_expr: "auth.uid", updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.finish", entity: "recon", entityId_expr: "string(vars.id)", summary_expr: "'statement ' + string(response.query.bal[0].statementBalance)", actorEmail_expr: "auth.token.email"})
@@ -526,7 +526,7 @@ mutation FiReopenRecon($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "done"}}) @check(expr: "this.size() > 0", message: "This reconciliation is not finished") { id }
+    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "done"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This reconciliation is not finished") { id }
   }
   fiRecon_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: "open", finishedAt: null, finishedBy: null, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "recon.reopen", entity: "recon", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
@@ -538,7 +538,7 @@ mutation FiDeleteRecon($orgId: UUID!, $id: UUID!) @auth(level: USER) @transactio
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}) @check(expr: "this.size() > 0", message: "Only a reconciliation in progress can be deleted") { id }
+    r: fiRecons(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() > 0", message: "Only a reconciliation in progress can be deleted") { id }
   }
   fiLine_updateMany(where: {reconId: {eq: $id}, orgId: {eq: $orgId}}, data: {reconId: null, updatedAt_expr: "request.time"})
   fiRecon_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}})
@@ -551,7 +551,7 @@ mutation FiCreateBudget($orgId: UUID!, $name: String!, $fiscalYear: Int!) @auth(
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    cfg: fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
+    cfg: fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "Set up Finance first") { id }
   }
   fiBudget_insert(data: {orgId: $orgId, name: $name, fiscalYear: $fiscalYear, status: "draft"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.create", entity: "budget", entityId_expr: "string(response.fiBudget_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
@@ -563,7 +563,7 @@ mutation FiSetBudgetStatus($orgId: UUID!, $id: UUID!, $status: String!) @auth(ex
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    b: fiBudgets(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budget was not found in your organization") { id }
+    b: fiBudgets(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budget was not found in your organization") { id }
   }
   fiBudget_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.status", entity: "budget", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
@@ -575,10 +575,10 @@ mutation FiAddBudgetLine($orgId: UUID!, $budgetId: UUID!, $accountId: UUID!, $fu
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
-    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}, acctType: {in: ["revenue", "expense"]}}) @check(expr: "this.size() > 0", message: "Choose an income or expense account") { id }
-    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
-    dup: fiBudgetLines(where: {budgetId: {eq: $budgetId}, accountId: {eq: $accountId}, fundId: {eq: $fundId}, orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "This account and fund already has a line in this budget. Change that line instead.") { id }
+    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
+    a: fiAccounts(where: {id: {eq: $accountId}, orgId: {eq: $orgId}, acctType: {in: ["revenue", "expense"]}}, limit: 5000) @check(expr: "this.size() > 0", message: "Choose an income or expense account") { id }
+    f: fiFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This fund was not found in your organization") { id }
+    dup: fiBudgetLines(where: {budgetId: {eq: $budgetId}, accountId: {eq: $accountId}, fundId: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 0", message: "This account and fund already has a line in this budget. Change that line instead.") { id }
   }
   fiBudgetLine_insert(data: {orgId: $orgId, budgetId: $budgetId, accountId: $accountId, fundId: $fundId, annual: $annual, months: $months})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.line.add", entity: "budget", entityId_expr: "string(vars.budgetId)", summary_expr: "string(vars.annual)", actorEmail_expr: "auth.token.email"})
@@ -590,8 +590,8 @@ mutation FiUpdateBudgetLine($orgId: UUID!, $id: UUID!, $budgetId: UUID!, $annual
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Finance")
     }
-    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
-    l: fiBudgetLines(where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budget line was not found") { id }
+    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
+    l: fiBudgetLines(where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budget line was not found") { id }
   }
   fiBudgetLine_update(first: {where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}}}, data: {annual: $annual, months: $months, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.line.update", entity: "budget", entityId_expr: "string(vars.budgetId)", summary_expr: "string(vars.annual)", actorEmail_expr: "auth.token.email"})
@@ -603,8 +603,8 @@ mutation FiDeleteBudgetLine($orgId: UUID!, $id: UUID!, $budgetId: UUID!) @auth(l
       @check(expr: "this != null", message: "You do not have access to Finance") {
       level @check(expr: "this == 'manage'", message: "You need Manage access to Finance for this")
     }
-    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
-    l: fiBudgetLines(where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This budget line was not found") { id annual }
+    b: fiBudgets(where: {id: {eq: $budgetId}, orgId: {eq: $orgId}, status: {eq: "draft"}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budget is adopted. A Finance manager can set it back to draft to change it.") { id }
+    l: fiBudgetLines(where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This budget line was not found") { id annual }
   }
   fiBudgetLine_deleteMany(where: {id: {eq: $id}, budgetId: {eq: $budgetId}, orgId: {eq: $orgId}})
   auditEvent_insert(data: {orgId: $orgId, module: "finance", action: "budget.line.delete", entity: "budget", entityId_expr: "string(vars.budgetId)", summary_expr: "string(response.query.l[0].annual)", actorEmail_expr: "auth.token.email"})
@@ -617,7 +617,7 @@ mutation FiSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
       level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
     }
     org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
-    fiConfigs(where: {orgId: {eq: $orgId}}) @check(expr: "this.size() == 0", message: "Finance is already set up in this organization. Sample data is added only before setup.") { id }
+    fiConfigs(where: {orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 0", message: "Finance is already set up in this organization. Sample data is added only before setup.") { id }
   }
   a1000: fiAccount_insert(data: {orgId: $orgId, code: "1000", name: "Operating checking", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})
   a1010: fiAccount_insert(data: {orgId: $orgId, code: "1010", name: "Savings", acctType: "asset", subtype: "bank", functional: "", irs990Line: "", last4: "", active: true})

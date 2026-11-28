@@ -3,7 +3,7 @@
 
 # ---------- Session ----------
 query MyAccess @auth(level: USER) {
-  accesses(where: {userUid: {eq_expr: "auth.uid"}}) {
+  accesses(where: {userUid: {eq_expr: "auth.uid"}}, limit: 5000) {
     module
     level
     org { id name nameAr city region country timezone isDemo salahMasjidId }
@@ -11,7 +11,7 @@ query MyAccess @auth(level: USER) {
 }
 
 query MyInvites @auth(level: USER_EMAIL_VERIFIED) {
-  invites(where: {email: {eq_expr: "auth.token.email"}}) {
+  invites(where: {email: {eq_expr: "auth.token.email"}}, limit: 5000) {
     module
     level
     createdAt
@@ -43,11 +43,11 @@ mutation DeclineInvite($orgId: UUID!, $module: String!) @auth(level: USER_EMAIL_
 
 query OrgModules($orgId: UUID!) @auth(level: USER) {
   # Any member of the organization may read which modules are switched on
-  accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}}) @redact
+  accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}}, limit: 5000) @redact
     @check(expr: "this.size() > 0", message: "You are not a member of this organization") {
     module
   }
-  orgModules(where: {orgId: {eq: $orgId}}) { module enabled }
+  orgModules(where: {orgId: {eq: $orgId}}, limit: 5000) { module enabled }
 }
 
 # ---------- Platform admin ----------
@@ -84,10 +84,10 @@ mutation SetModuleEnabled($orgId: UUID!, $module: String!, $enabled: Boolean!) @
 query Members($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
     @check(expr: "this != null", message: "You do not have access to members") { level }
-  accesses(where: {orgId: {eq: $orgId}}, orderBy: [{email: ASC}, {module: ASC}]) {
+  accesses(where: {orgId: {eq: $orgId}}, orderBy: [{email: ASC}, {module: ASC}], limit: 5000) {
     userUid module level email displayName grantedAt
   }
-  invites(where: {orgId: {eq: $orgId}}, orderBy: [{email: ASC}]) { email module level createdAt }
+  invites(where: {orgId: {eq: $orgId}}, orderBy: [{email: ASC}], limit: 5000) { email module level createdAt }
 }
 
 mutation InviteMember($orgId: UUID!, $email: String!, $module: String!, $level: String!)
