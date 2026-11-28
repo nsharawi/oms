@@ -585,7 +585,7 @@ const INV=['volunteers.'];
 /* run(..., close): close=1 closes the dialog the save started from, and only that one (close:'own'). Data reloads in place (refresh). */
 const run=(op,vars,el,success,icon,close)=>MH.mutate(op,vars,{btn:el,success,icon,refresh:INV,...(close?{close:'own'}:{})});
 /* runR: save, then wait for the fresh data (for a follow-up dialog that must show the change). */
-const runR=async(op,vars,el,success,icon)=>{const r=await MH.mutate(op,vars,{btn:el,success,icon});if(r)await MH.refresh('volunteers.');return r};
+const runR=async(op,vars,el,success,icon)=>{const r=await MH.mutate(op,vars,{btn:el,success,icon});if(r){await MH.refresh('volunteers.');sync()}return r};
 /* own(): remembers the open dialog; the returned check is true only while that same dialog is still open. */
 const own=()=>{const g=MH.dlgGen(),on=MH.dlgIsOpen();return()=>on&&MH.dlgIsOpen()&&MH.dlgGen()===g};
 const closeOwn=k=>{if(k())closeDlg()};

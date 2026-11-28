@@ -248,6 +248,7 @@ module.exports = async function (t) {
     const d = await data();
     const mine = d.vlSignups.filter((x) => x.shift.id === shiftId);
     if (!mine.some((x) => x.status === 'wait')) throw new Error('the full shift should send extra people to the waitlist: ' + JSON.stringify(mine.map((x) => x.status)));
+    await tab('hours');
   });
 
   await step('log hours and see the leaderboard and milestones', async () => {
@@ -535,6 +536,8 @@ module.exports = async function (t) {
     await page.waitForTimeout(1500);
     await t.go('volunteers');
     await tab('people');
+    await click('[data-act="vl_pf"][data-v="all"]');
+    await page.fill('#vl_pq', '');
     await click(`[data-act="vl_vol"][data-id="${volId}"]`);
     await page.waitForSelector('#dlg .wf-rec [data-act="wfStartFor"]', { timeout: 20000 });
     await t.shot('profile-workflow-files');
