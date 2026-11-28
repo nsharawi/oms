@@ -615,6 +615,7 @@ mutation BdSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   d2: bdDisclosure_insert(data: {orgId: $orgId, memberId_expr: "response.m4.id", year: 2026, status: "received", sentOn: "2026-01-10", receivedOn: "2026-01-25", hasInterest: true, details: "Spouse owns a catering business that bids on community dinners. Will abstain on those votes."})
   d3: bdDisclosure_insert(data: {orgId: $orgId, memberId_expr: "response.m5.id", year: 2026, status: "sent", sentOn: "2026-01-10", hasInterest: false})
   f1: bdFiling_insert(data: {orgId: $orgId, kind: "si100", period: "2024", dueOn: "2024-03-31", filedOn: "2024-02-14", reference: "Filed online at bizfile"})
+  f2: bdFiling_insert(data: {orgId: $orgId, kind: "si100", period: "2026", dueOn: "2026-03-31", filedOn: "2026-02-09", reference: "Filed online at bizfile"})
   e1: bdElection_insert(data: {orgId: $orgId, title: "General assembly board election", heldOn_date: {today: true, add: {days: 38}}, seats: 3, status: "planned", notes: "Nominations close two weeks before the assembly."})
   e1c1: bdCandidate_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Huda Nasser", seat: "Director", votes: 0, elected: false})
   e1c2: bdCandidate_insert(data: {orgId: $orgId, electionId_expr: "response.e1.id", name: "Omar Haddad", seat: "Director", votes: 0, elected: false})
