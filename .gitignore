@@ -6,3 +6,5 @@ dataconnect/.dataconnect/
 .env*
 service-account*.json
 web/
+functions/.secret.local
+functions/.runtimeconfig.json

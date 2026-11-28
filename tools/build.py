@@ -4,9 +4,10 @@ R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = lambda *p: os.path.join(R, 'src', *p)
 rd = lambda p: open(p, encoding='utf-8').read()
 MODULES = ['events','giving','people','religious','facility','education','volunteers','funeral','finance','dawah','family','board','staff','vendors','projects']
+MODULES += ['fax']  # Files team: optional Fax module
 head = rd(src('core','head.html')).replace('</style>', '\n' + rd(src('core','core.css')) + '</style>', 1)
 # Core scripts, concatenated in this order inside one closure (core features after core.js)
-CORE = ['strings.js', 'session.js', 'core.js', 'wizard.js', 'workflows.js']
+CORE = ['strings.js', 'session.js', 'core.js', 'wizard.js', 'workflows.js', 'files.js']
 js = '(function(){\n' + rd(src('core','pattern.js')) + "document.documentElement.style.setProperty('--pattern', PATTERN);\n" \
      + '\n'.join(rd(src('core', f)) for f in CORE if os.path.exists(src('core', f))) + '\n})();\n'
 cut = head.index('<div class="app"')

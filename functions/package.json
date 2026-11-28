@@ -1,0 +1,12 @@
+{
+  "name": "masjid-hub-functions",
+  "private": true,
+  "description": "Masjid Hub Cloud Functions: documents service (files) and Telnyx fax (fax)",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "dependencies": {
+    "firebase-admin": "14.5.0",
+    "firebase-functions": "7.4.0",
+    "pdf-lib": "1.17.1"
+  }
+}

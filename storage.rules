@@ -1,0 +1,12 @@
+rules_version = '2';
+// Masjid Hub: no direct client access to Cloud Storage.
+// Storage rules cannot read SQL Connect, where per-module Access rows live, so every upload, download and
+// delete goes through the `files` and `fax` Cloud Functions. They check the caller's Access row with the
+// Admin SDK (which bypasses these rules) and write an audit row. See functions/files.js.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

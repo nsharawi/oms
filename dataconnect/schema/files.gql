@@ -1,0 +1,37 @@
+# ───────────────────────── Files (prefix Fl): documents service for every module ─────────────────────────
+# The bytes live in Cloud Storage at orgs/{orgId}/{module}/{fileId}. Storage rules deny every client read and
+# write: only the Cloud Functions in functions/ touch the bucket, after checking the caller's Access row.
+# Clients list files through the files connector; uploads, downloads and deletes go through the `files` function.
+#
+# Access (checked on the module the file belongs to):
+#   list and open a file          view
+#   upload, rename                edit
+#   open or list a sensitive file edit
+#   delete, change sensitive flag manage
+#
+# Status sets:
+#   FlFile.status  active | deleted (bytes removed from Storage, row kept for the change log)
+#   FlFile.source  upload | scan | fax (received by the Fax module)
+#   FlFile.type    the MIME type the server detected from the bytes (never the browser's claim)
+type FlFile @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  module: String!
+  entity: String!
+  entityId: String!
+  name: String!
+  type: String!
+  size: Int!
+  pages: Int
+  sensitive: Boolean! @default(value: false)
+  source: String! @default(value: "upload")
+  storagePath: String!
+  status: String! @default(value: "active")
+  uploadedBy: String!
+  uploadedByEmail: String
+  deletedAt: Timestamp
+  deletedBy: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
