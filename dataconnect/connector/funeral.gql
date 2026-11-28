@@ -19,8 +19,9 @@ query FnWorkspace($orgId: UUID!) @auth(level: USER) {
       janazahAt janazahPrayer janazahPlace announcedAt tazWhere tazDays tazTimes cemKind cemDirId cemName cemCity cemState
       costKafan costTransport costPlot costOpen costPermit fundCents familyPaid coronerStatus medicalCertifiedAt refrigerated gplGiven containerRule
       feName feLicense feAddress fdName fdLicense rtcName rtcRelation rtcCategory createdAt
-      costOther permitReturnedAt destKind destPlace repConsulate repAirline repFlight repReceiver
   }
+  # second read of the same rows: Postgres allows at most 100 arguments per json object, so wave-2 fields come here
+  fnCaseMore: fnCases(where: {orgId: {eq: $orgId}}, orderBy: [{diedAt: DESC}]) { id costOther permitReturnedAt destKind destPlace repConsulate repAirline repFlight repReceiver }
   fnCaseSteps(where: {orgId: {eq: $orgId}}) { funeralCase { id } step responsible doneAt doneByEmail }
   fnContacts(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id funeralCase { id } name relation phone }
   fnDocuments(where: {orgId: {eq: $orgId}}) { funeralCase { id } doc status values }
@@ -691,7 +692,7 @@ mutation FnSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
     nokName: "Rania Haddad", nokRelation: "Wife", nokPhone: "(408) 555-0188", coronerStatus: "no", destKind: "intl", destPlace: "Jordan", repConsulate: "Consulate (sample) – call for document list", repAirline: "Cargo airline (sample)", repReceiver: "Receiving funeral home in Amman (sample)"})
   fc1: fnFirstCall_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.c2.id", receivedAt_expr: "request.time - duration('3h')", takenBy: "Hamza Ali", callerName: "Layla Salem", callerPhone: "(408) 555-0119", callerRelation: "Daughter", pronouncedBy: "Hospice nurse (sample)", hospice: true, pickupAddress: "Sample address, San Jose, CA", weightLbs: 120, stairs: true, priceAsked: true, notes: "Family asked for the price list; prices read from the General Price List."})
   ar1: fnArrangement_insert(data: {orgId: $orgId, funeralCaseId_expr: "response.c1.id", heldAt_expr: "request.time - duration('9h')", attendees: "Mahmoud Abdullah (son), Samira Mahmoud (daughter)", gplGivenAt_expr: "request.time - duration('9h')", guideGivenAt_expr: "request.time - duration('9h')", embalming: "declined", viewing: "none", container: "shroud", payment: "mixed", announceOk: true})
-  gi: fnGplInfo_insert(data: {orgId: $orgId, providerName: "Al-Noor Funeral Services (sample)", address: "Sample address, San Jose, CA", phone: "(408) 555-0100", effectiveDate: "2026-01-01"})
+  gi: fnGplInfo_upsert(data: {orgId: $orgId, providerName: "Al-Noor Funeral Services (sample)", address: "Sample address, San Jose, CA", phone: "(408) 555-0100", effectiveDate: "2026-01-01"})
   pi1: fnPriceItem_insert(data: {orgId: $orgId, code: "basic", name: "Basic services of funeral director and staff", priceCents: 120000})
   pi2: fnPriceItem_insert(data: {orgId: $orgId, code: "transfer", name: "Transfer of remains to the funeral home (within 25 miles)", priceCents: 35000})
   pi3: fnPriceItem_insert(data: {orgId: $orgId, code: "prep", name: "Other preparation: Islamic washing (ghusl) and shrouding", priceCents: 25000})

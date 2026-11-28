@@ -31,7 +31,8 @@ function hydrate(d){if(!d||st._src===d)return;st._src=d;
   st.plots.push(p);if(p.caseId)plotOfCase[p.caseId]=p.id}
  if(!st.sections.find(x=>x.id===st.sec))st.sec=st.sections[0]?st.sections[0].id:null;
  st.members=(d.fnTeamMembers||[]).map(m=>({id:m.id,n:TP(m.name),g:m.gender,on:m.onCall,lead:m.isLead,phone:m.phone}));
- st.cases=(d.fnCases||[]).map(x=>{const S=S0();for(const r of steps[x.id]||[])S[r.step]={by:r.responsible||'',at:tsd(r.doneAt)};
+ const more={};for(const r of d.fnCaseMore||[])more[r.id]=r;
+ st.cases=(d.fnCases||[]).map(x0=>{const x={...x0,...(more[x0.id]||{})};const S=S0();for(const r of steps[x.id]||[])S[r.step]={by:r.responsible||'',at:tsd(r.doneAt)};
   const dc={vs11:'ns',vs9:'ns',rtc:'ns',sgs:'ns',auth:'ns'},v={};let lines=null;for(const r of docs[x.id]||[]){dc[r.doc]=r.status;if(r.doc==='sgs'){if(r.values&&Array.isArray(r.values.lines))lines=r.values.lines}else if(r.values&&typeof r.values==='object')Object.assign(v,r.values)}
   const fc=(fcs[x.id]||[])[0],ar=(arrs[x.id]||[])[0],chk={};for(const r of chks[x.id]||[])if(r.doneAt)chk[r.list+':'+r.item]={at:new Date(r.doneAt),by:r.doneByEmail||'',note:r.note||''};
   return {id:x.id,name:TP(x.name),g:x.gender,age:x.age,dod:new Date(x.diedAt),pt:x.placeType,place:TP(x.placeName||'—'),rel:x.releaseStatus,coord:x.coordinator||'',

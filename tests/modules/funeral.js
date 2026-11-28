@@ -132,7 +132,7 @@ module.exports = async function (t) {
     must(await t.m('FnUncheckItem', { orgId: t.orgId, caseId: id, listKey: 'rep', item: 'certs' }), 'FnUncheckItem');
     deny(await t.m('FnPermitReturned', { orgId: t.orgId, caseId: id, at: new Date().toISOString() }), 'permit return before burial', /burial/);
     const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
-    const c = d.fnCases.find((x) => x.id === id);
+    const c = { ...d.fnCases.find((x) => x.id === id), ...d.fnCaseMore.find((x) => x.id === id) };
     if (!c.gplGiven || c.costOther !== 100000 || c.costPermit !== 10000 || c.destKind !== 'intl' || c.destPlace !== 'Jordan') throw new Error('case fields not stored: ' + JSON.stringify(c));
     const doc = d.fnDocuments.find((x) => x.doc === 'sgs' && x.funeralCase.id === id);
     if (!doc || !doc.values || doc.values.lines.length !== 2) throw new Error('statement lines not stored');
