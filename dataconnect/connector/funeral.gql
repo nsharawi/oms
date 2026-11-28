@@ -14,34 +14,34 @@ query FnAnnouncements($orgId: UUID!) @auth(level: USER) {
 query FnWorkspace($orgId: UUID!) @auth(level: USER) {
   access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "funeral"}) @redact
     @check(expr: "this != null", message: "You do not have access to Funeral services") { level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Funeral services") }
-  fnCases(where: {orgId: {eq: $orgId}}, orderBy: [{diedAt: DESC}]) {
+  fnCases(where: {orgId: {eq: $orgId}}, orderBy: [{diedAt: DESC}], limit: 5000) {
       id name gender age diedAt birthDate placeType placeName releaseStatus coordinator nokName nokRelation nokPhone
       janazahAt janazahPrayer janazahPlace announcedAt tazWhere tazDays tazTimes cemKind cemDirId cemName cemCity cemState
       costKafan costTransport costPlot costOpen costPermit fundCents familyPaid coronerStatus medicalCertifiedAt refrigerated gplGiven containerRule
       feName feLicense feAddress fdName fdLicense rtcName rtcRelation rtcCategory createdAt
   }
   # second read of the same rows: Postgres allows at most 100 arguments per json object, so wave-2 fields come here
-  fnCaseMore: fnCases(where: {orgId: {eq: $orgId}}, orderBy: [{diedAt: DESC}]) { id costOther permitReturnedAt destKind destPlace repConsulate repAirline repFlight repReceiver }
-  fnCaseSteps(where: {orgId: {eq: $orgId}}) { funeralCase { id } step responsible doneAt doneByEmail }
-  fnContacts(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id funeralCase { id } name relation phone }
-  fnDocuments(where: {orgId: {eq: $orgId}}) { funeralCase { id } doc status values }
-  fnTeamMembers(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name gender phone onCall isLead }
-  fnCaseTeams(where: {orgId: {eq: $orgId}}) { funeralCase { id } member { id } }
-  fnSections(where: {orgId: {eq: $orgId}}, orderBy: [{code: ASC}]) { id code cemetery address plotCount }
-  fnPlots(where: {orgId: {eq: $orgId}}) { section { id } number status funeralCase { id } holderName holderPhone reservedAt }
-  fnFundEntries(where: {orgId: {eq: $orgId}}, orderBy: [{receivedAt: DESC}]) { id kind amountCents source receivedAt }
-  fnVehicles(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name kind plate capacity inMaintenance miles serviceDue }
-  fnStaffs(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}]) { id name role license isEstablishment }
-  fnTrips(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}]) { id funeralCase { id } kind vehicle { id } driver { id } fromPlace toPlace startsAt durationMin status permitOnBoard }
-  fnCustodies(where: {orgId: {eq: $orgId}}, orderBy: [{at: ASC}]) { id funeralCase { id } at fromParty toParty staffName note }
-  fnAnnouncements(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}]) { id funeralCase { id } channels status createdAt }
-  fnFirstCalls(where: {orgId: {eq: $orgId}}) { funeralCase { id } receivedAt takenBy callerName callerPhone callerRelation pronouncedBy hospice facilityContact facilityPhone pickupAddress readyAt weightLbs stairs priceAsked notes }
-  fnArrangements(where: {orgId: {eq: $orgId}}) { funeralCase { id } heldAt attendees gplGivenAt guideGivenAt embalming viewing container payment announceOk notes }
-  fnChecklistItems(where: {orgId: {eq: $orgId}}) { funeralCase { id } list item doneAt doneByEmail note }
-  fnPriceItems(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id code name priceCents unit descr active }
-  fnGplInfos(where: {orgId: {eq: $orgId}}) { providerName address phone effectiveDate }
-  fnPlotDeeds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}]) { id section { id } number deedNo ownerName ownerPhone issuedAt status prevDeedNo spouseConsent note }
-  fnVehicleLogs(where: {orgId: {eq: $orgId}}, orderBy: [{at: DESC}], limit: 300) { id vehicle { id } kind at miles passed failed costCents staffName note }
+  fnCaseMore: fnCases(where: {orgId: {eq: $orgId}}, orderBy: [{diedAt: DESC}], limit: 5000) { id costOther permitReturnedAt destKind destPlace repConsulate repAirline repFlight repReceiver }
+  fnCaseSteps(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } step responsible doneAt doneByEmail }
+  fnContacts(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id funeralCase { id } name relation phone }
+  fnDocuments(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } doc status values }
+  fnTeamMembers(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name gender phone onCall isLead }
+  fnCaseTeams(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } member { id } }
+  fnSections(where: {orgId: {eq: $orgId}}, orderBy: [{code: ASC}], limit: 5000) { id code cemetery address plotCount }
+  fnPlots(where: {orgId: {eq: $orgId}}, limit: 5000) { section { id } number status funeralCase { id } holderName holderPhone reservedAt }
+  fnFundEntries(where: {orgId: {eq: $orgId}}, orderBy: [{receivedAt: DESC}], limit: 5000) { id kind amountCents source receivedAt }
+  fnVehicles(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind plate capacity inMaintenance miles serviceDue }
+  fnStaffs(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name role license isEstablishment }
+  fnTrips(where: {orgId: {eq: $orgId}}, orderBy: [{startsAt: ASC}], limit: 5000) { id funeralCase { id } kind vehicle { id } driver { id } fromPlace toPlace startsAt durationMin status permitOnBoard }
+  fnCustodies(where: {orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 5000) { id funeralCase { id } at fromParty toParty staffName note }
+  fnAnnouncements(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id funeralCase { id } channels status createdAt }
+  fnFirstCalls(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } receivedAt takenBy callerName callerPhone callerRelation pronouncedBy hospice facilityContact facilityPhone pickupAddress readyAt weightLbs stairs priceAsked notes }
+  fnArrangements(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } heldAt attendees gplGivenAt guideGivenAt embalming viewing container payment announceOk notes }
+  fnChecklistItems(where: {orgId: {eq: $orgId}}, limit: 5000) { funeralCase { id } list item doneAt doneByEmail note }
+  fnPriceItems(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id code name priceCents unit descr active }
+  fnGplInfos(where: {orgId: {eq: $orgId}}, limit: 5000) { providerName address phone effectiveDate }
+  fnPlotDeeds(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 5000) { id section { id } number deedNo ownerName ownerPhone issuedAt status prevDeedNo spouseConsent note }
+  fnVehicleLogs(where: {orgId: {eq: $orgId}}, orderBy: [{at: DESC}], limit: 2000) { id vehicle { id } kind at miles passed failed costCents staffName note }
 }
 
 mutation FnCreateCase($orgId: UUID!, $name: String!, $gender: String!, $age: Int, $diedAt: Timestamp!, $placeType: String!, $placeName: String, $releaseStatus: String!, $coordinator: String, $nokName: String!, $nokRelation: String, $nokPhone: String!) @auth(expr: "vars.gender in ['m', 'f'] && vars.placeType in ['hosp', 'home', 'care', 'other'] && vars.releaseStatus in ['pending', 'released', 'coroner'] && vars.name.size() > 0 && vars.nokName.size() > 0") @transaction {
