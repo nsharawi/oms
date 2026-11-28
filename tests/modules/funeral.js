@@ -17,6 +17,12 @@ module.exports = async function (t) {
     await click('[data-act="fn_tab"][data-v="fund"]'); await t.waitText(/No fund activity yet/);
     await click('[data-act="fn_tab"][data-v="prices"]'); await t.waitText(/No prices yet/);
     await click('[data-act="fn_tab"][data-v="cases"]');
+    await t.waitText(/Get started with.*0 of 5 done.*Add your ghusl volunteers/);
+    await click('#main .ob-card [data-act="fn_obGo"]');
+    await waitDlg(/Add volunteer/);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
+    await click('[data-act="fn_tab"][data-v="cases"]');
     await t.shot('empty');
   });
 
@@ -92,20 +98,44 @@ module.exports = async function (t) {
   });
 
 
-  await t.step('ui: first call script opens a case and stores the intake answers', async () => {
+  await t.step('ui: first call wizard validates each step, keeps a draft when closed, then opens the case', async () => {
     await page.evaluate(() => { MH.state.funeral.caseId = null; MH.state.funeral.tab = 'cases'; MH.go('funeral'); });
     await click('#main [data-act="fn_fc"]');
-    await waitDlg(/do not ask for a name or number first/i);
-    await click('[data-act="fn_fcSave"]');
-    if ((await page.$$('#dlg .tf.err')).length < 3) throw new Error('first call validation did not flag the empty fields');
-    await page.fill('#fn_fcCn', 'Sara Karim');
-    await page.fill('#fn_fcCp', '4085550155');
-    await page.fill('#fn_fcCr', 'Daughter');
-    await page.fill('#fn_fcName', 'Hassan Karim');
-    await page.fill('#fn_fcAddr', 'Room 412, Test Hospital');
-    await page.fill('#fn_fcLbs', '180');
-    await page.selectOption('#fn_fcBy', 'Funeral home');
-    await click('[data-act="fn_fcSave"]');
+    await waitDlg(/First call.*Caller.*do not ask for a name or number first/i);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Fix the highlighted fields/);
+    if ((await page.$$('#dlg .tf.err')).length < 2) throw new Error('caller step did not flag the empty fields');
+    await page.fill('#fn_wCn', 'Sara Karim');
+    await page.fill('#fn_wCp', '4085550155');
+    await page.fill('#fn_wCr', 'Daughter');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Ask gently/);
+    await page.fill('#fn_wName', 'Hassan Karim');
+    // close by accident: the draft is kept and offered again
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
+    await click('#main [data-act="fn_fc"]');
+    await waitDlg(/Pick up where you left off/);
+    await click('#dlg [data-act="wzResume"]');
+    await waitDlg(/Ask gently/);
+    if ((await page.inputValue('#fn_wName')) !== 'Hassan Karim') throw new Error('draft lost the name');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/coroner must be told/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/transfer team/);
+    await page.fill('#fn_wAddr', 'Room 412, Test Hospital');
+    await page.fill('#fn_wLbs', '2000');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Fix the highlighted fields/);
+    await page.fill('#fn_wLbs', '180');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Who took the call/);
+    await click('#dlg [data-act="wzNext"]');
+    if ((await page.$$('#dlg .tf.err')).length < 1) throw new Error('missing call taker not flagged');
+    await page.selectOption('#fn_wBy', 'Funeral home');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*Sara Karim.*Hassan Karim.*Room 412/);
+    await click('#dlg [data-act="wzFinish"]');
     await t.waitText(/Case file.*Hassan Karim/);
     await t.waitText(/From Sara Karim \(Daughter\)/);
     const id = await page.evaluate(() => MH.state.funeral.caseId);
@@ -115,6 +145,108 @@ module.exports = async function (t) {
     const c = d.fnCases.find((x) => x.id === id);
     if (c.nokName !== 'Sara Karim') throw new Error('caller not stored as next of kin');
     await t.shot('first-call');
+  });
+
+  await t.step('ui: case guide leads into the arrangement wizard (price list before choices)', async () => {
+    await t.waitText(/Case guide.*Hold the arrangement conference/);
+    await click('.fn-guide [data-act="fn_arr"]');
+    await waitDlg(/Arrangement conference.*Meeting/);
+    if ((await page.inputValue('#fn_waWho')) !== 'Sara Karim') throw new Error('attendees not prefilled with the next of kin');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Price list first/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Hand the family the General Price List, then switch it on/);
+    await click('#fn_waGpl');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Record what the family decided/);
+    await page.selectOption('#fn_waEmb', 'declined');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/announce the janazah/);
+    await page.selectOption('#fn_waPay', 'family');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*Give it before the contract.*Embalming declined/);
+    await click('#dlg [data-act="wzFinish"]');
+    await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
+    await t.waitText(/Case guide.*Prepare the itemized statement/);
+    const id = await page.evaluate(() => MH.state.funeral.caseId);
+    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const a = d.fnArrangements.find((x) => x.funeralCase.id === id);
+    if (!a || a.embalming !== 'declined' || !a.gplGivenAt || a.guideGivenAt || a.payment !== 'family') throw new Error('arrangement not stored: ' + JSON.stringify(a));
+  });
+
+  await t.step('ui: repatriation wizard saves the destination and the checklist in one pass', async () => {
+    await click('#main [data-act="fn_dest"]');
+    await waitDlg(/Where to/);
+    await click('#dlg [data-act="fn_seg"][data-v="intl"]');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Receiving side/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Enter the country/);
+    await page.fill('#fn_wrPlace', 'Jordan');
+    await page.fill('#fn_wrCons', 'Embassy of Jordan, consular section');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/when the airline confirms/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Switch on what is already done/);
+    await click('#fn_wk_consulate');
+    await click('#fn_wk_certs');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*Jordan.*2 of \d+ done/);
+    await click('#dlg [data-act="wzFinish"]');
+    await t.waitText(/Repatriation checklist/);
+    const id = await page.evaluate(() => MH.state.funeral.caseId);
+    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const c = { ...d.fnCases.find((x) => x.id === id), ...(d.fnCaseMore.find((x) => x.id === id) || {}) };
+    if (c.destKind !== 'intl' || c.destPlace !== 'Jordan') throw new Error('destination not stored: ' + JSON.stringify(c));
+    const ck = d.fnChecklistItems.filter((x) => x.funeralCase.id === id && x.doneAt).map((x) => x.item).sort().join(',');
+    if (ck !== 'certs,consulate') throw new Error('checklist not stored: ' + ck);
+  });
+
+  await t.step('ui: paperwork wizard walks coroner, director, decider, certificate and permit in order', async () => {
+    await page.evaluate((id) => { MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'comp'; MH.go('funeral'); }, caseId);
+    await click('#main [data-act="fn_paperWz"]');
+    await waitDlg(/Death certificate and permit.*Coroner and doctor/);
+    await page.selectOption('#fn_wpCorF', 'no');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/VS 9, items 8A/);
+    if ((await page.inputValue('#fn_wpFdl')) !== 'FDR 5678') throw new Error('license not prefilled from the case');
+    await page.fill('#fn_wpFdl', '');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Fix the highlighted fields/);
+    await page.fill('#fn_wpFdl', 'FDR 5678');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/HSC §7100/);
+    await page.fill('#fn_wpRn', 'Omar Yusuf');
+    await click('#dlg [data-act="wzNext"]');
+    if ((await page.$$('#dlg .tf.err')).length < 1) throw new Error('decider without a category was accepted');
+    await page.selectOption('#fn_wpRc', '3');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Certificate filed.*Done/);
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/No burial without the permit/);
+    await page.selectOption('#fn_wpPmF', 'yes');
+    await page.selectOption('#fn_wpPmBy', 'Funeral home');
+    await click('#dlg [data-act="wzNext"]');
+    await waitDlg(/Check your answers.*Omar Yusuf.*Yes, received/);
+    await click('#dlg [data-act="wzFinish"]');
+    await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
+    const d = must(await t.q('FnWorkspace', { orgId: t.orgId }), 'FnWorkspace');
+    const p = d.fnCaseSteps.find((s) => s.step === 'permit' && s.funeralCase.id === caseId);
+    const c = { ...d.fnCases.find((x) => x.id === caseId), ...d.fnCaseMore.find((x) => x.id === caseId) };
+    if (!p || !p.doneAt || p.responsible !== 'Funeral home') throw new Error('permit not marked done: ' + JSON.stringify(p));
+    if (c.rtcName !== 'Omar Yusuf' || c.rtcCategory !== 3 || c.fdLicense !== 'FDR 5678') throw new Error('paperwork details not stored');
+  });
+
+  await t.step('ui: case page shows the workflow card (janazah template) and the sensitive files card', async () => {
+    const wf = must(await t.m('WfCreateWorkflow', { orgId: t.orgId, name: 'Janazah case', description: '', module: 'funeral', entity: 'case', template: 'janazah' }), 'WfCreateWorkflow').wfWorkflow_insert.id;
+    must(await t.m('WfAddStatus', { orgId: t.orgId, workflowId: wf, name: 'First call', category: 'todo', position: 0, isStart: true, assignType: 'none', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 }), 'WfAddStatus');
+    await page.evaluate((id) => { MH.invalidate('wf.'); MH.state.funeral.caseId = id; MH.state.funeral.ctab = 'over'; MH.go('funeral'); }, caseId);
+    await page.waitForSelector('#main .wf-rec [data-act="wfStartFor"]', { state: 'visible', timeout: 20000 });
+    await click('[data-act="fn_ctab"][data-v="docs"]');
+    await page.waitForSelector('#main .fl-card', { state: 'visible', timeout: 15000 });
+    await t.waitText(/never type ID numbers/i);
+    const lbl = await page.getAttribute('#main .fl-card', 'aria-label');
+    if (lbl !== 'Case files') throw new Error('files card title: ' + lbl);
   });
 
   await t.step('backend: arrangement, itemized statement, destination checklist and permit return', async () => {
