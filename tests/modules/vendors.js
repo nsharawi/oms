@@ -136,6 +136,7 @@ module.exports = async function (t) {
     await must('VnAddQuote', { requestId: req2, vendorId: v2, amountCents: 600000, validUntil: day(30), notes: 'Includes setup' });
     await must('VnAddQuote', { requestId: req2, vendorId: v3, amountCents: 655000, validUntil: null, notes: null });
     const q = (await data()).vnQuotes.find((x) => x.request.id === req2 && x.vendor.id === v2);
+    await page.evaluate(() => { MH.invalidate('vendors.'); MH.render(); });
     await act('vn_req', { id: req2 });
     await t.waitText(/Hall stage rental.*Quotes/);
     await click(`[data-act="vn_choose"][data-id="${q.id}"]`);
