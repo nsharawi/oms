@@ -108,6 +108,7 @@ function homeView(){
   <span class="assist">${ms('sync','sm')}${t('fromSalah')}</span></div>
   <div class="prayer-list">${cells}</div><div class="t-body-s" style="opacity:.75">${t('sampleTimes')}</div></section>
  ${banners}
+ ${safe(()=>WF.banners(),'')}
  ${safe(()=>onboardingAll(),'')}
  ${tl.length?`<div class="grid g2 g4 section" style="margin-top:16px">${tl.map(x=>`<button class="stat st ${x.alert?'alert':''}" data-act="${x.act||'go'}" ${dataAttrs(x.data)}>${ms(x.icon)}<span class="v num">${esc(x.value)}</span><span class="t-label-l">${esc(x.label)}</span></button>`).join('')}</div>`:''}
  ${cards}

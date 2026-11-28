@@ -160,6 +160,9 @@ type WfApproval @table {
   note: String! @default(value: "")
   approverUid: String! @default(expr: "auth.uid")
   approverEmail: String! @default(value: "")
+  # The person this approval counts for: the approver, or the person they act for under a delegation
+  personUid: String! @default(expr: "auth.uid")
+  onBehalfEmail: String! @default(value: "")
   at: Timestamp! @default(expr: "request.time")
 }
 
@@ -174,6 +177,7 @@ type WfEvent @table {
   detail: String! @default(value: "")
   # A notification the step asked for. Email is not connected, so it is recorded and never sent.
   notify: Boolean! @default(value: false)
+  onBehalfEmail: String! @default(value: "")
   actorUid: String! @default(expr: "auth.uid")
   actorEmail: String! @default(value: "")
   at: Timestamp! @default(expr: "request.time")
@@ -201,4 +205,35 @@ type WfTask @table {
   createdAt: Timestamp! @default(expr: "request.time")
   createdBy: String! @default(expr: "auth.uid")
   updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# ---------- delegations (granted by organization admins, or by the approver for themselves) ----------
+# Workflow oversight: lets a member VIEW workflow items in other areas ("*" = every area). Never moves or approves.
+type WfOversight @table(key: ["org", "userUid", "module"]) {
+  org: Org!
+  userUid: String!
+  module: String!
+  email: String! @default(value: "")
+  grantedAt: Timestamp! @default(expr: "request.time")
+  grantedBy: String! @default(expr: "auth.uid")
+  grantedByEmail: String! @default(value: "")
+}
+
+# Approval delegation ("out of office"): approvals of fromUid may be given by toUid between startsAt and endsAt.
+# The delegate must hold the access the approval needs; the requester rule and the two-person rule still apply.
+type WfDelegation @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  fromUid: String!
+  fromEmail: String! @default(value: "")
+  toUid: String!
+  toEmail: String! @default(value: "")
+  startsAt: Timestamp!
+  endsAt: Timestamp!
+  note: String! @default(value: "")
+  active: Boolean! @default(value: true)
+  revokedAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  createdByEmail: String! @default(value: "")
 }

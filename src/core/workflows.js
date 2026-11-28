@@ -47,7 +47,9 @@ Object.assign(T.en,{
  wf_deleteWf:'Delete workflow',wf_deleteWfQ:'Delete “{n}”? This cannot be undone.',wf_wfDeleted:'Workflow deleted',wf_nSteps:'{n} steps',wf_nItems:'{n} items',
  wf_apprWarn:'An approval step needs one Approve path and one Decline path.',wf_startWarn:'Choose which step items start at.',
  ob_wf1:'Create your first workflow',ob_wf1s:'Pick a template, like a repair request',ob_wf2:'Start the first item',ob_wf3:'Move an item to its next step',
- wf_back:'Back to list',wf_edit:'Edit',wf_slaTag:'Due {n} days after entering'});
+ wf_back:'Back to list',wf_myApproveFor:'Approvals you can give for others',wf_actFor:'You can act for {e} until {d} (approval delegation).',wf_approveFor:'Approve for {e}',wf_declineFor:'Decline for {e}',wf_ev_onBehalf:'approved by {x} on behalf of {y}',wf_ev_onBehalfD:'declined by {x} on behalf of {y}',
+ wf_ooo:'Out of office',wf_oooT:'Delegate your approvals',wf_oooSub:'While you are away, approvals that need you can be given by the person you choose. They must already have the access each approval needs. You can never approve your own request, and two-person approvals still need two different people.',wf_delegate:'Approvals go to',wf_from2:'From',wf_to2:'Until',wf_dlNote:'Note',wf_delSaved:'Delegation saved',wf_delEnded:'Delegation ended',wf_end:'End',wf_dateErr:'Choose a start date and an end date on or after it',wf_pickPerson:'Choose a person',wf_outBanner:'Out of office: your approvals go to {e} from {a} to {b}',wf_inBanner:'You can approve on behalf of {e} from {a} to {b}',wf_byAdmin:'Set by {e}',wf_ovT:'Workflow oversight',wf_ovSub:'Lets this person see workflow items in other areas. It never lets them move or approve items. Only admins grant it.',wf_ovAll:'All areas',wf_ovTag:'Workflow oversight: {m}',wf_delT:'Approval delegation',wf_delSub:'Out of office: this person’s approvals go to someone else for a date range.',wf_delNone:'No delegation',wf_delAdd:'Add delegation',wf_delOut:'Approvals go to {e} until {d}',wf_delIn:'Approves for {e} until {d}',wf_ovInvite:'Workflow oversight and approval delegation can be set once they have joined.',wf_ovOnly:'View only (oversight)',
+wf_edit:'Edit',wf_slaTag:'Due {n} days after entering'});
 Object.assign(T.ar,{
  wf_title:'سير العمل',mod_workflows:'سير العمل',mod_workflows_d:'سير العمل والموافقات وقوائم التحقق على مستوى المؤسسة',
  wf_mine:'مهامي',wf_board:'اللوحة',wf_list:'كل العناصر',wf_setup:'الإعداد',wf_start:'بدء سير عمل',wf_startShort:'بدء',
@@ -92,7 +94,9 @@ Object.assign(T.ar,{
  wf_deleteWf:'حذف سير العمل',wf_deleteWfQ:'حذف «{n}»؟ لا يمكن التراجع.',wf_wfDeleted:'حُذف سير العمل',wf_nSteps:'{n} خطوات',wf_nItems:'{n} عناصر',
  wf_apprWarn:'تحتاج خطوة الموافقة إلى مسار موافقة ومسار رفض.',wf_startWarn:'اختر الخطوة التي تبدأ منها العناصر.',
  ob_wf1:'أنشئ أول سير عمل',ob_wf1s:'اختر قالبًا، مثل طلب صيانة',ob_wf2:'ابدأ أول عنصر',ob_wf3:'انقل عنصرًا إلى خطوته التالية',
- wf_back:'العودة إلى القائمة',wf_edit:'تعديل',wf_slaTag:'يستحق بعد {n} أيام من الدخول'});
+ wf_back:'العودة إلى القائمة',wf_myApproveFor:'موافقات يمكنك إعطاؤها نيابةً عن غيرك',wf_actFor:'يمكنك التصرف نيابةً عن {e} حتى {d} (تفويض الموافقات).',wf_approveFor:'موافقة نيابةً عن {e}',wf_declineFor:'رفض نيابةً عن {e}',wf_ev_onBehalf:'وافق {x} نيابةً عن {y}',wf_ev_onBehalfD:'رفض {x} نيابةً عن {y}',
+ wf_ooo:'خارج المكتب',wf_oooT:'تفويض موافقاتك',wf_oooSub:'أثناء غيابك يمكن للشخص الذي تختاره إعطاء الموافقات المطلوبة منك، بشرط أن تكون لديه الصلاحية التي تحتاجها كل موافقة. لا يمكن أبدًا الموافقة على طلبك أنت، وتبقى موافقة الشخصين بحاجة إلى شخصين مختلفين.',wf_delegate:'تُحال الموافقات إلى',wf_from2:'من',wf_to2:'حتى',wf_dlNote:'ملاحظة',wf_delSaved:'حُفظ التفويض',wf_delEnded:'انتهى التفويض',wf_end:'إنهاء',wf_dateErr:'اختر تاريخ بداية وتاريخ نهاية لا يسبقه',wf_pickPerson:'اختر شخصًا',wf_outBanner:'خارج المكتب: تُحال موافقاتك إلى {e} من {a} إلى {b}',wf_inBanner:'يمكنك الموافقة نيابةً عن {e} من {a} إلى {b}',wf_byAdmin:'أعدّه {e}',wf_ovT:'الإشراف على سير العمل',wf_ovSub:'يتيح لهذا الشخص رؤية عناصر سير العمل في الأقسام الأخرى، ولا يتيح له نقلها أو الموافقة عليها أبدًا. يمنحه المسؤولون فقط.',wf_ovAll:'كل الأقسام',wf_ovTag:'الإشراف على سير العمل: {m}',wf_delT:'تفويض الموافقات',wf_delSub:'خارج المكتب: تُحال موافقات هذا الشخص إلى شخص آخر لفترة محددة.',wf_delNone:'لا يوجد تفويض',wf_delAdd:'إضافة تفويض',wf_delOut:'تُحال الموافقات إلى {e} حتى {d}',wf_delIn:'يوافق نيابةً عن {e} حتى {d}',wf_ovInvite:'يمكن ضبط الإشراف على سير العمل وتفويض الموافقات بعد انضمامه.',wf_ovOnly:'عرض فقط (إشراف)',
+wf_edit:'تعديل',wf_slaTag:'يستحق بعد {n} أيام من الدخول'});
 
 /* ---------- templates (common masjid processes; every step stays editable) ---------- */
 const WT=(en,ar)=>({en,ar});
@@ -164,9 +168,24 @@ function wfDefs(){if(!SESSION.org)return null;const l=loader('wf.defs',()=>db.q(
  const v={l,ready:true,wfs:d.wfWorkflows,W,S,steps:id=>byWf[id]||[],paths:id=>trFrom[id]||[],fields:id=>fld[id]||[],checks:id=>chk[id]||[],
   start:id=>(byWf[id]||[]).find(s=>s.isStart)||null,allFields:id=>d.wfFields.filter(f=>f.workflow.id===id),allChecks:id=>d.wfChecks.filter(c=>c.workflow.id===id)};
  WFX={src:l.data,v};return v}
-function wfItems(){if(!SESSION.org)return null;const mods=wfMods();if(!mods.length)return {status:'ready',data:{wfInstances:[],wfApprovals:[]}};
- return loader('wf.items',()=>db.q('WfItems',{modules:mods}))}
-const wfItem=(id,m)=>loader('wf.item.'+id,()=>db.q('WfItem',{id,module:m}));
+/* My delegations: workflow oversight granted to me, and approval delegations from or to me */
+const wfMine=()=>SESSION.org?loader('wf.mine',()=>db.q('WfMyDelegations',{})):null;
+const wfOv=()=>{const l=wfMine();return l&&l.data?l.data.wfOversights.map(o=>o.module):null};
+const OV_MODS=()=>ACCESS_MODULES.filter(m=>m!=='admin');
+/* Items in my areas, plus (read-only) items seen through workflow oversight */
+function wfItems(){if(!SESSION.org)return null;const mods=wfMods();
+ return loader('wf.items',async()=>{const r=mods.length?await db.q('WfItems',{modules:mods}):{wfInstances:[],wfApprovals:[]};
+  const ov=(await db.q('WfMyDelegations',{})).wfOversights.map(o=>o.module);if(!ov.length)return r;const all=ov.includes('*');
+  const extra=(await db.q('WfOversightItems',{ovAll:all,ovModules:all?OV_MODS():ov})).wfInstances.filter(i=>!mods.includes(i.module));
+  return {...r,wfInstances:[...r.wfInstances,...extra.map(i=>({...i,ov:true}))].sort((a,b)=>b.number-a.number)}})}
+const wfItem=(id,m)=>loader('wf.item.'+id,async()=>{if(can(m,'view'))return db.q('WfItem',{id,module:m});
+ const ov=(await db.q('WfMyDelegations',{})).wfOversights.map(o=>o.module);return db.q('WfItemOv',{id,module:m,scope:ov.includes('*')?'*':m})});
+const nowIn=d=>{const n=Date.now();return new Date(d.startsAt).getTime()<=n&&new Date(d.endsAt).getTime()>=n};
+/* Delegations I can act on now for this item (client hint only; WfApproveFor enforces every rule) */
+function wfDelegFor(i,X,approvals){const s=X.S[i.status.id];const l=wfMine();if(!s||!s.approvalsNeeded||!l||!l.data||!lvlOk(i.module,'edit')||i.createdBy===me())return [];
+ if(s.assignLevel==='manage'&&!lvlOk(i.module,'manage'))return [];const u=me();
+ const acted=(approvals||[]).filter(a=>a.round===i.round).flatMap(a=>[a.approverUid,a.personUid]);if(acted.includes(u))return [];
+ return l.data.incoming.filter(d=>nowIn(d)&&d.fromUid!==i.createdBy&&!acted.includes(d.fromUid)&&(s.assignType!=='person'||s.assigneeUid===d.fromUid))}
 const wfPeople=m=>loader('wf.people.'+m,()=>db.q('WfPeople',{module:m}));
 const wfRefresh=()=>refresh('wf.');
 
@@ -188,7 +207,7 @@ function wfReq(i,X){const s=X.S[i.status.id];if(!s)return {fields:[],checks:[]};
 /* ---------- page ---------- */
 const WF={};
 WF.createItems=()=>{const X=wfDefs();if(!X||!X.ready||!startableWfs(X).length)return [];return [{icon:'play_arrow',label:t('wf_start'),act:'wfStartDlg'}]};
-WF.visible=()=>!!(SESSION.org&&(wfMods().length||can('admin','manage')));
+WF.visible=()=>!!(SESSION.org&&(wfMods().length||can('admin','manage')||(wfOv()||[]).length));
 function wfTabs(){const tabs=['mine','board','list'];if(can('admin','manage'))tabs.push('setup');
  return `<div class="tabs" role="tablist">${tabs.map(k=>`<button class="tab st ${WFS.tab===k?'on':''}" role="tab" aria-selected="${WFS.tab===k}" data-act="wfTab" data-v="${k}">${t('wf_'+k)}</button>`).join('')}</div>`}
 const startableWfs=X=>X.wfs.filter(w=>w.active&&lvlOk(w.module,'edit')&&X.start(w.id));
@@ -216,11 +235,12 @@ function wfRow(i,X,extra){const f=wfFacts(i,X);
  return listItem({icon:extra&&extra.icon||(f.done?'task_alt':'account_tree'),tone:extra&&extra.tone||(f.overdue?'hi':f.done?'pri':'lo'),sq:true,title:`#${i.number} ${i.title}`,sub,tag,act:'wfOpen',data:{id:i.id,m:i.module}})}
 function wfMineView(X,d){const all=d.wfInstances.filter(i=>X.S[i.status.id]);
  const appr=all.filter(i=>{const a=wfApprState(i,X,d.wfApprovals);return a&&a.can});
+ const forOthers=all.filter(i=>!appr.includes(i)&&wfDelegFor(i,X,[]).length);
  const asg=all.filter(i=>!wfFacts(i,X).done&&wfAssignedToMe(i,X)&&!appr.includes(i));
  const que=all.filter(i=>!wfFacts(i,X).done&&!appr.includes(i)&&!asg.includes(i)&&wfQueueMine(i,X));
  const sec=(title,rows,ic,tone)=>rows.length?`<section class="section"><div class="section-h"><div class="t-title-m">${title} <span class="muted num">${rows.length}</span></div></div><div class="list">${rows.map(i=>wfRow(i,X,{icon:ic,tone})).join('')}</div></section>`:'';
- const html=sec(t('wf_myApprove'),appr,'approval','md')+sec(t('wf_myAssigned'),asg.sort((a,b)=>(wfFacts(b,X).overdue-wfFacts(a,X).overdue)),null)+sec(t('wf_myQueue'),que,null);
- return html||emptyView('task_alt',t('wf_myNone'),t('wf_myNoneSub'))}
+ const html=sec(t('wf_myApprove'),appr,'approval','md')+sec(t('wf_myApproveFor'),forOthers,'supervisor_account','md')+sec(t('wf_myAssigned'),asg.sort((a,b)=>(wfFacts(b,X).overdue-wfFacts(a,X).overdue)),null)+sec(t('wf_myQueue'),que,null);
+ return wfOooBar()+(html||emptyView('task_alt',t('wf_myNone'),t('wf_myNoneSub')))}
 function wfListView(X,d){let rows=d.wfInstances.filter(i=>X.S[i.status.id]);
  if(WFS.lwf)rows=rows.filter(i=>i.workflow.id===WFS.lwf);
  if(WFS.cat==='open')rows=rows.filter(i=>!wfFacts(i,X).done);else if(WFS.cat==='done')rows=rows.filter(i=>wfFacts(i,X).done);
@@ -242,14 +262,16 @@ function wfDetailView(X){const {id,m}=WFS.open;const l=wfItem(id,m);
  const back=`<div class="page-head"><div class="ph-back"><button class="icon-btn st" data-act="wfClose" aria-label="${t('wf_back')}">${ms('arrow_back','flip')}</button>`;
  if(l.status==='error'&&!l.data)return back+`</div></div>`+errorView(l.error,'wfReload');if(!l.data)return back+`</div></div>`+loadingView();
  const d=l.data,i=d.wfInstances[0];const f=wfFacts(i,X);const edit=lvlOk(i.module,'edit');
- const ap=wfApprState(i,X,d.wfApprovals.filter(a=>a.approverUid===me()).map(a=>({instance:{id:i.id},round:a.round})));
+ const ap=wfApprState(i,X,d.wfApprovals.filter(a=>a.approverUid===me()||a.personUid===me()).map(a=>({instance:{id:i.id},round:a.round})));
+ const dels=wfDelegFor(i,X,d.wfApprovals);
  const vals=Object.fromEntries(d.wfValues.map(v=>[v.field.id,v.answer]));const done=new Set(d.wfCheckDones.map(c=>c.item.id));
  const req=wfReq(i,X);const missF=req.fields.filter(x=>!vals[x.id]),missC=req.checks.filter(x=>!done.has(x.id));
  /* actions */
  let actions='';
  if(ap&&!f.done){const tr=X.paths(f.s.id);const a=tr.find(x=>x.kind==='approve'),dcl=tr.find(x=>x.kind==='decline');
   actions=`<div class="card outlined wf-appr"><div class="t-title-s">${ms('approval')} ${esc(t('wf_apprOf',{a:i.approvals,b:ap.need}))}</div><div class="t-body-m muted">${esc(t(ap.need>1?'wf_apprTwo':'wf_apprOne'))}${ap.mine?' · '+esc(t('wf_youRequested')):ap.again?' · '+esc(t('wf_youApproved')):!ap.eligible?' · '+esc(t('wf_cantApprove')):''}</div>
-   ${ap.can&&a&&dcl?`<div class="btn-row" style="margin-top:12px"><button class="btn filled has-icon st" data-act="wfDecide" data-v="approve">${ms('check')}${t('wf_approve')}</button><button class="btn outlined has-icon st" data-act="wfDecide" data-v="decline">${ms('close')}${t('wf_decline')}</button></div>`:''}</div>`}
+   ${ap.can&&a&&dcl?`<div class="btn-row" style="margin-top:12px"><button class="btn filled has-icon st" data-act="wfDecide" data-v="approve">${ms('check')}${t('wf_approve')}</button><button class="btn outlined has-icon st" data-act="wfDecide" data-v="decline">${ms('close')}${t('wf_decline')}</button></div>`:''}
+   ${a&&dcl?dels.map(x=>`<div class="t-body-s muted" style="margin-top:12px">${esc(t('wf_actFor',{e:x.fromEmail,d:fDay(new Date(x.endsAt))}))}</div><div class="btn-row" style="margin-top:4px"><button class="btn tonal has-icon st" data-act="wfDecide" data-v="approve" data-dl="${x.id}" data-for="${esc(x.fromUid)}" data-fe="${esc(x.fromEmail)}">${ms('check')}${esc(t('wf_approveFor',{e:x.fromEmail}))}</button><button class="btn outlined has-icon st" data-act="wfDecide" data-v="decline" data-dl="${x.id}" data-for="${esc(x.fromUid)}" data-fe="${esc(x.fromEmail)}">${ms('close')}${esc(t('wf_declineFor',{e:x.fromEmail}))}</button></div>`).join(''):''}</div>`}
  else if(!f.done||X.paths(f.s.id).length){const tr=X.paths(f.s.id).filter(x=>x.kind==='move');
   actions=tr.length&&edit?`<div class="btn-row wf-moves">${tr.map((x,k)=>`<button class="btn ${k===0?'filled':'tonal'} has-icon st" data-act="wfMove" data-tr="${x.id}">${ms(X.S[x.to]&&X.S[x.to].category==='done'?'task_alt':'arrow_forward','flip')}${esc(x.name)}</button>`).join('')}</div>`:''}
  const gateNote=!f.done&&(req.fields.length||req.checks.length)?`<div class="wf-gate ${missF.length||missC.length?'':'ok'}">${ms(missF.length||missC.length?'info':'check_circle')}<span>${missF.length||missC.length?esc(t('wf_needBefore',{x:[missF.length?t('wf_nFields',{n:missF.length}):'',missC.length?t('wf_nChecks',{n:missC.length}):''].filter(Boolean).join(', ')})):esc(t('wf_ready'))}</span></div>`:'';
@@ -268,7 +290,7 @@ function wfDetailView(X){const {id,m}=WFS.open;const l=wfItem(id,m);
   ${edit?`<div class="wf-inline"><label class="tf"><input id="wf_task" maxlength="160" aria-label="${t('wf_taskPh')}" placeholder="${t('wf_taskPh')}"></label><button class="btn tonal st" data-act="wfAddTask">${t('wf_addTask')}</button></div>`:''}</section>`;
  const comments=`<section class="section"><div class="section-h"><div class="t-title-m">${t('wf_comments')}</div></div>${d.wfComments.length?`<div class="list">${d.wfComments.map(c=>`<div class="li wf-cmt"><span class="avatar">${esc((c.authorEmail||'?')[0].toUpperCase())}</span><span class="grow"><div class="t-label-l">${esc(c.authorEmail)} <span class="muted num">· ${fWhen(c.at)}</span></div><div class="t-body-m wf-pre">${esc(c.body)}</div></span></div>`).join('')}</div>`:`<div class="empty">${t('wf_noComments')}</div>`}
   ${edit?`<div class="wf-inline"><label class="tf"><textarea id="wf_cmt" maxlength="4000" aria-label="${t('wf_commentPh')}" placeholder="${t('wf_commentPh')}"></textarea></label><button class="btn tonal st" data-act="wfComment">${t('wf_comment')}</button></div>`:''}</section>`;
- const evText=e=>e.kind==='start'?t('wf_ev_start',{s:e.toName}):e.kind==='move'?t('wf_ev_move',{a:e.fromName,b:e.toName})+(e.detail?' · '+e.detail:''):e.kind==='approve'?t('wf_ev_approve',{a:e.fromName})+' · '+e.detail+(e.toName?' → '+e.toName:''):e.kind==='decline'?t('wf_ev_decline',{a:e.fromName})+' → '+e.toName+(e.detail?' · '+e.detail:''):e.kind==='assign'?(e.detail?t('wf_ev_assign',{e:e.detail}):t('wf_ev_unassign')):e.kind==='due'?t('wf_ev_due'):e.kind==='task'?t('wf_ev_task',{x:e.detail}):e.kind;
+ const evText=e=>e.kind==='start'?t('wf_ev_start',{s:e.toName}):e.kind==='move'?t('wf_ev_move',{a:e.fromName,b:e.toName})+(e.detail?' · '+e.detail:''):e.kind==='approve'?t('wf_ev_approve',{a:e.fromName})+' · '+e.detail+(e.toName?' → '+e.toName:'')+(e.onBehalfEmail?' · '+t('wf_ev_onBehalf',{x:e.actorEmail,y:e.onBehalfEmail}):''):e.kind==='decline'?t('wf_ev_decline',{a:e.fromName})+' → '+e.toName+(e.detail?' · '+e.detail:'')+(e.onBehalfEmail?' · '+t('wf_ev_onBehalfD',{x:e.actorEmail,y:e.onBehalfEmail}):''):e.kind==='assign'?(e.detail?t('wf_ev_assign',{e:e.detail}):t('wf_ev_unassign')):e.kind==='due'?t('wf_ev_due'):e.kind==='task'?t('wf_ev_task',{x:e.detail}):e.kind;
  const evIc={start:'play_arrow',move:'arrow_forward',approve:'check_circle',decline:'cancel',assign:'person',due:'event',task:'checklist'};
  const history=`<section class="section"><div class="section-h"><div class="t-title-m">${t('wf_history')}</div></div><div class="list">${d.wfEvents.slice().reverse().map(e=>`<div class="li"><span class="lead sq lo">${ms(evIc[e.kind]||'history','flip')}</span><span class="grow"><div class="t-body-m">${esc(evText(e))}</div><div class="t-body-s muted num">${esc(e.actorEmail)} · ${fWhen(e.at)}</div>${e.notify?`<div class="t-body-s wf-notsent">${ms('unsubscribe','sm')}${esc(t('wf_notSent'))}</div>`:''}</span></div>`).join('')}</div></section>`;
  const details=`<div class="card outlined wf-kv">${kv('flag',t('wf_status'),wtag(f.s.name,WF_TONE[f.s.category])+' '+`<span class="muted">${t('wf_cat_'+f.s.category)}</span>`)}
@@ -308,12 +330,13 @@ async function wfDoMove(i,tr,btn){const X=wfDefs();const req=wfReq(i,X);
  const r=await mutate('WfMove',{id:i.id,module:i.module,workflowId:i.workflow.id,transitionId:tr.id,fromId:i.status.id,round:i.round,gate:tr.gate,reqFields:req.fields.length,reqChecks:req.checks.length},{btn,success:t('wf_moved',{s:X.S[tr.to]?X.S[tr.to].name:''}),icon:'arrow_forward'});
  if(r){const to=X.S[tr.to];if(to&&to.followUp)try{await db.m('WfAutoFollowUp',{id:i.id,module:i.module,statusId:to.id,round:i.round+1})}catch(e){}await wfRefresh()}
  return r}
-function wfDecideDlg(kind,err){openDlg(head(t(kind==='approve'?'wf_approve':'wf_decline'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">${field({id:'wf_note',label:t(kind==='approve'?'wf_note':'wf_reason'),kind:'textarea',err,autofocus:true,attrs:'maxlength="1000"'})}</div></div>
+function wfDecideDlg(kind,err,dl){WF._dl=dl||null;openDlg(head(dl?esc(t(kind==='approve'?'wf_approveFor':'wf_declineFor',{e:dl.fe})):t(kind==='approve'?'wf_approve':'wf_decline'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">${field({id:'wf_note',label:t(kind==='approve'?'wf_note':'wf_reason'),kind:'textarea',err,autofocus:true,attrs:'maxlength="1000"'})}</div></div>
  <div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="wfDecideSave" data-v="${kind}">${t(kind==='approve'?'wf_approve':'wf_decline')}</button></div>`)}
 async function wfDecideSave(kind,el){const i=curItem();if(!i)return;const X=wfDefs();const s=X.S[i.status.id];const note=val('wf_note')||'';
- if(kind==='decline'&&note.length<3)return wfDecideDlg(kind,t('wf_reasonErr'));
+ const dl=WF._dl;if(kind==='decline'&&note.length<3)return wfDecideDlg(kind,t('wf_reasonErr'),dl);
  const tr=X.paths(s.id).find(x=>x.kind===kind);if(!tr){snack(t('wf_apprWarn'),'error');return}
- const r=await mutate(kind==='approve'?'WfApprove':'WfDecline',{id:i.id,module:i.module,workflowId:i.workflow.id,statusId:s.id,round:i.round,need:s.approvalsNeeded,rule:s.assignType,level:s.assignLevel,transitionId:tr.id,note},{btn:el,close:'own',success:t(kind==='approve'?'wf_approved':'wf_declined'),icon:kind==='approve'?'check_circle':'cancel'});
+ const vars={id:i.id,module:i.module,workflowId:i.workflow.id,statusId:s.id,round:i.round,need:s.approvalsNeeded,rule:s.assignType,level:s.assignLevel,transitionId:tr.id,note};if(dl){vars.forUid=dl.for;vars.delegationId=dl.dl}
+ const r=await mutate((kind==='approve'?'WfApprove':'WfDecline')+(dl?'For':''),vars,{btn:el,close:'own',success:t(kind==='approve'?'wf_approved':'wf_declined'),icon:kind==='approve'?'check_circle':'cancel'});
  if(r){const moved=kind==='decline'||i.approvals+1>=s.approvalsNeeded;const to=X.S[tr.to];if(moved&&to&&to.followUp)try{await db.m('WfAutoFollowUp',{id:i.id,module:i.module,statusId:to.id,round:i.round+1})}catch(e){}await wfRefresh()}}
 /* Fields save as soon as they change. The page is not redrawn while the person is typing in another field. */
 const WF_PENDING=new Set();
@@ -341,6 +364,7 @@ document.addEventListener('drop',e=>{const col=WFS.drag&&e.target.closest&&e.tar
 /* ---------- Home, notifications and global search ---------- */
 WF.attention=()=>{if(!SESSION.org||!SESSION.user)return [];const X=wfDefs();if(!X||!X.ready)return [];const l=wfItems();if(!l||!l.data)return [];
  const out=[];for(const i of l.data.wfInstances){if(!X.S[i.status.id])continue;const a=wfApprState(i,X,l.data.wfApprovals);const f=wfFacts(i,X);
+  if(a&&!a.can&&wfDelegFor(i,X,[]).length)out.push({icon:'supervisor_account',tone:'md',sq:true,title:`#${i.number} ${i.title}`,sub:t('wf_myApproveFor')+' · '+f.w.name,act:'wfOpen',data:{id:i.id,m:i.module}});
   if(a&&a.can)out.push({icon:'approval',tone:'md',sq:true,title:`#${i.number} ${i.title}`,sub:t('wf_myApprove')+' · '+f.w.name,act:'wfOpen',data:{id:i.id,m:i.module}});
   else if(f.overdue&&wfAssignedToMe(i,X))out.push({icon:'schedule',tone:'hi',sq:true,title:`#${i.number} ${i.title}`,sub:t('wf_overdue')+' · '+f.s.name,act:'wfOpen',data:{id:i.id,m:i.module}})}
  return out.slice(0,4)};
@@ -489,7 +513,7 @@ const WF_A={
    const miss=[...r.fields.filter(f=>!vals.has(f.id)).map(f=>f.label),...r.checks.filter(c=>!dn.has(c.id)).map(c=>c.title)];
    if(miss.length){snack(t('wf_fillFirst',{x:miss.join(', ')}),'error');const f=r.fields.find(f=>!vals.has(f.id));if(f){const e=document.getElementById('wff_'+f.id);e&&e.focus()}return}}
   await wfDoMove(i,tr,el)},
- wfDecide:d=>wfDecideDlg(d.v),
+ wfDecide:d=>wfDecideDlg(d.v,null,d.dl?{dl:d.dl,for:d.for,fe:d.fe}:null),
  wfDecideSave:(d,el)=>wfDecideSave(d.v,el),
  wfTick:async(d,el)=>{const i=curItem();if(!i)return;const on=el.getAttribute('aria-checked')==='true';
   await mutate(on?'WfUntick':'WfTick',on?{id:i.id,module:i.module,itemId:d.c}:{id:i.id,module:i.module,workflowId:i.workflow.id,itemId:d.c,statusId:d.st,required:d.req==='1'},{btn:el,refresh:['wf.item.'+i.id],success:t(on?'wf_unticked':'wf_ticked')})},
@@ -531,3 +555,58 @@ const WF_A={
  wfDeleteWfGo:async(d,el)=>{const r=await mutate('WfDeleteWorkflow',{id:WFS.edit},{btn:el,close:'own',success:t('wf_wfDeleted'),icon:'delete'});if(r){WFS.edit=null;WFS.tab='setup';await wfRefresh()}}
 };
 for(const k in WF_A){WF_A[k].__core=true;A[k]=WF_A[k]}
+
+/* ---------- delegations: approval delegation ("out of office") and workflow oversight ---------- */
+const dayStart=v=>{const [y,m,d]=v.split('-').map(Number);return new Date(y,m-1,d,0,0,0,0).toISOString()};
+const dayEnd=v=>{const [y,m,d]=v.split('-').map(Number);return new Date(y,m-1,d,23,59,59,999).toISOString()};
+const fD=x=>fDay(new Date(x));
+WF.banners=()=>{const l=wfMine();if(!l||!l.data)return '';const b=(ic,txt,act)=>`<div class="card outlined wf-banner">${ms(ic)}<span class="grow t-body-m">${esc(txt)}</span>${act||''}</div>`;
+ return l.data.out.map(d=>b('event_busy',t('wf_outBanner',{e:d.toEmail,a:fD(d.startsAt),b:fD(d.endsAt)}),`<button class="btn text st" data-act="wfDelEnd" data-id="${d.id}" data-self="1">${t('wf_end')}</button>`)).join('')
+  +l.data.incoming.map(d=>b('supervisor_account',t('wf_inBanner',{e:d.fromEmail,a:fD(d.startsAt),b:fD(d.endsAt)}))).join('')};
+function wfOooBar(){const can_=wfMods().some(m=>lvlOk(m,'edit'));return `${WF.banners()}${can_?`<div class="btn-row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn text has-icon st" data-act="wfOooDlg">${ms('event_busy')}${t('wf_ooo')}</button></div>`:''}`}
+/* People who may receive my approvals: members of the areas where I can edit (they still need the right access per approval) */
+function wfOooDlg(errs={},v){const mods=wfMods().filter(m=>lvlOk(m,'edit'));const seen=new Set([me()]);const ppl=[];let loading=false;
+ for(const m of mods){const p=wfPeople(m);if(!p.data){loading=true;continue}for(const a of p.data.accesses)if(a.level!=='view'&&!seen.has(a.userUid)){seen.add(a.userUid);ppl.push([a.userUid,a.email||a.userUid])}}
+ const td=isoDay(new Date());v=v||{to:'',a:td,b:isoDay(new Date(Date.now()+7*dayMs)),note:''};
+ openDlg(head(t('wf_oooT'))+`<div class="dlg-body"><p class="t-body-m muted" style="margin:0 0 16px">${t('wf_oooSub')}</p><div class="form">
+  ${field({id:'wo_to',label:t('wf_delegate'),kind:'select',value:v.to,err:errs.to,options:[['',loading?t('loading'):t('wf_pickPerson')],...ppl]})}
+  <div class="row2">${field({id:'wo_a',label:t('wf_from2'),kind:'date',value:v.a,err:errs.d})}${field({id:'wo_b',label:t('wf_to2'),kind:'date',value:v.b})}</div>
+  ${field({id:'wo_note',label:t('wf_dlNote'),value:v.note,optional:true,attrs:'maxlength="300"'})}</div></div>
+  <div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="wfOooSave">${t('save')}</button></div>`);
+ if(loading)setTimeout(()=>{if(dlgIsOpen()&&$('#wo_to')&&!$('#wo_to').value)wfOooDlg({},{to:'',a:val('wo_a'),b:val('wo_b'),note:val('wo_note')})},700)}
+async function wfDelegateSave(el,fromUid,fromEmail,v,redo){const e={};if(!v.to)e.to=t('wf_pickPerson');if(!v.a||!v.b||v.b<v.a)e.d=t('wf_dateErr');if(Object.keys(e).length){redo(e);return null}
+ return mutate('WfDelegate',{forSelf:fromUid===me(),fromUid,fromEmail,toUid:v.to,toEmail:v.toEmail||'',startsAt:dayStart(v.a),endsAt:dayEnd(v.b),note:v.note||''},{btn:el,success:t('wf_delSaved'),icon:'event_busy',refresh:['wf.','admin.wfdel']})}
+/* Organization settings → member access dialog */
+const wfAdmDel=()=>loader('admin.wfdel',()=>db.q('WfAdminDelegations',{}));
+WF.memberTags=uid=>{if(!can('admin','manage'))return '';const l=wfAdmDel();if(!l.data)return '';
+ const ov=l.data.wfOversights.filter(o=>o.userUid===uid).map(o=>o.module==='*'?t('wf_ovAll'):wfModName(o.module));
+ return (ov.length?`<span class="tag info">${esc(t('wf_ovTag',{m:ov.join(', ')}))}</span>`:'')+l.data.wfDelegations.filter(d=>d.fromUid===uid).map(d=>`<span class="tag warn">${esc(t('wf_delOut',{e:d.toEmail,d:fD(d.endsAt)}))}</span>`).join('')+l.data.wfDelegations.filter(d=>d.toUid===uid).map(d=>`<span class="tag neutral">${esc(t('wf_delIn',{e:d.fromEmail,d:fD(d.endsAt)}))}</span>`).join('')};
+function wfDelSection(uid){const l=wfAdmDel();const ds=l.data?l.data.wfDelegations.filter(d=>d.fromUid===uid||d.toUid===uid):[];
+ const mem=(LOADS[lkey('admin.members')]||{}).data;const seen=new Set([uid]);const ppl=[];if(mem)for(const a of mem.accesses)if(!seen.has(a.userUid)){seen.add(a.userUid);ppl.push([a.userUid,a.email||a.userUid])}
+ return `${ds.length?ds.map(d=>`<div class="wf-subrow">${ms(d.fromUid===uid?'event_busy':'supervisor_account','sm')}<span class="grow">${esc(d.fromUid===uid?t('wf_delOut',{e:d.toEmail,d:fD(d.endsAt)}):t('wf_delIn',{e:d.fromEmail,d:fD(d.endsAt)}))} <span class="muted">· ${esc(t('wf_byAdmin',{e:d.createdByEmail}))}</span></span><button class="btn text st wf-mini" data-act="wfDelEnd" data-id="${d.id}" data-self="${d.fromUid===me()?1:0}" data-adm="1">${t('wf_end')}</button></div>`).join(''):`<div class="t-body-s muted">${t('wf_delNone')}</div>`}
+  <div class="row2" style="margin-top:12px">${field({id:'ad_dlTo',label:t('wf_delegate'),kind:'select',options:[['',t('wf_pickPerson')],...ppl]})}<div class="row2">${field({id:'ad_dlA',label:t('wf_from2'),kind:'date',value:isoDay(new Date())})}${field({id:'ad_dlB',label:t('wf_to2'),kind:'date',value:isoDay(new Date(Date.now()+7*dayMs))})}</div></div>
+  <div class="btn-row" style="margin-top:8px"><button class="btn tonal has-icon st" data-act="wfAdmDelAdd" data-uid="${esc(uid)}">${ms('add')}${t('wf_delAdd')}</button></div>`}
+/* Oversight chips appear only once the current grants are loaded, so saving can never revoke a grant by mistake */
+function wfOvChips(uid){const l=wfAdmDel();if(!l.data){setTimeout(()=>{const el=$('#wfOvSec');if(el&&dlgIsOpen())el.innerHTML=wfOvChips(uid)},300);return `<div class="t-body-s muted">${t('loading')}</div>`}
+ const cur=new Set(l.data.wfOversights.filter(o=>o.userUid===uid).map(o=>o.module));WF._ovCur={uid,cur:new Set(cur),ready:true};
+ const chip=(k,lbl)=>`<button type="button" class="chip st wf-ov ${cur.has(k)?'on':''}" data-act="wfOvChip" data-k="${k}" data-l="${esc(lbl)}" aria-pressed="${cur.has(k)}">${cur.has(k)?ms('check'):''}${esc(lbl)}</button>`;
+ return `<div class="chips wf-wrap" role="group" aria-label="${t('wf_ovT')}">${chip('*',t('wf_ovAll'))}${OV_MODS().map(m=>chip(m,wfModName(m))).join('')}</div>`};
+WF.accessExtras=(mode,uid,email)=>{if(mode!=='edit')return `<p class="t-body-s muted" style="margin:0">${t('wf_ovInvite')}</p>`;WF._ovCur=null;
+ return `<section class="wf-adm"><div class="t-title-s">${ms('visibility','sm')} ${t('wf_ovT')}</div><p class="t-body-s muted" style="margin:4px 0 8px">${t('wf_ovSub')}</p>
+  <div id="wfOvSec">${wfOvChips(uid)}</div></section>
+  <section class="wf-adm"><div class="t-title-s">${ms('event_busy','sm')} ${t('wf_delT')}</div><p class="t-body-s muted" style="margin:4px 0 8px">${t('wf_delSub')}</p><div id="wfDelSec">${wfDelSection(uid)}</div></section>`};
+WF.saveAccessExtras=async(uid,email)=>{const c=WF._ovCur;if(!c||c.uid!==uid||!c.ready||!$('#dlg .wf-ov'))return;
+ const want=new Set([...document.querySelectorAll('#dlg .wf-ov.on')].map(b=>b.dataset.k));
+ for(const k of want)if(!c.cur.has(k))await db.m('WfGrantOversight',{userUid:uid,email,module:k});
+ for(const k of c.cur)if(!want.has(k))await db.m('WfRevokeOversight',{userUid:uid,email,module:k})};
+const WF_D={
+ wfOooDlg:()=>wfOooDlg(),
+ wfOooSave:async(d,el)=>{const v={to:val('wo_to'),a:val('wo_a'),b:val('wo_b'),note:val('wo_note')};const o=$('#wo_to');v.toEmail=o&&o.selectedOptions[0]?o.selectedOptions[0].textContent:'';
+  const u=SESSION.user;const r=await wfDelegateSave(el,u.uid,u.email||'',v,e=>wfOooDlg(e,v));if(r&&dlgIsOpen()&&$('#wo_to'))closeDlg()},
+ wfDelEnd:async(d,el)=>{const r=await mutate('WfRevokeDelegation',{id:d.id,forSelf:!can('admin','manage')},{btn:el,success:t('wf_delEnded'),icon:'event_available',refresh:['wf.','admin.wfdel']});
+  if(r&&d.adm==='1'){await refresh('admin.wfdel');const sec=$('#wfDelSec');if(sec&&WF._ovCur)sec.innerHTML=wfDelSection(WF._ovCur.uid)}},
+ wfAdmDelAdd:async(d,el)=>{const mem=(LOADS[lkey('admin.members')]||{}).data;const who=mem&&mem.accesses.find(a=>a.userUid===d.uid);const o=$('#ad_dlTo');
+  const v={to:val('ad_dlTo'),toEmail:o&&o.selectedOptions[0]?o.selectedOptions[0].textContent:'',a:val('ad_dlA'),b:val('ad_dlB')};
+  const r=await wfDelegateSave(el,d.uid,who&&who.email||'',v,e=>snack(e.to||e.d,'error'));if(r){await refresh('admin.wfdel');const sec=$('#wfDelSec');if(sec)sec.innerHTML=wfDelSection(d.uid)}},
+ wfOvChip:(d,el)=>{const on=!el.classList.contains('on');el.classList.toggle('on',on);el.setAttribute('aria-pressed',on);el.innerHTML=(on?ms('check'):'')+esc(el.dataset.l)}};
+for(const k in WF_D){WF_D[k].__core=true;A[k]=WF_D[k]}

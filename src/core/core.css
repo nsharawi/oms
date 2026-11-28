@@ -156,3 +156,8 @@ button.wz-dot{cursor:pointer}
 .icon-btn.sm{width:36px;height:36px}
 .wf-adds{margin:8px 0 0 -12px}
 @media (max-width:599.98px){.wf-sub{padding-inline-start:0}.wf-inline{flex-direction:column;align-items:stretch}.wf-inline .btn{margin-top:0;align-self:flex-end}}
+.wf-banner{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;margin:12px 0}
+.wf-banner>.ms{color:var(--primary)}
+.wf-adm{border-top:1px solid var(--outline-variant);padding-top:16px}
+.wf-adm .t-title-s{display:flex;align-items:center;gap:8px}
+.chips.wf-wrap{flex-wrap:wrap;overflow:visible}

@@ -21,7 +21,7 @@ query WfItems($orgId: UUID!, $modules: [String!]!) @auth(level: USER) {
   accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {in: $modules}}, limit: 100) @redact
     @check(expr: "this.size() == size(vars.modules)", message: "Your access changed. Reload the page.") { module }
   wfInstances(where: {orgId: {eq: $orgId}, module: {in: $modules}}, orderBy: [{number: DESC}], limit: 2000) { id number workflow { id } status { id } module entity entityId entityLabel title round approvals enteredAt assigneeUid assigneeEmail dueOn requesterEmail createdBy createdAt updatedAt }
-  wfApprovals(where: {orgId: {eq: $orgId}, approverUid: {eq_expr: "auth.uid"}}, orderBy: [{at: DESC}], limit: 2000) { instance { id } round decision }
+  wfApprovals(where: {orgId: {eq: $orgId}, approverUid: {eq_expr: "auth.uid"}}, orderBy: [{at: DESC}], limit: 2000) { instance { id } round decision personUid }
 }
 
 query WfItem($orgId: UUID!, $id: UUID!, $module: String!) @auth(level: USER) {
@@ -31,8 +31,8 @@ query WfItem($orgId: UUID!, $id: UUID!, $module: String!) @auth(level: USER) {
     @check(expr: "this.size() == 1", message: "This item was not found. It may have been deleted.") { id number workflow { id } status { id } module entity entityId entityLabel title round approvals enteredAt assigneeUid assigneeEmail dueOn requesterEmail createdBy createdAt updatedAt }
   wfValues(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, limit: 500) { field { id } answer updatedAt }
   wfCheckDones(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, limit: 500) { item { id } doneEmail doneAt }
-  wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 500) { id status { id } round decision note approverUid approverEmail at }
-  wfEvents(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 1000) { id kind fromName toName detail notify actorEmail at }
+  wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 500) { id status { id } round decision note approverUid approverEmail personUid onBehalfEmail at }
+  wfEvents(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 1000) { id kind fromName toName detail notify onBehalfEmail actorEmail at }
   wfComments(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 1000) { id body authorUid authorEmail at }
   wfTasks(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 500) { id title done auto round createdAt }
 }
@@ -318,6 +318,7 @@ mutation WfApprove($orgId: UUID!, $id: UUID!, $module: String!, $workflowId: UUI
     pp: wfStatuses(where: {id: {eq: $statusId}, orgId: {eq: $orgId}, assigneeUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "vars.rule != 'person' || this.size() == 1", message: "Only the approver named for this step can decide") { id }
     mine: wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You cannot approve or decline your own request. Another person must decide.") { id }
     again: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You already approved this. A different person must give the second approval.") { id }
+    again2: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, personUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "Your delegate already decided this for you. A different person must give the second approval.") { id }
     tr: wfTransitions(where: {id: {eq: $transitionId}, workflowId: {eq: $workflowId}, fromStatusId: {eq: $statusId}, orgId: {eq: $orgId}, kind: {eq: "approve"}}, limit: 1) @check(expr: "this.size() == 1", message: "This step has no Approve path. Ask an organization admin to add one.") { name toStatus { id name assignType assigneeUid assigneeEmail notify } }
   }
   wfApproval_insert(data: {orgId: $orgId, instanceId: $id, statusId: $statusId, round: $round, decision: "approved", note: $note, approverEmail_expr: "auth.token.email"})
@@ -343,6 +344,7 @@ mutation WfDecline($orgId: UUID!, $id: UUID!, $module: String!, $workflowId: UUI
     pp: wfStatuses(where: {id: {eq: $statusId}, orgId: {eq: $orgId}, assigneeUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "vars.rule != 'person' || this.size() == 1", message: "Only the approver named for this step can decide") { id }
     mine: wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You cannot approve or decline your own request. Another person must decide.") { id }
     again: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You already approved this. A different person must give the second approval.") { id }
+    again2: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, personUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "Your delegate already decided this for you. A different person must give the second approval.") { id }
     tr: wfTransitions(where: {id: {eq: $transitionId}, workflowId: {eq: $workflowId}, fromStatusId: {eq: $statusId}, orgId: {eq: $orgId}, kind: {eq: "decline"}}, limit: 1) @check(expr: "this.size() == 1", message: "This step has no Decline path. Ask an organization admin to add one.") { name toStatus { id name assignType assigneeUid assigneeEmail notify } }
   }
   wfApproval_insert(data: {orgId: $orgId, instanceId: $id, statusId: $statusId, round: $round, decision: "declined", note: $note, approverEmail_expr: "auth.token.email"})
@@ -514,4 +516,148 @@ mutation WfDeleteItem($orgId: UUID!, $id: UUID!, $module: String!) @auth(level: 
   wfTask_deleteMany(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}})
   wfInstance_delete(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}})
   auditEvent_insert(data: {orgId: $orgId, module: $module, action: "workflow.delete", entity: "item", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+# ---------- delegations ----------
+# Workflow oversight lets a member VIEW items in other areas. It is granted by organization admins and never moves or approves.
+query WfMyDelegations($orgId: UUID!) @auth(level: USER) {
+  accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}}, limit: 100) @redact
+    @check(expr: "this.size() > 0", message: "You are not a member of this organization") { module }
+  wfOversights(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}}, limit: 100) { module }
+  out: wfDelegations(where: {orgId: {eq: $orgId}, fromUid: {eq_expr: "auth.uid"}, active: {eq: true}, endsAt: {ge_expr: "request.time"}}, orderBy: [{startsAt: ASC}], limit: 100) { id fromUid fromEmail toUid toEmail startsAt endsAt note createdByEmail }
+  incoming: wfDelegations(where: {orgId: {eq: $orgId}, toUid: {eq_expr: "auth.uid"}, active: {eq: true}, endsAt: {ge_expr: "request.time"}}, orderBy: [{startsAt: ASC}], limit: 100) { id fromUid fromEmail toUid toEmail startsAt endsAt note createdByEmail }
+}
+
+# Items seen through oversight. ovAll: the member holds oversight of every area ("*"); otherwise of each listed area.
+query WfOversightItems($orgId: UUID!, $ovAll: Boolean!, $ovModules: [String!]!) @auth(level: USER) {
+  ovAll: wfOversights(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {eq: "*"}}, limit: 1) @redact
+    @check(expr: "vars.ovAll == false || this.size() == 1", message: "Your workflow oversight changed. Reload the page.") { module }
+  ovSome: wfOversights(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {in: $ovModules}}, limit: 100) @redact
+    @check(expr: "vars.ovAll == true || this.size() == size(vars.ovModules)", message: "Your workflow oversight changed. Reload the page.") { module }
+  wfInstances(where: {orgId: {eq: $orgId}, module: {in: $ovModules}}, orderBy: [{number: DESC}], limit: 2000) { id number workflow { id } status { id } module entity entityId entityLabel title round approvals enteredAt assigneeUid assigneeEmail dueOn requesterEmail createdBy createdAt updatedAt }
+}
+
+# One item, read through oversight ($scope is "*" or the item's area)
+query WfItemOv($orgId: UUID!, $id: UUID!, $module: String!, $scope: String!) @auth(level: USER) {
+  wfOversights(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {eq: $scope}}, limit: 1) @redact
+    @check(expr: "this.size() == 1 && (vars.scope == '*' || vars.scope == vars.module)", message: "You do not have access to this item") { module }
+  wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, module: {eq: $module}}, limit: 1)
+    @check(expr: "this.size() == 1", message: "This item was not found. It may have been deleted.") { id number workflow { id } status { id } module entity entityId entityLabel title round approvals enteredAt assigneeUid assigneeEmail dueOn requesterEmail createdBy createdAt updatedAt }
+  wfValues(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, limit: 500) { field { id } answer updatedAt }
+  wfCheckDones(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, limit: 500) { item { id } doneEmail doneAt }
+  wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 500) { id status { id } round decision note approverUid approverEmail personUid onBehalfEmail at }
+  wfEvents(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 1000) { id kind fromName toName detail notify onBehalfEmail actorEmail at }
+  wfComments(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{at: ASC}], limit: 1000) { id body authorUid authorEmail at }
+  wfTasks(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}}, orderBy: [{createdAt: ASC}], limit: 500) { id title done auto round createdAt }
+}
+
+# Organization admins: every oversight grant and every current delegation
+query WfAdminDelegations($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"}) @redact
+    @check(expr: "this != null", message: "You do not have access to members") { level }
+  wfOversights(where: {orgId: {eq: $orgId}}, limit: 2000) { userUid module email grantedAt grantedByEmail }
+  wfDelegations(where: {orgId: {eq: $orgId}, active: {eq: true}, endsAt: {ge_expr: "request.time"}}, orderBy: [{startsAt: ASC}], limit: 2000) { id fromUid fromEmail toUid toEmail startsAt endsAt note createdByEmail }
+}
+
+mutation WfGrantOversight($orgId: UUID!, $userUid: String!, $email: String!, $module: String!)
+  @auth(expr: "size(vars.userUid) >= 1 && size(vars.email) <= 200 && vars.module in ['workflows', 'events', 'giving', 'people', 'religious', 'facility', 'education', 'volunteers', 'funeral', 'finance', 'dawah', 'family', 'board', 'staff', 'vendors', 'projects', '*']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can set up workflows") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can set up workflows")
+    }
+    member: accesses(where: {orgId: {eq: $orgId}, userUid: {eq: $userUid}}, limit: 1) @check(expr: "this.size() == 1", message: "This person is not a member of this organization") { module }
+  }
+  wfOversight_upsert(data: {orgId: $orgId, userUid: $userUid, module: $module, email: $email, grantedAt_expr: "request.time", grantedBy_expr: "auth.uid", grantedByEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "workflow.oversight.grant", entity: "access", entityId: $module, summary: $email, actorEmail_expr: "auth.token.email"})
+}
+
+mutation WfRevokeOversight($orgId: UUID!, $userUid: String!, $email: String!, $module: String!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can set up workflows") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can set up workflows")
+    }
+  }
+  wfOversight_deleteMany(where: {orgId: {eq: $orgId}, userUid: {eq: $userUid}, module: {eq: $module}})
+  auditEvent_insert(data: {orgId: $orgId, module: "admin", action: "workflow.oversight.revoke", entity: "access", entityId: $module, summary: $email, actorEmail_expr: "auth.token.email"})
+}
+
+# Approval delegation. forSelf: the approver delegates their own approvals; otherwise only an organization admin may.
+mutation WfDelegate($orgId: UUID!, $forSelf: Boolean!, $fromUid: String!, $fromEmail: String!, $toUid: String!, $toEmail: String!, $startsAt: Timestamp!, $endsAt: Timestamp!, $note: String!)
+  @auth(expr: "vars.forSelf == (vars.fromUid == auth.uid) && vars.fromUid != vars.toUid && size(vars.fromUid) >= 1 && size(vars.toUid) >= 1 && size(vars.fromEmail) <= 200 && size(vars.toEmail) <= 200 && size(vars.note) <= 300 && timestamp(vars.endsAt) > timestamp(vars.startsAt)") @transaction {
+  query @redact {
+    adm: accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {eq: "admin"}, level: {eq: "manage"}}, limit: 1) @check(expr: "vars.forSelf == true || this.size() == 1", message: "Only organization admins can delegate someone else's approvals") { level }
+    fm: accesses(where: {orgId: {eq: $orgId}, userUid: {eq: $fromUid}}, limit: 1) @check(expr: "this.size() == 1", message: "You are not a member of this organization") { module }
+    tm: accesses(where: {orgId: {eq: $orgId}, userUid: {eq: $toUid}}, limit: 1) @check(expr: "this.size() == 1", message: "The delegate is not a member of this organization") { module }
+  }
+  wfDelegation_insert(data: {orgId: $orgId, fromUid: $fromUid, fromEmail: $fromEmail, toUid: $toUid, toEmail: $toEmail, startsAt: $startsAt, endsAt: $endsAt, note: $note, createdByEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: "workflows", action: "workflow.delegate.create", entity: "delegation", entityId_expr: "string(response.wfDelegation_insert.id)", summary: $toEmail, actorEmail_expr: "auth.token.email"})
+}
+
+mutation WfRevokeDelegation($orgId: UUID!, $id: UUID!, $forSelf: Boolean!) @auth(level: USER) @transaction {
+  query @redact {
+    d: wfDelegations(where: {id: {eq: $id}, orgId: {eq: $orgId}, active: {eq: true}}, limit: 1) @check(expr: "this.size() == 1", message: "This delegation was not found or has already ended") { toEmail }
+    mine: wfDelegations(where: {id: {eq: $id}, orgId: {eq: $orgId}, fromUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "vars.forSelf == false || this.size() == 1", message: "This is not your delegation") { id }
+    adm: accesses(where: {orgId: {eq: $orgId}, userUid: {eq_expr: "auth.uid"}, module: {eq: "admin"}, level: {eq: "manage"}}, limit: 1) @check(expr: "vars.forSelf == true || this.size() == 1", message: "Only organization admins can end someone else's delegation") { level }
+  }
+  wfDelegation_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {active: false, revokedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "workflows", action: "workflow.delegate.revoke", entity: "delegation", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+# Approve on behalf of someone under an active delegation. The delegate's own access is checked as for any approver.
+mutation WfApproveFor($orgId: UUID!, $id: UUID!, $module: String!, $workflowId: UUID!, $statusId: UUID!, $round: Int!, $need: Int!, $rule: String!, $level: String!, $transitionId: UUID!, $note: String!, $forUid: String!, $delegationId: UUID!) @auth(expr: "vars.need >= 1 && vars.need <= 2 && vars.rule in ['keep', 'none', 'person', 'role', 'members'] && vars.level in ['', 'edit', 'manage'] && size(vars.note) <= 1000 && size(vars.forUid) >= 1") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: $module})
+      @check(expr: "this != null", message: "You do not have access to this item") {
+      level @check(expr: "this in ['edit', 'manage'] && (vars.level != 'manage' || this == 'manage')", message: "A delegate needs Edit access to this area (Manage if the step needs Manage)")
+    }
+    inst: wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, module: {eq: $module}, workflowId: {eq: $workflowId}, statusId: {eq: $statusId}, round: {eq: $round}}, limit: 1) @check(expr: "this.size() == 1", message: "This item is no longer waiting for this approval. Reload to see where it is.") { approvals assigneeUid assigneeEmail }
+    st: wfStatuses(where: {id: {eq: $statusId}, workflowId: {eq: $workflowId}, orgId: {eq: $orgId}, approvalsNeeded: {eq: $need}, assignType: {eq: $rule}, assignLevel: {eq: $level}}, limit: 1) @check(expr: "this.size() == 1", message: "The approval rules changed. Reload and try again.") { name }
+    pp: wfStatuses(where: {id: {eq: $statusId}, orgId: {eq: $orgId}, assigneeUid: {eq: $forUid}}, limit: 1) @check(expr: "vars.rule != 'person' || this.size() == 1", message: "The person you act for is not the approver named for this step") { id }
+    dl: wfDelegations(where: {id: {eq: $delegationId}, orgId: {eq: $orgId}, toUid: {eq_expr: "auth.uid"}, fromUid: {eq: $forUid}, active: {eq: true}, startsAt: {le_expr: "request.time"}, endsAt: {ge_expr: "request.time"}}, limit: 1) @check(expr: "this.size() == 1", message: "This delegation is not active right now") { fromEmail }
+    pa: accesses(where: {orgId: {eq: $orgId}, userUid: {eq: $forUid}, module: {eq: $module}}, limit: 1) @check(expr: "this.size() == 1 && (vars.rule == 'person' || this[0].level in ['edit', 'manage']) && (vars.level != 'manage' || this[0].level == 'manage')", message: "The person you act for does not have the access this approval needs") { level }
+    mine: wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You cannot approve or decline your own request, even for someone else") { id }
+    mineFor: wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq: $forUid}}, limit: 1) @check(expr: "this.size() == 0", message: "You cannot decide on behalf of the person who requested this") { id }
+    a1: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You already decided this. A different person must give the second approval.") { id }
+    a2: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, personUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You already decided this. A different person must give the second approval.") { id }
+    a3: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq: $forUid}}, limit: 1) @check(expr: "this.size() == 0", message: "The person you act for already decided this") { id }
+    a4: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, personUid: {eq: $forUid}}, limit: 1) @check(expr: "this.size() == 0", message: "The person you act for already decided this") { id }
+    tr: wfTransitions(where: {id: {eq: $transitionId}, workflowId: {eq: $workflowId}, fromStatusId: {eq: $statusId}, orgId: {eq: $orgId}, kind: {eq: "approve"}}, limit: 1) @check(expr: "this.size() == 1", message: "This step has no Approve path. Ask an organization admin to add one.") { name toStatus { id name assignType assigneeUid assigneeEmail notify } }
+  }
+  wfApproval_insert(data: {orgId: $orgId, instanceId: $id, statusId: $statusId, round: $round, decision: "approved", note: $note, approverEmail_expr: "auth.token.email", personUid: $forUid, onBehalfEmail_expr: "response.query.dl[0].fromEmail"})
+  wfInstance_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {approvals_update: {inc: 1}, updatedAt_expr: "request.time"})
+  wfInstance_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approvals: {ge: $need}}, data: {statusId_expr: "response.query.tr[0].toStatus.id", round_update: {inc: 1}, approvals: 0, enteredAt_expr: "request.time",
+    assigneeUid_expr: "response.query.tr[0].toStatus.assignType == 'person' ? response.query.tr[0].toStatus.assigneeUid : (response.query.tr[0].toStatus.assignType == 'keep' ? response.query.inst[0].assigneeUid : '')", assigneeEmail_expr: "response.query.tr[0].toStatus.assignType == 'person' ? response.query.tr[0].toStatus.assigneeEmail : (response.query.tr[0].toStatus.assignType == 'keep' ? response.query.inst[0].assigneeEmail : '')"})
+  wfEvent_insert(data: {orgId: $orgId, instanceId: $id, kind: "approve", fromName_expr: "response.query.st[0].name",
+    toName_expr: "response.query.inst[0].approvals + 1 >= vars.need ? response.query.tr[0].toStatus.name : ''",
+    detail_expr: "string(response.query.inst[0].approvals + 1) + '/' + string(vars.need) + (size(vars.note) > 0 ? ' ' + vars.note : '')",
+    notify_expr: "response.query.inst[0].approvals + 1 >= vars.need && response.query.tr[0].toStatus.notify", onBehalfEmail_expr: "response.query.dl[0].fromEmail", actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: "workflow.approve.delegated", entity: "item", entityId_expr: "string(vars.id)", summary_expr: "'on behalf of ' + response.query.dl[0].fromEmail", actorEmail_expr: "auth.token.email"})
+}
+
+mutation WfDeclineFor($orgId: UUID!, $id: UUID!, $module: String!, $workflowId: UUID!, $statusId: UUID!, $round: Int!, $need: Int!, $rule: String!, $level: String!, $transitionId: UUID!, $note: String!, $forUid: String!, $delegationId: UUID!) @auth(expr: "vars.need >= 1 && vars.need <= 2 && vars.rule in ['keep', 'none', 'person', 'role', 'members'] && vars.level in ['', 'edit', 'manage'] && size(vars.note) <= 1000 && size(vars.forUid) >= 1 && size(vars.note) >= 3") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: $module})
+      @check(expr: "this != null", message: "You do not have access to this item") {
+      level @check(expr: "this in ['edit', 'manage'] && (vars.level != 'manage' || this == 'manage')", message: "A delegate needs Edit access to this area (Manage if the step needs Manage)")
+    }
+    inst: wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, module: {eq: $module}, workflowId: {eq: $workflowId}, statusId: {eq: $statusId}, round: {eq: $round}}, limit: 1) @check(expr: "this.size() == 1", message: "This item is no longer waiting for this approval. Reload to see where it is.") { approvals assigneeUid assigneeEmail }
+    st: wfStatuses(where: {id: {eq: $statusId}, workflowId: {eq: $workflowId}, orgId: {eq: $orgId}, approvalsNeeded: {eq: $need}, assignType: {eq: $rule}, assignLevel: {eq: $level}}, limit: 1) @check(expr: "this.size() == 1", message: "The approval rules changed. Reload and try again.") { name }
+    pp: wfStatuses(where: {id: {eq: $statusId}, orgId: {eq: $orgId}, assigneeUid: {eq: $forUid}}, limit: 1) @check(expr: "vars.rule != 'person' || this.size() == 1", message: "The person you act for is not the approver named for this step") { id }
+    dl: wfDelegations(where: {id: {eq: $delegationId}, orgId: {eq: $orgId}, toUid: {eq_expr: "auth.uid"}, fromUid: {eq: $forUid}, active: {eq: true}, startsAt: {le_expr: "request.time"}, endsAt: {ge_expr: "request.time"}}, limit: 1) @check(expr: "this.size() == 1", message: "This delegation is not active right now") { fromEmail }
+    pa: accesses(where: {orgId: {eq: $orgId}, userUid: {eq: $forUid}, module: {eq: $module}}, limit: 1) @check(expr: "this.size() == 1 && (vars.rule == 'person' || this[0].level in ['edit', 'manage']) && (vars.level != 'manage' || this[0].level == 'manage')", message: "The person you act for does not have the access this approval needs") { level }
+    mine: wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You cannot approve or decline your own request, even for someone else") { id }
+    mineFor: wfInstances(where: {id: {eq: $id}, orgId: {eq: $orgId}, createdBy: {eq: $forUid}}, limit: 1) @check(expr: "this.size() == 0", message: "You cannot decide on behalf of the person who requested this") { id }
+    a1: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You already decided this. A different person must give the second approval.") { id }
+    a2: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, personUid: {eq_expr: "auth.uid"}}, limit: 1) @check(expr: "this.size() == 0", message: "You already decided this. A different person must give the second approval.") { id }
+    a3: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, approverUid: {eq: $forUid}}, limit: 1) @check(expr: "this.size() == 0", message: "The person you act for already decided this") { id }
+    a4: wfApprovals(where: {instanceId: {eq: $id}, orgId: {eq: $orgId}, round: {eq: $round}, personUid: {eq: $forUid}}, limit: 1) @check(expr: "this.size() == 0", message: "The person you act for already decided this") { id }
+    tr: wfTransitions(where: {id: {eq: $transitionId}, workflowId: {eq: $workflowId}, fromStatusId: {eq: $statusId}, orgId: {eq: $orgId}, kind: {eq: "decline"}}, limit: 1) @check(expr: "this.size() == 1", message: "This step has no Decline path. Ask an organization admin to add one.") { name toStatus { id name assignType assigneeUid assigneeEmail notify } }
+  }
+  wfApproval_insert(data: {orgId: $orgId, instanceId: $id, statusId: $statusId, round: $round, decision: "declined", note: $note, approverEmail_expr: "auth.token.email", personUid: $forUid, onBehalfEmail_expr: "response.query.dl[0].fromEmail"})
+  wfInstance_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {statusId_expr: "response.query.tr[0].toStatus.id", round_update: {inc: 1}, approvals: 0, enteredAt_expr: "request.time",
+    assigneeUid_expr: "response.query.tr[0].toStatus.assignType == 'person' ? response.query.tr[0].toStatus.assigneeUid : (response.query.tr[0].toStatus.assignType == 'keep' ? response.query.inst[0].assigneeUid : '')", assigneeEmail_expr: "response.query.tr[0].toStatus.assignType == 'person' ? response.query.tr[0].toStatus.assigneeEmail : (response.query.tr[0].toStatus.assignType == 'keep' ? response.query.inst[0].assigneeEmail : '')", updatedAt_expr: "request.time"})
+  wfEvent_insert(data: {orgId: $orgId, instanceId: $id, kind: "decline", fromName_expr: "response.query.st[0].name", toName_expr: "response.query.tr[0].toStatus.name", detail: $note, notify_expr: "response.query.tr[0].toStatus.notify", onBehalfEmail_expr: "response.query.dl[0].fromEmail", actorEmail_expr: "auth.token.email"})
+  auditEvent_insert(data: {orgId: $orgId, module: $module, action: "workflow.decline.delegated", entity: "item", entityId_expr: "string(vars.id)", summary_expr: "'on behalf of ' + response.query.dl[0].fromEmail", actorEmail_expr: "auth.token.email"})
 }

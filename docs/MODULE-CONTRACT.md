@@ -179,6 +179,12 @@ MH.register({key: 'facility', …, openRecord: (entity, entityId) => { st.open =
 - Items also appear in Workflows → My work / Board / All items, on Home under "Needs attention" (approvals waiting for you, overdue items assigned to you), in the notification count, and in global search.
 - Notifications that a step asks for are recorded in the item's history as **not sent**, because email is not connected.
 
+### Permissions and delegations (owner rule: "permissions and delegations decide, admin controlled")
+- **No hidden defaults.** Role presets in the invite / access dialog never set the Workflows level; the admin chooses it like any other area ("Not set by a role. Choose the level yourself."). Presets only pre-fill the other selects, which the admin reviews before saving.
+- **Workflow oversight** (admin `manage` grants and revokes it in a member's access dialog; audited as `workflow.oversight.grant` / `.revoke`): the member may **view** workflow items in every area or in chosen areas. It never lets them move, fill in, comment or approve. Enforced in `WfOversightItems` and `WfItemOv`; writes still require the module's own Edit access.
+- **Approval delegation** ("Out of office", Workflows → My work, or an admin in the member's access dialog): an approver's approvals may be given by another member between two dates. Only admins can delegate for someone else. The delegate must hold Edit (Manage when the step needs Manage) in that area, and the person they act for must hold the access the step needs. The requester can never approve their own item (neither as delegate nor through one), and the acting person and the person they act for count as **one** person for two-person approvals. Enforced by `WfApproveFor` / `WfDeclineFor`; history shows "approved by X on behalf of Y"; creating, ending and using a delegation is audited. Active delegations show on the person's Home and as tags in the admin's member list.
+- Modules do nothing for this: items attached to your records get it automatically.
+
 ### Tests
 `tests/run.js` gives every suite `t.dlgText()` (text of the open dialog) and `t.snackText()` (text of the visible snackbar), because dialogs and snackbars sit outside `#main`. Core suites live in `tests/core/` and run on every branch; `team/<key>` runs core plus that module's suite, and a core branch (no module of that name) runs every module.
 

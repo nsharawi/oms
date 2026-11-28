@@ -314,4 +314,160 @@ module.exports = async function (t) {
     const txt = await t.text();
     if (/Get started with Workflows/.test(txt)) throw new Error('checklist still shown after every item is done');
   });
+
+  // ---------- Owner rule: permissions and delegations decide, admin controlled ----------
+  await t.step('access dialog: role presets never set the Workflows level; the admin chooses it', async () => {
+    await as(t.admin);
+    await t.go('org');
+    await t.waitText(/Members/);
+    await act('#main [data-act="admInvite"]');
+    await waitDlg(/Workflows.*Not set by a role/);
+    for (const r of ['admin', 'staff', 'viewer']) {
+      await act(`#dlg [data-act="admPreset"][data-v="${r}"]`);
+      const v = await page.inputValue('#ad_workflows'); if (v !== 'none') throw new Error(`preset ${r} set Workflows to ${v}`);
+    }
+    if ((await page.inputValue('#ad_events')) !== 'view') throw new Error('presets stopped filling the other areas');
+    await page.selectOption('#ad_workflows', 'edit');
+    await act('#dlg [data-act="admPreset"][data-v="viewer"]');
+    if ((await page.inputValue('#ad_workflows')) !== 'edit') throw new Error('a preset overwrote the level the admin chose');
+    await act('#dlg [data-act="closeDlg"]');
+  });
+
+  const ov = { email: 'wf-oversight@example.org', password: 'test-pass-ov' };
+  await t.step('workflow oversight: an admin grants view of other areas; the member can view but never move or approve', async () => {
+    ov.uid = await t.mkUser(ov.email, ov.password);
+    ok(await t.m('SetAccess', { orgId: O, userUid: ov.uid, module: 'events', level: 'view', email: ov.email }), 'member');
+    denied(await t.m('WfGrantOversight', { orgId: t.otherOrgId, userUid: ov.uid, email: ov.email, module: '*' }), /not a member/, 'oversight in an organization they are not in');
+    // granted through the member's access dialog, as an admin would
+    await t.go('org'); await fire('admReload'); await t.waitText(new RegExp(ov.email.replace(/[.@]/g, '\\$&')));
+    await act(`#main [data-act="admEdit"][data-uid="${ov.uid}"]`);
+    await waitDlg(/Workflow oversight.*never lets them move or approve.*All areas.*Approval delegation/);
+    await act('#dlg [data-act="wfOvChip"][data-k="workflows"]');
+    await act('#dlg [data-act="admSaveAccess"]');
+    await waitSnack(/Access updated/);
+    await t.waitText(/Workflow oversight: Whole organization/);
+    await as(ov);
+    denied(await t.q('WfItem', { orgId: O, id: G.i.id, module: 'workflows' }), null, 'plain read without access');
+    const it = ok(await t.q('WfItemOv', { orgId: O, id: G.i.id, module: 'workflows', scope: 'workflows' }), 'oversight read').wfInstances[0];
+    if (!it || it.id !== G.i.id) throw new Error('oversight read returned no item');
+    denied(await t.q('WfItemOv', { orgId: O, id: G.i.id, module: 'workflows', scope: '*' }), null, 'claiming oversight of every area');
+    const its = ok(await t.q('WfOversightItems', { orgId: O, ovAll: false, ovModules: ['workflows'] }), 'oversight list').wfInstances;
+    if (!its.some((x) => x.id === G.i.id)) throw new Error('oversight list misses items');
+    denied(await t.q('WfOversightItems', { orgId: O, ovAll: true, ovModules: ['workflows', 'funeral'] }), null, 'oversight list beyond the grant');
+    denied(await t.m('WfMove', { orgId: O, id: G.i.id, module: 'workflows', workflowId: G.w, transitionId: G.t2, fromId: G.b, round: 2, gate: true, reqFields: 0, reqChecks: 0 }), null, 'oversight move');
+    denied(await t.m('WfComment', { orgId: O, id: G.i.id, module: 'workflows', body: 'x' }), null, 'oversight comment');
+    denied(await t.m('WfGrantOversight', { orgId: O, userUid: ov.uid, email: ov.email, module: '*' }), /organization admins/, 'granting oversight to oneself');
+    denied(await t.q('WfItemOv', { orgId: t.otherOrgId, id: G.i.id, module: 'workflows', scope: 'workflows' }), null, 'cross-org oversight read');
+    await t.go('workflows');
+    await act('#main [data-act="wfTab"][data-v="list"]');
+    await page.click(`#main [data-act="wfOpen"][data-id="${G.i.id}"]`);
+    await t.waitText(/Leaking tap in wudu area.*Working/);
+    if (await page.$('#main [data-act="wfMove"]')) throw new Error('oversight member sees move buttons');
+  });
+
+  await t.step('workflow oversight: once the admin revokes it, the member is denied', async () => {
+    await as(t.admin);
+    ok(await t.m('WfRevokeOversight', { orgId: O, userUid: ov.uid, email: ov.email, module: 'workflows' }), 'revoke');
+    await as(ov);
+    denied(await t.q('WfItemOv', { orgId: O, id: G.i.id, module: 'workflows', scope: 'workflows' }), null, 'read after revoke');
+    denied(await t.q('WfOversightItems', { orgId: O, ovAll: false, ovModules: ['workflows'] }), null, 'list after revoke');
+  });
+
+  const u4 = { email: 'wf-delegate4@example.org', password: 'test-pass-a4' };
+  const K = {};
+  const hour = 3600e3, iso = (ms) => new Date(Date.now() + ms).toISOString();
+  await t.step('approval delegation: set up by the approver for themselves; only admins delegate for someone else', async () => {
+    await as(t.admin);
+    u4.uid = await t.mkUser(u4.email, u4.password);
+    ok(await t.m('SetAccess', { orgId: O, userUid: u4.uid, module: 'workflows', level: 'edit', email: u4.email }), 'u4 access');
+    const d = await defs(); const link = d.wfFields.find((f) => f.status.id === D.draft && f.required);
+    for (const k of ['k', 'n']) {
+      K[k] = ok(await t.m('WfStart', { orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Delegation test ' + k, dueOn: null }), 'start').wfInstance_insert.id;
+      ok(await t.m('WfSetValue', { orgId: O, id: K[k], module: 'workflows', workflowId: D.w, fieldId: link.id, statusId: D.draft, required: true, answer: 'https://example.org/d' }), 'value');
+      ok(await t.m('WfMove', { orgId: O, id: K[k], module: 'workflows', workflowId: D.w, transitionId: D.send.id, fromId: D.draft, round: 1, gate: true, reqFields: 1, reqChecks: 0 }), 'send');
+    }
+    K.link = link;
+    // admin delegates u3 for a future window (not active yet)
+    K.future = ok(await t.m('WfDelegate', { orgId: O, forSelf: false, fromUid: u3.uid, fromEmail: u3.email, toUid: u4.uid, toEmail: u4.email, startsAt: iso(24 * hour), endsAt: iso(72 * hour), note: '' }), 'future').wfDelegation_insert.id;
+    await as(u2);
+    denied(await t.m('WfDelegate', { orgId: O, forSelf: false, fromUid: u3.uid, fromEmail: u3.email, toUid: u4.uid, toEmail: u4.email, startsAt: iso(-hour), endsAt: iso(hour), note: '' }), /Only organization admins/, 'non-admin delegating for someone else');
+    denied(await t.m('WfDelegate', { orgId: O, forSelf: true, fromUid: u3.uid, fromEmail: u3.email, toUid: u4.uid, toEmail: u4.email, startsAt: iso(-hour), endsAt: iso(hour), note: '' }), null, 'claiming someone else is oneself');
+    // u2 is out of office: approvals go to u4 (on screen)
+    await t.go('workflows');
+    await act('#main [data-act="wfOooDlg"]');
+    await waitDlg(/Delegate your approvals/);
+    await until(async () => (await page.$$eval('#wo_to option', (o) => o.length)) > 1, 'delegate list');
+    await page.selectOption('#wo_to', u4.uid);
+    await act('#dlg [data-act="wfOooSave"]');
+    await waitSnack(/Delegation saved/);
+    await t.go('home');
+    await t.waitText(/Out of office: your approvals go to wf-delegate4@example\.org/);
+    K.u2del = ok(await t.q('WfMyDelegations', { orgId: O }), 'mine').out[0].id;
+  });
+
+  await t.step('approval delegation: works inside the date range and is denied outside it; history shows who acted for whom', async () => {
+    await as(u4);
+    await t.waitText(/You can approve on behalf of wf-approver2@example\.org/);
+    const v = (id, forUid, delegationId, extra) => ({ orgId: O, id, module: 'workflows', workflowId: D.w, statusId: D.rev.id, round: 2, need: 2, rule: 'role', level: 'edit', transitionId: D.approve.id, note: '', forUid, delegationId, ...extra });
+    denied(await t.m('WfApproveFor', v(K.k, u3.uid, K.future)), /not active right now/, 'delegation before its start');
+    denied(await t.m('WfApproveFor', v(K.k, u2.uid, K.future)), /not active/, 'using someone else\'s delegation');
+    denied(await t.m('WfApproveFor', v(K.k, u2.uid, K.u2del, { orgId: t.otherOrgId })), null, 'cross-org delegated approval');
+    await t.go('workflows');
+    await t.waitText(/Waiting for your approval.*Delegation test k/);
+    await page.click(`#main [data-act="wfOpen"][data-id="${K.k}"]`);
+    await t.waitText(/Approve for wf-approver2@example\.org/);
+    await act('#main [data-act="wfDecide"][data-v="approve"][data-dl]');
+    await waitDlg(/Approve for wf-approver2/);
+    await act('#dlg [data-act="wfDecideSave"]');
+    await waitSnack(/Approved/);
+    await t.waitText(/approved by wf-delegate4@example\.org on behalf of wf-approver2@example\.org/);
+    const det = ok(await t.q('WfItem', { orgId: O, id: K.k, module: 'workflows' }), 'item');
+    const a = det.wfApprovals.find((x) => x.round === 2);
+    if (!a || a.approverUid !== u4.uid || a.personUid !== u2.uid || a.onBehalfEmail !== u2.email) throw new Error('approval record: ' + JSON.stringify(a));
+  });
+
+  await t.step('approval delegation: one delegation cannot give both approvals of a two-person rule, and acting and principal count as one', async () => {
+    await as(t.admin);
+    const now3 = ok(await t.m('WfDelegate', { orgId: O, forSelf: false, fromUid: u3.uid, fromEmail: u3.email, toUid: u4.uid, toEmail: u4.email, startsAt: iso(-hour), endsAt: iso(hour), note: 'cover' }), 'u3 now').wfDelegation_insert.id;
+    const v = (id, forUid, delegationId) => ({ orgId: O, id, module: 'workflows', workflowId: D.w, statusId: D.rev.id, round: 2, need: 2, rule: 'role', level: 'edit', transitionId: D.approve.id, note: '', forUid, delegationId });
+    const plain = (id) => ({ orgId: O, id, module: 'workflows', workflowId: D.w, statusId: D.rev.id, round: 2, need: 2, rule: 'role', level: 'edit', transitionId: D.approve.id, note: '' });
+    await as(u4);
+    denied(await t.m('WfApproveFor', v(K.k, u3.uid, now3)), /already decided/, 'same delegate giving the second approval for another person');
+    denied(await t.m('WfApprove', plain(K.k)), /already approved/, 'delegate approving again in their own name');
+    await as(u2);
+    denied(await t.m('WfApprove', plain(K.k)), /delegate already decided/, 'principal approving after their delegate');
+    await as(u3);
+    ok(await t.m('WfApprove', plain(K.k)), 'a different second approver');
+    const i = (await items()).find((x) => x.id === K.k);
+    if (i.status.id !== D.ok) throw new Error('not approved after two different people');
+  });
+
+  await t.step('approval delegation: a delegate cannot approve their own request, nor act for the requester', async () => {
+    await as(u4);
+    const own = ok(await t.m('WfStart', { orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Delegate own request', dueOn: null }), 'own').wfInstance_insert.id;
+    ok(await t.m('WfSetValue', { orgId: O, id: own, module: 'workflows', workflowId: D.w, fieldId: K.link.id, statusId: D.draft, required: true, answer: 'https://example.org/o' }), 'value');
+    ok(await t.m('WfMove', { orgId: O, id: own, module: 'workflows', workflowId: D.w, transitionId: D.send.id, fromId: D.draft, round: 1, gate: true, reqFields: 1, reqChecks: 0 }), 'send');
+    const v = (id, forUid, delegationId) => ({ orgId: O, id, module: 'workflows', workflowId: D.w, statusId: D.rev.id, round: 2, need: 2, rule: 'role', level: 'edit', transitionId: D.approve.id, note: '', forUid, delegationId });
+    denied(await t.m('WfApproveFor', v(own, u2.uid, K.u2del)), /your own request/, 'delegate approving their own request');
+    await as(u2);
+    const mine = ok(await t.m('WfStart', { orgId: O, workflowId: D.w, module: 'workflows', entity: '', entityId: '', entityLabel: '', title: 'Principal own request', dueOn: null }), 'mine').wfInstance_insert.id;
+    ok(await t.m('WfSetValue', { orgId: O, id: mine, module: 'workflows', workflowId: D.w, fieldId: K.link.id, statusId: D.draft, required: true, answer: 'https://example.org/p' }), 'value');
+    ok(await t.m('WfMove', { orgId: O, id: mine, module: 'workflows', workflowId: D.w, transitionId: D.send.id, fromId: D.draft, round: 1, gate: true, reqFields: 1, reqChecks: 0 }), 'send');
+    await as(u4);
+    denied(await t.m('WfApproveFor', v(mine, u2.uid, K.u2del)), /on behalf of the person who requested/, 'acting for the requester');
+  });
+
+  await t.step('approval delegation: ending it stops it; grants, uses and revokes are audited', async () => {
+    await as(u2);
+    ok(await t.m('WfRevokeDelegation', { orgId: O, id: K.u2del, forSelf: true }), 'revoke');
+    await as(u4);
+    denied(await t.m('WfApproveFor', { orgId: O, id: K.n, module: 'workflows', workflowId: D.w, statusId: D.rev.id, round: 2, need: 2, rule: 'role', level: 'edit', transitionId: D.approve.id, note: '', forUid: u2.uid, delegationId: K.u2del }), /not active/, 'ended delegation');
+    denied(await t.m('WfRevokeDelegation', { orgId: O, id: K.future, forSelf: false }), /Only organization admins/, 'non-admin ending someone else\'s delegation');
+    await as(t.admin);
+    await t.go('org'); await t.waitText(/Members/);
+    await t.waitText(/Approvals go to wf-delegate4@example\.org until/);
+    const log = ok(await t.q('AuditLog', { orgId: O, limit: 1000 }), 'audit').auditEvents.map((e) => e.action);
+    for (const a of ['workflow.oversight.grant', 'workflow.oversight.revoke', 'workflow.delegate.create', 'workflow.approve.delegated', 'workflow.delegate.revoke'])
+      if (!log.includes(a)) throw new Error('missing audit action ' + a);
+  });
 };

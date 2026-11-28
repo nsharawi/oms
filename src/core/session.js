@@ -11,7 +11,7 @@ Object.assign(T.en,{
  org_name:'Organization name',org_nameAr:'Name in Arabic (optional)',org_city:'City',org_region:'State or region',org_tz:'Time zone',org_masjid:'Salah OS masjid ID (optional)',org_demo:'Demo organization',org_demoSub:'For showing the system. Uses sample data.',org_created:'Organization created',org_nameErr:'Enter the organization name',
  adm_members:'Members',adm_invites:'Invitations',adm_modules:'Modules',adm_settings:'Settings',adm_log:'Change log',adm_invite:'Invite people',adm_noInvites:'No pending invitations',adm_noLog:'No changes recorded yet',
  adm_access:'Access',adm_editAccess:'Edit access',adm_saveAccess:'Save access',adm_accessSaved:'Access updated',adm_inviteSent:'Invitation saved for {e}',adm_inviteSub:'They sign in with this email to accept. Invitations do not send email yet.',adm_cancelInvite:'Cancel invitation',adm_inviteCancelled:'Invitation cancelled',
- adm_preset:'Start from a role',rp_admin:'Administrator',rp_staff:'Staff',rp_viewer:'Viewer',rp_custom:'Custom',
+ adm_preset:'Start from a role',adm_noPreset:'Not set by a role. Choose the level yourself.',rp_admin:'Administrator',rp_staff:'Staff',rp_viewer:'Viewer',rp_custom:'Custom',
  lv_none:'No access',lv_view:'View',lv_edit:'Edit',lv_manage:'Manage',mod_admin:'Organization settings',mod_admin_d:'Members, access, modules and settings',
  adm_lastAdmin:'Keep at least one administrator with Manage access.',adm_saved:'Settings saved',adm_readOnly:'Only organization administrators can change this.',adm_you:'You',adm_noAccessPick:'Choose at least one area to give access to',
  noAccess:'You do not have access to this area',noAccessSub:'Ask your organization administrator for access.',
@@ -28,7 +28,7 @@ Object.assign(T.ar,{
  org_name:'اسم المؤسسة',org_nameAr:'الاسم بالعربية (اختياري)',org_city:'المدينة',org_region:'الولاية أو المنطقة',org_tz:'المنطقة الزمنية',org_masjid:'معرّف المسجد في Salah OS (اختياري)',org_demo:'مؤسسة تجريبية',org_demoSub:'لعرض النظام، وتستخدم بيانات افتراضية.',org_created:'تم إنشاء المؤسسة',org_nameErr:'أدخل اسم المؤسسة',
  adm_members:'الأعضاء',adm_invites:'الدعوات',adm_modules:'الوحدات',adm_settings:'الإعدادات',adm_log:'سجل التغييرات',adm_invite:'دعوة أشخاص',adm_noInvites:'لا توجد دعوات معلّقة',adm_noLog:'لم تُسجَّل أي تغييرات بعد',
  adm_access:'الصلاحيات',adm_editAccess:'تعديل الصلاحيات',adm_saveAccess:'حفظ الصلاحيات',adm_accessSaved:'تم تحديث الصلاحيات',adm_inviteSent:'تم حفظ الدعوة لـ {e}',adm_inviteSub:'يسجّل الدخول بهذا البريد لقبولها. لا تُرسَل الدعوات بالبريد بعد.',adm_cancelInvite:'إلغاء الدعوة',adm_inviteCancelled:'تم إلغاء الدعوة',
- adm_preset:'ابدأ من دور',rp_admin:'مسؤول',rp_staff:'موظف',rp_viewer:'مُطّلع',rp_custom:'مخصص',
+ adm_preset:'ابدأ من دور',adm_noPreset:'لا يحدده الدور. اختر المستوى بنفسك.',rp_admin:'مسؤول',rp_staff:'موظف',rp_viewer:'مُطّلع',rp_custom:'مخصص',
  lv_none:'بلا صلاحية',lv_view:'عرض',lv_edit:'تعديل',lv_manage:'إدارة',mod_admin:'إعدادات المؤسسة',mod_admin_d:'الأعضاء والصلاحيات والوحدات والإعدادات',
  adm_lastAdmin:'أبقِ مسؤولًا واحدًا على الأقل بصلاحية الإدارة.',adm_saved:'تم حفظ الإعدادات',adm_readOnly:'يستطيع مسؤولو المؤسسة فقط تغيير هذا.',adm_you:'أنت',adm_noAccessPick:'اختر قسمًا واحدًا على الأقل لمنح الصلاحية',
  noAccess:'ليست لديك صلاحية الوصول إلى هذا القسم',noAccessSub:'اطلب الصلاحية من مسؤول المؤسسة.',
@@ -163,7 +163,10 @@ const orgFormVals=()=>({name:$('#of_name').value.trim(),nameAr:$('#of_nameAr').v
 
 /* ---------- organization settings (module "admin") ---------- */
 const ADM={tab:'members'};
-const RP={admin:Object.fromEntries(ACCESS_MODULES.map(m=>[m,'manage'])),staff:Object.fromEntries(ACCESS_MODULES.filter(m=>m!=='admin').map(m=>[m,'edit'])),viewer:Object.fromEntries(ACCESS_MODULES.filter(m=>m!=='admin').map(m=>[m,'view']))};
+/* Role presets fill the area selects; the admin reviews them before saving. Workflows is never set by a preset:
+   the admin chooses its level (owner rule: permissions and delegations decide, admin controlled). */
+const NO_PRESET=['workflows'];
+const RP={admin:Object.fromEntries(ACCESS_MODULES.filter(m=>!NO_PRESET.includes(m)).map(m=>[m,'manage'])),staff:Object.fromEntries(ACCESS_MODULES.filter(m=>m!=='admin'&&!NO_PRESET.includes(m)).map(m=>[m,'edit'])),viewer:Object.fromEntries(ACCESS_MODULES.filter(m=>m!=='admin'&&!NO_PRESET.includes(m)).map(m=>[m,'view']))};
 const lvlSelect=(id,cur)=>`<label class="tf tf-sm"><select id="${id}" aria-label="${t('adm_access')}">${['none','view','edit','manage'].map(l=>`<option value="${l}" ${l===(cur||'none')?'selected':''}>${t('lv_'+l)}</option>`).join('')}</select><span class="trail">${ms('arrow_drop_down')}</span></label>`;
 function adminView(){if(!can('admin','view'))return noAccessView();const mg=can('admin','manage');
  const tabs=['members','invites','modules','settings','log'].map(k=>`<button class="tab st ${ADM.tab===k?'on':''}" role="tab" aria-selected="${ADM.tab===k}" data-act="admTab" data-v="${k}">${t('adm_'+k)}</button>`).join('');
@@ -173,7 +176,7 @@ function adminView(){if(!can('admin','view'))return noAccessView();const mg=can(
   if(l.status==='loading'&&!l.data)body=loadingView();else if(l.status==='error')body=errorView(l.error,'admReload');
   else{const d=l.data;
    if(ADM.tab==='members'){const by={};for(const a of d.accesses){(by[a.userUid]=by[a.userUid]||{uid:a.userUid,email:a.email,levels:{}}).levels[a.module]=a.level}
-    body=`<div class="list">${Object.values(by).map(p=>`<div class="li"><span class="avatar">${esc((p.email||'?')[0].toUpperCase())}</span><span class="grow"><div class="t-body-l">${esc(p.email||p.uid)}${SESSION.user&&p.uid===SESSION.user.uid?` <span class="tag neutral">${t('adm_you')}</span>`:''}</div><div class="skills">${Object.entries(p.levels).map(([m,lv])=>`<span class="tag ${m==='admin'?'info':'neutral'}">${esc(modName(m))} · ${t('lv_'+lv)}</span>`).join('')}</div></span>${mg?`<button class="btn text st" data-act="admEdit" data-uid="${esc(p.uid)}">${t('adm_editAccess')}</button>`:''}</div>`).join('')}</div>`}
+    body=`<div class="list">${Object.values(by).map(p=>`<div class="li"><span class="avatar">${esc((p.email||'?')[0].toUpperCase())}</span><span class="grow"><div class="t-body-l">${esc(p.email||p.uid)}${SESSION.user&&p.uid===SESSION.user.uid?` <span class="tag neutral">${t('adm_you')}</span>`:''}</div><div class="skills">${Object.entries(p.levels).map(([m,lv])=>`<span class="tag ${m==='admin'?'info':'neutral'}">${esc(modName(m))} · ${t('lv_'+lv)}</span>`).join('')}${safe(()=>WF.memberTags(p.uid),'')}</div></span>${mg?`<button class="btn text st" data-act="admEdit" data-uid="${esc(p.uid)}">${t('adm_editAccess')}</button>`:''}</div>`).join('')}</div>`}
    else{const by={};for(const i of d.invites){(by[i.email]=by[i.email]||{email:i.email,levels:{}}).levels[i.module]=i.level}
     const rows=Object.values(by);body=rows.length?`<div class="list">${rows.map(p=>`<div class="li"><span class="lead sq lo">${ms('schedule_send')}</span><span class="grow"><div class="t-body-l">${esc(p.email)}</div><div class="skills">${Object.entries(p.levels).map(([m,lv])=>`<span class="tag neutral">${esc(modName(m))} · ${t('lv_'+lv)}</span>`).join('')}</div></span>${mg?`<button class="btn text st" data-act="admCancelInv" data-email="${esc(p.email)}">${t('adm_cancelInvite')}</button>`:''}</div>`).join('')}</div>`:emptyView('mail',t('adm_noInvites'))}}}
  else if(ADM.tab==='modules'){const opt=optionalKeys();
@@ -191,7 +194,8 @@ function accessDlg(mode,uid){const d=(LOADS[lkey('admin.members')]||{}).data;let
  openDlg(head(mode==='edit'?t('adm_editAccess'):t('adm_invite'))+`<div class="dlg-body"><div class="form" style="padding-top:8px">
   ${mode==='edit'?`<div class="t-title-m">${esc(email||uid)}</div>`:`<label class="tf"><input id="ad_email" type="email" autocomplete="off" data-autofocus><span class="lbl">${t('si_email')}</span><span class="help">${t('adm_inviteSub')}</span></label>`}
   <div class="chips" role="group" aria-label="${t('adm_preset')}">${['admin','staff','viewer'].map(r=>`<button class="chip st" data-act="admPreset" data-v="${r}">${t('rp_'+r)}</button>`).join('')}</div>
-  <div class="list ad-grid">${ACCESS_MODULES.map(m=>`<div class="li"><span class="lead sq ${m==='admin'?'pri':'ter'}">${ms(m==='admin'?'admin_panel_settings':m==='workflows'?'account_tree':(byKey[m]?byKey[m].icon:'extension'))}</span><span class="grow t-body-l">${esc(modName(m))}</span>${lvlSelect('ad_'+m,cur[m])}</div>`).join('')}</div>
+  <div class="list ad-grid">${ACCESS_MODULES.map(m=>`<div class="li"><span class="lead sq ${m==='admin'?'pri':'ter'}">${ms(m==='admin'?'admin_panel_settings':m==='workflows'?'account_tree':(byKey[m]?byKey[m].icon:'extension'))}</span><span class="grow"><span class="t-body-l">${esc(modName(m))}</span>${NO_PRESET.includes(m)?`<span class="t-body-s muted" style="display:block">${t('adm_noPreset')}</span>`:''}</span>${lvlSelect('ad_'+m,cur[m])}</div>`).join('')}</div>
+  ${safe(()=>WF.accessExtras(mode,uid,email),'')}
  </div></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('cancel')}</button><button class="btn filled st" data-act="${mode==='edit'?'admSaveAccess':'admSendInvite'}" data-uid="${esc(uid||'')}" data-email="${esc(email)}">${mode==='edit'?t('adm_saveAccess'):t('adm_invite')}</button></div>`)}
 const accessVals=()=>Object.fromEntries(ACCESS_MODULES.map(m=>[m,$('#ad_'+m).value]));
 
@@ -219,7 +223,7 @@ const SESSION_A={
  admReload:()=>{invalidate('admin.');render()},
  admInvite:()=>accessDlg('invite'),
  admEdit:d=>accessDlg('edit',d.uid),
- admPreset:d=>{for(const m of ACCESS_MODULES){const s=$('#ad_'+m);if(s)s.value=RP[d.v][m]||'none'}},
+ admPreset:d=>{for(const m of ACCESS_MODULES){if(NO_PRESET.includes(m))continue;const s=$('#ad_'+m);if(s)s.value=RP[d.v][m]||'none'}},
  admSendInvite:async(d,el)=>{const em=$('#ad_email').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(em)){snack(t('si_emailErr'),'error');return}
   const lv=accessVals();const picks=Object.entries(lv).filter(([,l])=>l!=='none');if(!picks.length){snack(t('adm_noAccessPick'),'error');return}
   el.disabled=true;try{for(const [m,l] of picks)await db.m('InviteMember',{email:em,module:m,level:l});invalidate('admin.');closeDlg();snack(t('adm_inviteSent',{e:em}),'mail');ADM.tab='invites';render()}catch(e){snack(e.message,'error');el.disabled=false}},
@@ -228,7 +232,8 @@ const SESSION_A={
  admSaveAccess:async(d,el)=>{const data=(LOADS[lkey('admin.members')]||{}).data;const cur={};for(const a of data.accesses)if(a.userUid===d.uid)cur[a.module]=a.level;const nv=accessVals();
   const admins=new Set(data.accesses.filter(a=>a.module==='admin'&&a.level==='manage').map(a=>a.userUid));if(admins.has(d.uid)&&admins.size===1&&nv.admin!=='manage'){snack(t('adm_lastAdmin'),'error');return}
   el.disabled=true;try{for(const m of ACCESS_MODULES){if(nv[m]===(cur[m]||'none'))continue;if(nv[m]==='none')await db.m('RemoveAccess',{userUid:d.uid,module:m});else await db.m('SetAccess',{userUid:d.uid,module:m,level:nv[m],email:d.email||null})}
-   invalidate('admin.');closeDlg();snack(t('adm_accessSaved'));if(SESSION.user&&d.uid===SESSION.user.uid)await loadSession();render()}catch(e){snack(e.message,'error');el.disabled=false}},
+   await WF.saveAccessExtras(d.uid,d.email||'');
+   invalidate('admin.');invalidate('wf.');closeDlg();snack(t('adm_accessSaved'));if(SESSION.user&&d.uid===SESSION.user.uid)await loadSession();render()}catch(e){snack(e.message,'error');el.disabled=false}},
  admSeed:async(d,el)=>{el.disabled=true;const bad=[];for(const m of MODS.filter(m=>m.seed&&isOn(m.key))){try{await db.m(m.seed,{})}catch(e){bad.push(modName(m.key))}}
   for(const k in LOADS)delete LOADS[k];snack(bad.length?t('seedPartial',{m:bad.join(', ')}):t('seedDone'),bad.length?'warning':'science');render()},
  toggleSwitch:(d,el)=>{el.classList.toggle('on');el.setAttribute('aria-checked',el.classList.contains('on'))}
