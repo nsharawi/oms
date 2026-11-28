@@ -28,10 +28,12 @@ const MCHK=['ids','license','prior','shahada','wali','course'],DCHK=['ids','nika
 const LIC=['lmft','lcsw','lpcc','psych','other'];
 
 /* ---------- state and data ---------- */
-const st=MH.state.family={tab:'marriage',chip:'open',page:'list',caseId:null,f:{},redraw:null,conf:null};
+/* st.last remembers the last coordinator, county and officiant typed in this session (sensible defaults for the next file) */
+const st=MH.state.family={tab:'marriage',chip:'open',page:'list',caseId:null,f:{},redraw:null,conf:null,last:{coord:'',county:'',off:''}};
 let confTimer=null;
 function lockConf(send){const c=st.conf;st.conf=null;clearTimeout(confTimer);if(send&&c)MH.db.m('FmLockNotes',{caseId:c.caseId}).catch(()=>{})}
-MH.onOrgChange(()=>{lockConf(false);Object.assign(st,{tab:'marriage',chip:'open',page:'list',caseId:null,f:{},redraw:null});cache=null});
+MH.onOrgChange(()=>{lockConf(false);Object.assign(st,{tab:'marriage',chip:'open',page:'list',caseId:null,f:{},redraw:null,last:{coord:'',county:'',off:''}});cache=null;WZC=null});
+const remember=o=>{for(const k in o)if(o[k])st.last[k]=String(o[k]).trim()};
 const LI=()=>MH.loader('family.info',()=>MH.db.q('FmInfo',{}));
 const LC=()=>canE()?MH.loader('family.cases',()=>MH.db.q('FmCases',{})):null;
 const LCC=()=>canM()?MH.loader('family.ccount',()=>MH.db.q('FmConfidentialCounts',{})):null;
@@ -114,7 +116,7 @@ function view(){const li=LI();
  if(l.status==='error'&&!l.data)return wrap(MH.errorView(l.error,'fm_retry'));
  if(!l.data||!li.data)return wrap(MH.loadingView());
  sync();
- if(st.page==='case'){const c=byId(st.caseId);if(c)return casePage(c);st.page='list'}
+ if(st.page==='case'){const c=byId(st.caseId);if(c)return casePage(c);if(l.refreshing)return wrap(MH.loadingView());st.page='list'}
  const tabs=['marriage','divorce','guide'];if(!tabs.includes(st.tab))st.tab='marriage';
  const cnt=k=>CASES.filter(c=>c.kind===k&&isOpen(c)).length;
  return wrap(`<div class="tabs" role="tablist">${tabs.map(k=>`<button class="tab st ${st.tab===k?'on':''}" role="tab" aria-selected="${st.tab===k}" data-act="fm_tab" data-v="${k}">${t('fm_tab_'+k)}${k==='guide'?'':`<span class="count num">${cnt(k)}</span>`}</button>`).join('')}</div>`+
@@ -126,7 +128,7 @@ function privacyView(){return `${NOTE('','lock',esc(t('fm_privSub')))}${guideVie
 
 function listView(kind){const all=CASES.filter(c=>c.kind===kind);
  const legal=kind==='divorce'?NOTE('info','gavel',esc(t('fm_legalD'))):NOTE('','description',esc(t('fm_legalM')));
- if(!all.length)return legal+MH.emptyView(kind==='divorce'?'diversity_2':'diversity_1',t(kind==='divorce'?'fm_e_div':'fm_e_mar'),t(kind==='divorce'?'fm_e_divS':'fm_e_marS'),`<div style="margin-top:12px">${BT('filled','fm_new',t(kind==='divorce'?'fm_newD':'fm_newM'),{v:kind},'add')}</div>`);
+ if(!all.length)return legal+MH.onboardingCard('family')+MH.emptyView(kind==='divorce'?'diversity_2':'diversity_1',t(kind==='divorce'?'fm_e_div':'fm_e_mar'),t(kind==='divorce'?'fm_e_divS':'fm_e_marS'),`<div style="margin-top:12px">${BT('filled','fm_new',t(kind==='divorce'?'fm_newD':'fm_newM'),{v:kind},'add')}</div>`);
  const F={open:isOpen,action:needsAction,closed:c=>!isOpen(c),all:()=>true};if(!F[st.chip])st.chip='open';
  const list=all.filter(F[st.chip]);
  return legal+`<div class="chips" role="group" aria-label="${t('fm_filter')}">${Object.keys(F).map(k=>`<button class="chip st ${st.chip===k?'on':''}" data-act="fm_chip" data-v="${k}" aria-pressed="${st.chip===k}">${st.chip===k?ms('check'):''}${t('fm_c_'+k)}</button>`).join('')}</div>
@@ -149,22 +151,30 @@ function guideView(){const c=cfg();const mg=canM();
 function casePage(c){const n=next(c);const mar=c.kind==='marriage';
  const statusBtns=canE()?(isOpen(c)?BT('tonal','fm_status',t('fm_close'),{id:c.id,v:'closed'},'task_alt'):BT('tonal','fm_status',t('fm_reopen'),{id:c.id,v:'open'},'undo')):'';
  let top=mar?'':NOTE('info','gavel',esc(t('fm_legalD')));
- if(!c.paused)top+=NOTE(n.tone==='bad'?'bad':n.tone==='warn'?'warn':'',n.icon,`<b>${esc(n.text)}</b>`);
+ if(!c.paused)top+=NOTE(n.tone==='bad'?'bad':n.tone==='warn'?'warn':'',n.icon,`<b>${esc(n.text)}</b>`+(canFinish(c)?`<div class="btn-row fm_noteact">${BT('filled','fm_wzDone',t('fm_wz_doneBtn'),{id:c.id},'task_alt')}</div>`:''));
  if(c.paused)top+=`<section class="card fm_card fm_badcard">${`<div class="fm_ch"><span class="lead sq hi">${ms('health_and_safety')}</span><h2 class="t-title-m fm_h grow">${t('fm_pausedT')}</h2>${canM()?BT('text','fm_lift',t('fm_lift'),{id:c.id}):''}</div>`}<p class="t-body-m fm_p">${esc(t('fm_pausedS'))}</p>${resourcesHtml()}</section>`;
  else if(!c.screenedAt&&isOpen(c))top+=CARD('health_and_safety',t('fm_scrT'),`<p class="t-body-m fm_p">${esc(t('fm_scrS'))}</p>`,canE()?BT('filled','fm_screen',t('fm_scrBtn'),{id:c.id}):'');
  const cards=mar?marriageCards(c):divorceCards(c);
  return `<div class="fm_root">${deptHead(H1(esc(title(c))),'fm_back','')}
  <div class="t-body-m muted fm_meta">${esc(t(mar?'fm_kindM':'fm_kindD'))} · ${esc(t('fm_openedOn',{d:fDay(c.opened)}))}${c.coord?' · '+esc(t('fm_coordX',{n:c.coord})):''}${c.screenedAt?' · '+esc(t('fm_screenedOn',{d:fDay(c.screenedAt)})):''}</div>
- ${top}<div class="fm_grid">${cards}${apptCard(c)}${refCard(c)}${notesCard(c)}</div>
+ ${top}<div class="fm_grid">${cards}${apptCard(c)}${refCard(c)}${notesCard(c)}${filesCard(c)}${MH.workflowCard({module:'family',entity:c.kind,entityId:c.id,entityLabel:wfLabel(c)})}</div>
  <div class="btn-row fm_end">${statusBtns}${canE()&&isOpen(c)?BT('text','fm_status',t('fm_withdraw'),{id:c.id,v:'withdrawn'}):''}${canM()?BT('text','fm_del',t('fm_delete'),{id:c.id},'delete'):''}</div></div>`}
 
+/* "Finish the nikah" wizard is offered once the file is screened and, where the masjid requires it, the license is recorded */
+function canFinish(c){if(!canE()||!isOpen(c)||c.kind!=='marriage'||c.paused||!c.screenedAt)return false;const m=c.m||{};
+ if(!m.licenseType&&cfg().requireLicense)return false;return !m.certNumber||(!!m.licenseType&&!m.returned)}
+/* Workflow items follow the module's View access, so their label never carries the couple's names */
+const wfLabel=c=>t(c.kind==='marriage'?'fm_kindM':'fm_kindD')+' · '+fDay(c.opened);
+/* Scans of documents the masjid keeps. Every upload is sensitive (Edit to open). By design, court papers and the
+   county license are never uploaded: the file records only that staff saw them. */
+function filesCard(c){return `<div class="fm_files">${MH.files.attach({module:'family',entity:'case',entityId:c.id,title:t('fm_filesT'),sensitive:true})}<p class="t-body-s muted fm_p fm_fileshelp">${esc(t(c.kind==='marriage'?'fm_filesHM':'fm_filesHD'))}</p></div>`}
 function partiesCard(c,aK,bK){const p=(nm,ph,em)=>esc(nm)+(ph||em?`<div class="t-body-s muted num">${esc([ph,em].filter(Boolean).join(' · '))}</div>`:'');
  return CARD('group',t('fm_partiesT'),kv('person',t(aK),p(c.a,c.aPh,c.aEm))+kv('person',t(bK),p(c.b,c.bPh,c.bEm))+kv('support_agent',t('fm_coord'),V(c.coord)),EDIT('fm_parties',c.id))}
 function checklistCard(c,items){const cf=cfg();
  const done=items.filter(i=>c.chk[i]==='received'||c.chk[i]==='na').length;
  return CARD('checklist',t('fm_docsT'),`<div class="t-body-s muted fm_p num">${esc(t('fm_docsN',{a:done,b:items.length}))}</div><div class="list fm_flat">${items.map(i=>{const s=c.chk[i]||'pending';const req=i==='wali'&&cf.waliRule==='recommended'?t('fm_optional'):'';
   return `<div class="li fm_row"><span class="lead ${s==='received'?'pri':s==='na'?'lo':'md'}">${ms(s==='received'?'check':s==='na'?'remove':'schedule')}</span><span class="grow"><div class="t-body-l">${esc(t('fm_ck_'+i))}</div>${req?`<div class="t-body-s muted">${esc(req)}</div>`:''}</span>
-  ${canE()?`<label class="tf tf-sm"><select data-fmchk="${i}" data-id="${c.id}" aria-label="${esc(t('fm_ck_'+i))}">${['pending','received','na'].map(v=>`<option value="${v}" ${v===s?'selected':''}>${t('fm_cs_'+v)}</option>`).join('')}</select><span class="trail">${ms('arrow_drop_down')}</span></label>`:TAG('neutral',t('fm_cs_'+s))}</div>`}).join('')}</div>`)}
+  ${canE()?`<label class="tf tf-sm"><select data-fmchk="${i}" data-id="${c.id}" aria-label="${esc(t('fm_ck_'+i))}">${['pending','received','na'].map(v=>`<option value="${v}" ${v===s?'selected':''}>${t('fm_cs_'+v)}</option>`).join('')}</select><span class="trail">${ms('arrow_drop_down')}</span></label>`:TAG('neutral',t('fm_cs_'+s))}</div>`}).join('')}</div>`,canE()?BT('text','fm_docs',t('fm_docsUpd'),{id:c.id}):'')}
 
 function marriageCards(c){const m=c.m||{};const cf=cfg();
  const wit=[m.witness1,m.witness2,m.witness3].filter(Boolean);
@@ -197,7 +207,8 @@ function divorceCards(c){const d=c.dv||{};const cf=cfg();const mode=modeOf(d.div
   (d.civilStatus==='judgment'?kv('visibility',t('fm_copySeen'),esc(t(d.civilCopySeen?'fm_yes':'fm_no'))):'')+`<p class="t-body-s muted fm_p">${esc(t('fm_cp_'+cf.civilPolicy))}</p>`,EDIT('fm_civ',c.id))+
  CARD('handshake',t('fm_arbT'),`<p class="t-body-s muted fm_p">${esc(t('fm_arbS'))}</p>`+(c.paused?`<p class="t-body-m fm_p fm_errt">${esc(t('fm_arbPaused'))}</p>`:
   kv('person',t('fm_hakamA'),d.hakamA?esc(d.hakamA)+(d.hakamARelation?` · ${esc(d.hakamARelation)}`:''):`<span class="muted">${t('fm_notSet')}</span>`)+kv('person',t('fm_hakamB'),d.hakamB?esc(d.hakamB)+(d.hakamBRelation?` · ${esc(d.hakamBRelation)}`:''):`<span class="muted">${t('fm_notSet')}</span>`)+
-  `<div class="t-body-s muted fm_p num">${esc(t('fm_recN',{n:c.sess.filter(s=>(s.kind==='reconcile'||s.kind==='arbitration')&&s.status==='held').length}))}</div>`+(canE()&&isOpen(c)?`<div class="btn-row">${BT('tonal','fm_sess',t('fm_addMeet'),{id:c.id,v:'med'},'add')}</div>`:'')),c.paused?'':EDIT('fm_arb',c.id))+
+  `<div class="t-body-s muted fm_p num">${esc(t('fm_recN',{n:c.sess.filter(s=>(s.kind==='reconcile'||s.kind==='arbitration')&&s.status==='held').length}))}</div>`+
+  (!c.screenedAt?`<p class="t-body-s fm_p fm_warnt">${esc(t('fm_arbNeedScr'))}</p>`:canE()&&isOpen(c)?`<div class="btn-row">${BT('tonal','fm_sess',t('fm_addMeet'),{id:c.id,v:'med'},'add')}</div>`:'')),c.paused||!c.screenedAt?'':EDIT('fm_arb',c.id))+
  CARD('hourglass_top',t('fm_iddahT'),kv('event',t('fm_decision'),DV(d.dec))+kv('rule',t('fm_rule'),d.iddahRule?esc(t('fm_r_'+d.iddahRule)):`<span class="muted">${t('fm_notSet')}</span>`)+kv('play_arrow',t('fm_iStart'),DV(d.iStart))+
   kv('stop',t('fm_iEnd'),end?esc(fFull(end))+(fH(end)?`<div class="t-body-s muted">${esc(fH(end))}</div>`:'')+(daysTo(end)>0?' '+TAG('info',t('fm_daysLeft',{n:daysTo(end)})):''):`<span class="muted">${esc(t(d.iStart&&d.iddahRule!=='none'?'fm_iManual':'fm_notSet'))}</span>`)+`<p class="t-body-s muted fm_p">${esc(t('fm_iddahNote'))}</p>`,EDIT('fm_iddah',c.id))+
  checklistCard(c,DCHK)+
@@ -220,14 +231,144 @@ const noteRow=n=>`<div class="li fm_row fm_noterow"><span class="grow"><div clas
 
 /* ---------- dialogs ---------- */
 const F=()=>st.f;
-function newDlg(kind,e={}){const cf=cfg();const ttl=t(kind==='divorce'?'fm_newD':'fm_newM');st.redraw=()=>newDlg(kind,e);
- const a=kind==='divorce'?'fm_husband':'fm_groom',b=kind==='divorce'?'fm_wife':'fm_bride';
- dlg(ttl,`<p class="t-body-m muted fm_p">${esc(t('fm_newSub'))}</p>
-  ${tf('a',t(a),{err:e.a,auto:true,a:'maxlength="120" autocomplete="off"'})}<div class="row2">${tf('aPh',t('fm_phone'),{type:'tel',err:e.aPh,a:'maxlength="40"'})}${tf('aEm',t('fm_email'),{type:'email',err:e.aEm,a:'maxlength="160"'})}</div>
-  ${tf('b',t(b),{err:e.b,a:'maxlength="120" autocomplete="off"'})}<div class="row2">${tf('bPh',t('fm_phone'),{type:'tel',err:e.bPh,a:'maxlength="40"'})}${tf('bEm',t('fm_email'),{type:'email',err:e.bEm,a:'maxlength="160"'})}</div>
-  <div class="row2">${tf('opened',t('fm_opened'),{type:'date',err:e.opened})}${tf('coord',t('fm_coord'),{a:'maxlength="120"',help:t('fm_coordH')})}</div>
-  ${kind==='divorce'?`<div class="row2">${sel('type',t('fm_type'),DTYPES.map(k=>[k,dLabel(k)]))}${sel('ib',t('fm_initBy'),['husband','wife','both'].map(k=>[k,t('fm_ib_'+k)]))}</div>${tf('married',t('fm_marriedOn'),{type:'date'})}`:
-  chk('adults',t('fm_adultsQ'),t('fm_adultsH'))+(e.adults?`<div class="t-body-s fm_errt">${esc(e.adults)}</div>`:'')}`,foot(t('fm_create'),'fm_newok',{v:kind}))}
+/* ---------- guided wizards (MH.wizard) ----------
+   Opening a file and finishing a nikah follow a fixed order, so they are wizards: one topic per step, a review step,
+   a draft kept if the dialog is closed. The private safety screening is always the first step, because counseling,
+   reconciliation and mediation must not start before it (Model Standards of Practice for Family and Divorce Mediation,
+   AFCC/ABA, Standard X: screen for domestic abuse before and during mediation). */
+let WZC=null;
+const WF_=(id,o)=>MH.field({id:'fm_w_'+id,...o});
+const rd=keys=>v=>{const o={};keys.forEach(k=>{const x=MH.val('fm_w_'+k);if(x!==undefined)o[k]=x});return o};
+const wseg=(g,v,items)=>`<div class="seg full" role="group">${items.map(([k,l])=>`<button type="button" class="st ${v[g]===k?'on':''}" aria-pressed="${v[g]===k}" data-act="fm_wseg" data-g="${g}" data-k="${k}">${v[g]===k?ms('check'):''}${esc(l)}</button>`).join('')}</div>`;
+const wchk=(g,v,lbl,sub)=>`<button type="button" class="check-row st" data-act="fm_wtog" data-g="${g}" aria-pressed="${!!v[g]}"><span class="cb ${v[g]?'on':''}">${v[g]?ms('check'):''}</span><span class="grow"><span class="lbl t-body-l">${esc(lbl)}</span>${sub?`<span class="t-body-s muted fm_block">${esc(sub)}</span>`:''}</span></button>`;
+const werr=m=>m?`<div class="t-body-s fm_errt" role="alert">${esc(m)}</div>`:'';
+const QS=['q1','q2','q3'];
+const risk=v=>v.scr==='now'&&QS.some(k=>v[k]==='yes');
+const scrInit={scr:'now',q1:'',q2:'',q3:'',sep:false};
+function safetyStep(kind){return {id:'safety',title:t('fm_wz_safety'),sub:t('fm_scrS'),
+ render:(v,e)=>wseg('scr',v,[['now',t('fm_wz_scrNow')],['later',t('fm_wz_scrLater')]])+(v.scr==='now'?
+  NOTE('','privacy_tip',esc(t('fm_scrHow')))+QS.map(k=>`<div><div class="t-body-l fm_q">${esc(t('fm_'+k))}</div>${wseg(k,v,[['no',t('fm_no')],['yes',t('fm_yes')]])}</div>`).join('')+wchk('sep',v,t('fm_scrSep'))+werr(e.x)+`<p class="t-body-s muted fm_p">${esc(t('fm_scrPriv'))}</p>`
+  :NOTE('warn','schedule',esc(t(kind==='divorce'?'fm_wz_laterD':'fm_wz_laterM')))),
+ validate:v=>v.scr==='now'&&(!QS.every(k=>v[k])||!v.sep)?{x:t('fm_scrErr')}:null,
+ summary:v=>[[t('fm_scrT'),risk(v)?TAG('bad',t('fm_wz_scrRisk'),'health_and_safety'):esc(t(v.scr==='now'?'fm_wz_scrClear':'fm_wz_scrLaterS'))]]}}
+function coupleStep(kind){const A=kind==='divorce'?'fm_husband':'fm_groom',B=kind==='divorce'?'fm_wife':'fm_bride';
+ return {id:'couple',title:t('fm_partiesT'),sub:t('fm_newSub'),
+ render:(v,e)=>WF_('a',{label:t(A),value:v.a,err:e.a,autofocus:true,attrs:'maxlength="120" autocomplete="off"'})+`<div class="row2">${WF_('aPh',{label:t('fm_phone'),kind:'tel',value:v.aPh,err:e.aPh,optional:true,attrs:'maxlength="40"'})}${WF_('aEm',{label:t('fm_email'),kind:'email',value:v.aEm,err:e.aEm,optional:true,attrs:'maxlength="160"'})}</div>`+
+  WF_('b',{label:t(B),value:v.b,err:e.b,attrs:'maxlength="120" autocomplete="off"'})+`<div class="row2">${WF_('bPh',{label:t('fm_phone'),kind:'tel',value:v.bPh,err:e.bPh,optional:true,attrs:'maxlength="40"'})}${WF_('bEm',{label:t('fm_email'),kind:'email',value:v.bEm,err:e.bEm,optional:true,attrs:'maxlength="160"'})}</div>`+
+  `<div class="row2">${WF_('opened',{label:t('fm_opened'),kind:'date',value:v.opened,err:e.opened})}${WF_('coord',{label:t('fm_coord'),value:v.coord,help:t('fm_coordH'),optional:true,attrs:'maxlength="120"'})}</div>`+
+  (kind==='marriage'?wchk('adults',v,t('fm_adultsQ'),t('fm_adultsH'))+werr(e.adults):''),
+ read:rd(['a','aPh','aEm','b','bPh','bEm','opened','coord']),
+ validate:v=>{const e=partyErrs(v);if(!pISO(v.opened))e.opened=t('fm_dateErr');else if(pISO(v.opened)>today())e.opened=t('fm_futureErr');if(kind==='marriage'&&!v.adults)e.adults=t('fm_adultsErr');return e},
+ summary:v=>[[t(A),esc([v.a,v.aPh,v.aEm].filter(Boolean).join(' · '))],[t(B),esc([v.b,v.bPh,v.bEm].filter(Boolean).join(' · '))],[t('fm_opened'),esc(v.opened?fFull(pISO(v.opened)):'')],[t('fm_coord'),esc(v.coord)]].concat(kind==='marriage'?[[t('fm_adults'),esc(t(v.adults?'fm_adultsYes':'fm_adultsNo'))]]:[])}}
+
+/* 1. Open a marriage file: safety → couple → wali and witnesses → mahr → counseling → license → review.
+   The parts of the nikah come first, the civil license last (it may not exist yet at intake and expires 90 days after
+   issue: California Family Code §§ 350, 356, 500). Every step but the couple can be filled in later on the file. */
+function marriageWizard(){const cf=cfg();const skipRisk=v=>risk(v);const money2=c=>c==null||Number.isNaN(c)?'':money(c/100);
+ return WZC=MH.wizard({id:'family.marriage',title:t('fm_newM'),finishLabel:t('fm_create'),
+ initial:{...scrInit,a:'',aPh:'',aEm:'',b:'',bPh:'',bEm:'',opened:iso(today()),coord:st.last.coord,adults:false,wn:'',wr:'',wp:'',w1:'',w2:'',w3:'',mpt:'',mpc:'',mdt:'',mdc:'',cn:'',cd:'',lic:'later',lt:'',lc:st.last.county,li:'',cer:'',cp:'',off:st.last.off},
+ review:{render:v=>risk(v)?NOTE('bad','health_and_safety',esc(t('fm_wz_riskRevM'))):''},
+ steps:[safetyStep('marriage'),coupleStep('marriage'),
+  {id:'wali',title:t('fm_waliT'),sub:t('fm_wl_'+cf.waliRule),skip:skipRisk,
+   render:(v,e)=>WF_('wn',{label:t('fm_wali'),value:v.wn,autofocus:true,optional:cf.waliRule!=='required',attrs:'maxlength="120"'})+`<div class="row2">${WF_('wr',{label:t('fm_relation'),value:v.wr,optional:true,attrs:'maxlength="120"'})}${WF_('wp',{label:t('fm_phone'),kind:'tel',value:v.wp,err:e.wp,optional:true,attrs:'maxlength="40"'})}</div>`+
+    `<div class="t-title-s">${t('fm_witnesses')}</div><p class="t-body-s muted fm_p">${esc(t('fm_wr_'+cf.witnessRule))} ${esc(t('fm_wz_witLater'))}</p>`+
+    WF_('w1',{label:t('fm_w1'),value:v.w1,err:e.w1,optional:true,attrs:'maxlength="120"'})+WF_('w2',{label:t('fm_w2'),value:v.w2,optional:true,attrs:'maxlength="120"'})+WF_('w3',{label:t('fm_w3'),value:v.w3,optional:true,help:t('fm_w3H'),attrs:'maxlength="120"'}),
+   read:rd(['wn','wr','wp','w1','w2','w3']),
+   validate:v=>{const e={};if(!phoneOk(v.wp))e.wp=t('fm_phoneErr');if(v.w2&&!v.w1)e.w1=t('fm_w1Err');return e},
+   summary:v=>[[t('fm_wali'),esc([v.wn,v.wr,v.wp].filter(Boolean).join(' · '))],[t('fm_witnesses'),esc([v.w1,v.w2,v.w3].filter(Boolean).join(t('fm_amp')))]]},
+  {id:'mahr',title:t('fm_mahrT'),sub:t('fm_mahrSub'),skip:skipRisk,
+   render:(v,e)=>WF_('mpt',{label:t('fm_mahrP'),kind:'textarea',value:v.mpt,help:t('fm_mahrPH'),optional:true,autofocus:true,attrs:'maxlength="500"'})+WF_('mpc',{label:t('fm_amount'),kind:'number',value:v.mpc,err:e.mpc,attrs:'min="0" step="0.01" inputmode="decimal"'})+
+    WF_('mdt',{label:t('fm_mahrD'),kind:'textarea',value:v.mdt,help:t('fm_mahrDH'),optional:true,attrs:'maxlength="500"'})+WF_('mdc',{label:t('fm_amount'),kind:'number',value:v.mdc,err:e.mdc,attrs:'min="0" step="0.01" inputmode="decimal"'}),
+   read:rd(['mpt','mpc','mdt','mdc']),
+   validate:v=>{const e={};if(Number.isNaN(centsOf(v.mpc)))e.mpc=t('fm_amtErr');if(Number.isNaN(centsOf(v.mdc)))e.mdc=t('fm_amtErr');return e},
+   summary:v=>[[t('fm_mahrP'),esc([v.mpt,money2(centsOf(v.mpc))].filter(Boolean).join(' · '))],[t('fm_mahrD'),esc([v.mdt,money2(centsOf(v.mdc))].filter(Boolean).join(' · '))]]},
+  {id:'course',title:t('fm_courseT'),sub:t('fm_wz_courseSub'),skip:skipRisk,
+   render:(v,e)=>WF_('cn',{label:t('fm_course'),value:v.cn,help:t('fm_courseH'),optional:true,autofocus:true,attrs:'maxlength="160"'})+WF_('cd',{label:t('fm_courseDone'),kind:'date',value:v.cd,err:e.cd,optional:true,help:t('fm_wz_cdH')}),
+   read:rd(['cn','cd']),
+   validate:v=>v.cd&&pISO(v.cd)>today()?{cd:t('fm_futureErr')}:null,
+   summary:v=>[[t('fm_course'),esc(v.cn)],[t('fm_courseDone'),esc(v.cd?fFull(pISO(v.cd)):'')]]},
+  {id:'license',title:t('fm_licT'),sub:t(cf.requireLicense?'fm_licNeed':'fm_wz_licSub'),skip:skipRisk,
+   render:(v,e)=>wseg('lic',v,[['later',t('fm_wz_licLater')],['have',t('fm_wz_licHave')]])+(v.lic!=='have'?`<p class="t-body-s muted fm_p">${esc(t('fm_wz_licLaterH'))}</p>`:
+    `<div class="t-label-l">${t('fm_licType')}</div>${wseg('lt',v,[['public',t('fm_lt_public')],['confidential',t('fm_lt_confidential')]])}${werr(e.lt)}<p class="t-body-s muted fm_p">${esc(t(v.lt==='confidential'?'fm_ltConfH':'fm_ltPubH'))}</p>`+
+    `<div class="row2">${WF_('lc',{label:t('fm_county'),value:v.lc,err:e.lc,attrs:'maxlength="60"'})}${WF_('li',{label:t('fm_issued'),kind:'date',value:v.li,err:e.li,help:t('fm_issuedH'),optional:true})}</div>`+
+    `<div class="row2">${WF_('cer',{label:t('fm_ceremony'),kind:'date',value:v.cer,err:e.cer,optional:true})}${WF_('cp',{label:t('fm_place'),value:v.cp,optional:true,attrs:'maxlength="160"'})}</div>`+WF_('off',{label:t('fm_officiant'),value:v.off,help:t('fm_offH'),optional:true,attrs:'maxlength="120"'})),
+   read:rd(['lc','li','cer','cp','off']),
+   validate:v=>v.lic==='have'?licErrs(v):null,
+   summary:v=>v.lic!=='have'?[[t('fm_licT'),esc(t('fm_wz_licLaterS'))]]:[[t('fm_licType'),esc(v.lt?t('fm_lt_'+v.lt)+' · '+t('fm_countyX',{c:v.lc}):'')],[t('fm_issued'),esc(v.li?fFull(pISO(v.li)):'')],[t('fm_ceremony'),esc([v.cer?fFull(pISO(v.cer)):'',v.cp].filter(Boolean).join(' · '))],[t('fm_officiant'),esc(v.off)]]}],
+ onFinish:async(v,btn)=>{const sc=v.scr==='now',pz=risk(v),have=!pz&&v.lic==='have',keep=!pz;
+  const vars={openedOn:v.opened,...partyVars(v),bothAdults:!!v.adults,
+   waliName:keep?nn(v.wn):null,waliRelation:keep?nn(v.wr):null,waliPhone:keep?nn(v.wp):null,witness1:keep?nn(v.w1):null,witness2:keep?nn(v.w2):null,witness3:keep?nn(v.w3):null,
+   mahrPromptText:keep?nn(v.mpt):null,mahrPromptCents:keep?centsOf(v.mpc):null,mahrDeferredText:keep?nn(v.mdt):null,mahrDeferredCents:keep?centsOf(v.mdc):null,courseName:keep?nn(v.cn):null,courseDoneOn:keep?nn(v.cd):null,
+   licenseType:have?v.lt:null,licenseCounty:have?v.lc:null,licenseIssuedOn:have?nn(v.li):null,ceremonyOn:have?nn(v.cer):null,ceremonyPlace:have?nn(v.cp):null,officiant:have?nn(v.off):null};
+  if(sc)vars.paused=pz;
+  const r=await MH.mutate(sc?'FmOpenMarriageScreened':'FmOpenMarriage',vars,{btn,success:t(pz?'fm_wz_openedPaused':'fm_createdM')});
+  if(!r)return null;remember({coord:v.coord,county:have?v.lc:'',off:have?v.off:''});return openCase('marriage',r.fmCase_insert.id)}})}
+function licErrs(v){const e={};if(!v.lt)e.lt=t('fm_ltErr');if(String(v.lc||'').trim().length<2)e.lc=t('fm_countyErr');
+ const li=pISO(v.li),cer=pISO(v.cer);if(li&&li>today())e.li=t('fm_futureErr');
+ if(li&&cer){if(cer<li)e.cer=t('fm_cerBefore');else if(cer>addD(li,90))e.cer=t('fm_cerAfter',{d:fFull(addD(li,90))})}return e}
+async function openCase(kind,id){try{await MH.refresh('family.')}catch(e){}st.tab=kind;st.page='case';st.caseId=id;if(MH.view!=='family')go('family');else render();window.scrollTo(0,0);return true}
+
+/* 2. Open a divorce or separation file: safety → couple → divorce details → civil divorce → review.
+   Safety first, then the type and who asked, then the civil case, because a religious divorce does not end a civil
+   marriage in California (Family Code § 310). Court papers are never stored (owner decision, wave 2). */
+function divorceWizard(){const cf=cfg();
+ return WZC=MH.wizard({id:'family.divorce',title:t('fm_newD'),finishLabel:t('fm_create'),
+ initial:{...scrInit,a:'',aPh:'',aEm:'',b:'',bPh:'',bEm:'',opened:iso(today()),coord:st.last.coord,type:'talaq',ib:'husband',tn:'0',kt:'',married:'',nref:'',cs:'unknown',cc:st.last.county,cf:'',cj:'',seen:false},
+ review:{render:v=>risk(v)?NOTE('bad','health_and_safety',esc(t('fm_wz_riskRevD'))):''},
+ steps:[safetyStep('divorce'),coupleStep('divorce'),
+  {id:'details',title:t('fm_divT'),
+   render:(v,e)=>`<div class="row2">${WF_('type',{label:t('fm_type'),kind:'select',value:v.type,options:DTYPES.map(k=>[k,dLabel(k)])})}${WF_('ib',{label:t('fm_initBy'),kind:'select',value:v.ib,options:['husband','wife','both'].map(k=>[k,t('fm_ib_'+k)])})}</div>`+
+    (modeOf(v.type)==='refer'?NOTE('info','forward',esc(t('fm_referS',{c:cf.referCouncil||t('fm_outside')}))):'')+
+    (v.type==='talaq'?WF_('tn',{label:t('fm_talaqN'),kind:'select',value:v.tn,options:[['0',t('fm_notStated')],['1',t('fm_tn_1')],['2',t('fm_tn_2')],['3',t('fm_tn_3')]],help:t('fm_tnH')}):'')+
+    (v.type==='khul'?WF_('kt',{label:t('fm_khulTerms'),kind:'textarea',value:v.kt,help:t('fm_khulH'),optional:true,attrs:'maxlength="500"'}):'')+
+    `<div class="row2">${WF_('married',{label:t('fm_marriedOn'),kind:'date',value:v.married,err:e.married,optional:true})}${WF_('nref',{label:t('fm_nikahRef'),value:v.nref,optional:true,attrs:'maxlength="80"'})}</div>`,
+   read:rd(['type','ib','tn','kt','married','nref']),
+   validate:v=>v.married&&pISO(v.married)>today()?{married:t('fm_futureErr')}:null,
+   summary:v=>[[t('fm_type'),esc(dLabel(v.type))+(modeOf(v.type)==='refer'?' '+TAG('info',t('fm_referTag')):'')],[t('fm_initBy'),esc(t('fm_ib_'+v.ib))],v.type==='talaq'?[t('fm_talaqN'),esc(+v.tn?t('fm_tn_'+v.tn):t('fm_notStated'))]:null,v.type==='khul'?[t('fm_khulTerms'),esc(v.kt)]:null,[t('fm_marriedOn'),esc(v.married?fFull(pISO(v.married)):'')],[t('fm_nikahRef'),esc(v.nref)]]},
+  {id:'civil',title:t('fm_civT'),sub:t('fm_cp_'+cf.civilPolicy),
+   render:(v,e)=>WF_('cs',{label:t('fm_civStatus'),kind:'select',value:v.cs,options:['unknown','none','filed','judgment','noCivil'].map(k=>[k,t('fm_cv_'+k)])})+
+    (['filed','judgment'].includes(v.cs)?`<div class="row2">${WF_('cc',{label:t('fm_county'),value:v.cc,optional:true,attrs:'maxlength="60"'})}${WF_('cf',{label:t('fm_filed'),kind:'date',value:v.cf,err:e.cf,optional:true})}</div>`:'')+
+    (v.cs==='judgment'?WF_('cj',{label:t('fm_judg'),kind:'date',value:v.cj,err:e.cj})+wchk('seen',v,t('fm_copySeen'),t('fm_copySeenH')):'')+
+    NOTE('','folder_off',esc(t('fm_wz_courtOut'))),
+   read:rd(['cs','cc','cf','cj']),
+   validate:v=>{const e={};const cf_=pISO(v.cf),cj=pISO(v.cj);if(cf_&&cf_>today())e.cf=t('fm_futureErr');if(v.cs==='judgment'){if(!cj)e.cj=t('fm_judgErr');else if(cj>today())e.cj=t('fm_futureErr');else if(cf_&&cj<cf_)e.cj=t('fm_wz_judgBefore')}return e},
+   summary:v=>[[t('fm_civStatus'),esc(t('fm_cv_'+v.cs))],['filed','judgment'].includes(v.cs)?[t('fm_county'),esc(v.cc)]:null,['filed','judgment'].includes(v.cs)&&v.cf?[t('fm_filed'),esc(fFull(pISO(v.cf)))]:null,v.cs==='judgment'?[t('fm_judg'),esc(v.cj?fFull(pISO(v.cj)):'')]:null,v.cs==='judgment'?[t('fm_copySeen'),esc(t(v.seen?'fm_yes':'fm_no'))]:null]}],
+ onFinish:async(v,btn)=>{const sc=v.scr==='now',pz=risk(v);const fl=['filed','judgment'].includes(v.cs),j=v.cs==='judgment';
+  const vars={openedOn:v.opened,...partyVars(v),divType:v.type,initiatedBy:v.ib,talaqNumber:v.type==='talaq'?+v.tn||0:0,khulTerms:v.type==='khul'?nn(v.kt):null,marriedOn:nn(v.married),nikahRef:nn(v.nref),iddahRule:ruleDefault(v.type),
+   civilStatus:v.cs,civilCounty:fl?nn(v.cc):null,civilFiledOn:fl?nn(v.cf):null,civilJudgmentOn:j?v.cj:null,civilCopySeen:j&&!!v.seen};
+  if(sc)vars.paused=pz;
+  const r=await MH.mutate(sc?'FmOpenDivorceScreened':'FmOpenDivorce',vars,{btn,success:t(pz?'fm_wz_openedPaused':'fm_createdD')});
+  if(!r)return null;remember({coord:v.coord,county:fl?v.cc:''});return openCase('divorce',r.fmCase_insert.id)}})}
+
+/* 3. Finish the nikah (after the ceremony): ceremony → license returned → certificate → review.
+   The order is the legal one: the person who solemnizes returns the license within 10 days (Family Code §§ 359(e),
+   423, 506); the masjid's own Islamic certificate comes last. Saved in one transaction (FmCompleteNikah). */
+function completeWizard(c){const m=c.m||{};const cf=cfg();const hasLic=!!m.licenseType;
+ const yr=today().getFullYear();const n=CASES.filter(z=>z.kind==='marriage'&&z.m&&z.m.certNumber).length+1;
+ return WZC=MH.wizard({id:'family.complete.'+c.id,title:t('fm_wz_doneT'),finishLabel:t('fm_save'),
+ initial:{cer:m.ceremonyOn||iso(today()),cp:m.ceremonyPlace||'',off:m.officiant||st.last.off,ret:m.licenseReturnedOn?'yes':'no',rd:m.licenseReturnedOn||iso(today()),rb:m.licenseReturnedBy||m.officiant||st.last.off,
+  cert:'now',cno:m.certNumber||`NK-${yr}-${String(n).padStart(3,'0')}`,con:m.certIssuedOn||iso(today())},
+ steps:[
+  {id:'cer',title:t('fm_ceremony'),sub:t('fm_wz_cerSub'),
+   render:(v,e)=>WF_('cer',{label:t('fm_wz_cerOn'),kind:'date',value:v.cer,err:e.cer,autofocus:true,help:m.issued?t('fm_expires',{d:fFull(licExpires(m))}):''})+WF_('cp',{label:t('fm_place'),value:v.cp,optional:true,attrs:'maxlength="160"'})+WF_('off',{label:t('fm_officiant'),value:v.off,help:t('fm_offH'),optional:true,attrs:'maxlength="120"'}),
+   read:rd(['cer','cp','off']),
+   validate:v=>{const d=pISO(v.cer);if(!d)return {cer:t('fm_dateErr')};if(d>today())return {cer:t('fm_wz_cerFuture')};
+    if(m.issued){if(d<m.issued)return {cer:t('fm_cerBefore')};if(d>licExpires(m))return {cer:t('fm_cerAfter',{d:fFull(licExpires(m))})}}return null},
+   summary:v=>[[t('fm_wz_cerOn'),esc(v.cer?fFull(pISO(v.cer)):'')],[t('fm_place'),esc(v.cp)],[t('fm_officiant'),esc(v.off)]]},
+  {id:'ret',title:t('fm_wz_retT'),sub:t(m.licenseType==='confidential'?'fm_retConf':'fm_retPub'),skip:()=>!hasLic,
+   render:(v,e)=>wseg('ret',v,[['yes',t('fm_wz_retYes')],['no',t('fm_wz_retNo')]])+(v.ret==='yes'?`<div class="row2">${WF_('rd',{label:t('fm_retOn'),kind:'date',value:v.rd,err:e.rd})}${WF_('rb',{label:t('fm_retByWho'),value:v.rb,optional:true,attrs:'maxlength="120"'})}</div>`:
+    `<p class="t-body-s muted fm_p">${esc(v.cer?t('fm_wz_retDue',{d:fFull(addD(pISO(v.cer)||today(),10))}):'')}</p>`),
+   read:rd(['rd','rb']),
+   validate:v=>{if(v.ret!=='yes')return null;const d=pISO(v.rd),cer=pISO(v.cer);if(!d)return {rd:t('fm_dateErr')};if(d>today())return {rd:t('fm_futureErr')};if(cer&&d<cer)return {rd:t('fm_retBefore')};return null},
+   summary:v=>[[t('fm_wz_retT'),esc(v.ret==='yes'?[fFull(pISO(v.rd)),v.rb].filter(Boolean).join(' · '):t('fm_wz_retNo'))]]},
+  {id:'cert',title:t('fm_certMT'),sub:t('fm_wz_certSub'),
+   render:(v,e)=>wseg('cert',v,[['now',t('fm_wz_certNow')],['later',t('fm_wz_certLater')]])+(v.cert==='now'?WF_('cno',{label:t('fm_certNo'),value:v.cno,err:e.cno,help:t('fm_certNoH'),attrs:'maxlength="40"'})+WF_('con',{label:t('fm_certOn'),kind:'date',value:v.con,err:e.con}):''),
+   read:rd(['cno','con']),
+   validate:v=>{if(v.cert!=='now')return null;const e={};if(!v.cno)e.cno=t('fm_certNoErr');if(!pISO(v.con))e.con=t('fm_dateErr');return e},
+   summary:v=>v.cert==='now'?[[t('fm_certNo'),esc(v.cno)],[t('fm_certOn'),esc(v.con?fFull(pISO(v.con)):'')]]:[[t('fm_certMT'),esc(t('fm_wz_certLater'))]]}],
+ onFinish:async(v,btn)=>{const ret=hasLic&&v.ret==='yes',cert=v.cert==='now';
+  const r=await MH.mutate('FmCompleteNikah',{caseId:c.id,ceremonyOn:v.cer,ceremonyPlace:nn(v.cp),officiant:nn(v.off),returnedOn:ret?v.rd:null,returnedBy:ret?nn(v.rb):null,certNumber:cert?v.cno:null,certIssuedOn:cert?v.con:null},{btn,refresh:['family.'],success:t('fm_wz_doneSaved')});
+  if(r)remember({off:v.off});return r}})}
 function partyErrs(f){const e={};if(String(f.a||'').trim().length<2)e.a=t('fm_nameErr');if(String(f.b||'').trim().length<2)e.b=t('fm_nameErr');
  if(!phoneOk(f.aPh))e.aPh=t('fm_phoneErr');if(!phoneOk(f.bPh))e.bPh=t('fm_phoneErr');if(!emailOk(f.aEm))e.aEm=t('fm_emailErr');if(!emailOk(f.bEm))e.bEm=t('fm_emailErr');return e}
 const partyVars=f=>({coordinator:nn(f.coord),partyA:f.a.trim(),partyAPhone:nn(f.aPh),partyAEmail:nn(f.aEm),partyB:f.b.trim(),partyBPhone:nn(f.bPh),partyBEmail:nn(f.bEm)});
@@ -275,7 +416,7 @@ function iddahDlg(c,e={}){st.redraw=()=>iddahDlg(c,e);const f=F();const calc=idd
   ${tf('is',t('fm_iStart'),{type:'date',err:e.is,help:t('fm_isH')})}
   ${calc?NOTE('','calculate',esc(t('fm_calc',{d:fFull(calc)}))+(fH(calc)?` · ${esc(fH(calc))}`:'')):tf('ie',t('fm_iEnd'),{type:'date',err:e.ie,help:t(f.rule==='months3'?'fm_ieNoCal':'fm_ieH')})}`,foot(t('fm_save'),'fm_iddahok',{id:c.id}))}
 function sessDlg(c,grp,e={}){st.redraw=()=>sessDlg(c,grp,e);const mar=c.kind==='marriage';
- const kinds=grp==='med'?['reconcile','arbitration']:mar?['premarital','counsel','meeting']:['counsel','meeting',...(c.paused?[]:['reconcile','arbitration'])];
+ const kinds=grp==='med'?['reconcile','arbitration']:mar?['premarital','counsel','meeting']:['counsel','meeting',...(c.paused||!c.screenedAt?[]:['reconcile','arbitration'])];
  if(!kinds.includes(F().kind))F().kind=kinds[0];
  dlg(t('fm_apptNew'),`${sel('kind',t('fm_kind'),kinds.map(k=>[k,t('fm_k_'+k)]))}<div class="row2">${tf('sd',t('fm_date'),{type:'date',err:e.sd})}${tf('stime',t('fm_time'),{type:'time',err:e.stime})}</div>
   ${tf('sw',t('fm_with'),{a:'maxlength="120"',help:t('fm_withH')})}${sel('sst',t('fm_status'),['scheduled','held','missed','cancelled'].map(k=>[k,t('fm_ss_'+k)]))}${ta('ssum',t('fm_summary'),{max:500,help:t('fm_summaryH')})}`,foot(t('fm_save'),'fm_sessok',{id:c.id,v:grp}))}
@@ -295,10 +436,14 @@ function cfgDlg(e={}){st.redraw=()=>cfgDlg(e);
   <div class="t-title-s">${t('fm_cfgNikah')}</div>${sel('wr',t('fm_s_witness'),['twoMen','manTwoWomen','either'].map(k=>[k,t('fm_wr_'+k)]))}${sel('wl',t('fm_s_wali'),['required','recommended'].map(k=>[k,t('fm_wl_'+k)]))}
   ${chk('rl',t('fm_s_license'),t('fm_rlH'))}
   <div class="t-title-s">${t('fm_local')}</div>${ta('res',t('fm_localL'),{max:2000,help:t('fm_localH')})}`,foot(t('fm_save'),'fm_cfgok'))}
+/* Bulk update of the document checklist: every item on one screen, with one "mark the rest received" shortcut */
+function docsDlg(c){st.redraw=()=>docsDlg(c);const items=c.kind==='marriage'?MCHK:DCHK;const f=F();const left=items.some(i=>f[i]==='pending');
+ dlg(t('fm_docsT'),`<p class="t-body-m muted fm_p">${esc(t('fm_docsSub'))}</p>${items.map(i=>`<div><div class="t-body-l fm_q">${esc(t('fm_ck_'+i))}</div>${segF(i,['pending','received','na'].map(v=>[v,t('fm_cs_'+v)]))}</div>`).join('')}
+  ${left?`<div class="btn-row">${BT('text','fm_docsAll',t('fm_docsRest'),{id:c.id},'done_all')}</div>`:''}`,foot(t('fm_save'),'fm_docsok',{id:c.id}))}
 function delDlg(c){openDlg(head(esc(t('fm_delT')))+`<div class="dlg-body"><p class="t-body-m">${esc(t('fm_delS',{n:title(c)}))}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('fm_cancel')}</button><button class="btn filled st fm_danger" data-act="fm_delok" data-id="${c.id}">${t('fm_delete')}</button></div>`)}
 
 /* ---------- actions ---------- */
-const ok=(name,vars,el,msg,o={})=>MH.mutate(name,vars,{btn:el,success:msg||t('fm_saved'),invalidate:['family.'],close:o.close!==false});
+const ok=(name,vars,el,msg,o={})=>MH.mutate(name,vars,{btn:el,success:msg||t('fm_saved'),refresh:['family.'],close:o.close===false?false:'own'});
 const errOr=(e,fn)=>{if(Object.keys(e).length){fn(e);return true}return false};
 const cOf=d=>byId(d.id);
 const A={
@@ -308,12 +453,16 @@ const A={
  fm_open:d=>{if(st.conf&&st.conf.caseId!==d.id)lockConf(true);st.page='case';st.caseId=d.id;render();window.scrollTo(0,0)},
  fm_back:()=>{lockConf(true);st.page='list';render()},
  fm_rel:()=>go('religious'),
- fm_new:d=>{const k=d.v==='divorce'?'divorce':'marriage';st.f={opened:iso(today()),type:'talaq',ib:'husband',adults:false};newDlg(k)},
- fm_newok:async(d,el)=>{const f=F();const e=partyErrs(f);if(!pISO(f.opened))e.opened=t('fm_dateErr');if(d.v==='marriage'&&!f.adults)e.adults=t('fm_adultsErr');if(errOr(e,x=>newDlg(d.v,x)))return;
-  const v={openedOn:f.opened,...partyVars(f)};let r;
-  if(d.v==='divorce')r=await ok('FmCreateDivorce',{...v,divType:f.type,initiatedBy:f.ib,marriedOn:nn(f.married),iddahRule:ruleDefault(f.type)},el,t('fm_createdD'));
-  else r=await ok('FmCreateMarriage',{...v,bothAdults:!!f.adults},el,t('fm_createdM'));
-  if(r&&r.fmCase_insert){st.tab=d.v;st.page='case';st.caseId=r.fmCase_insert.id;render()}},
+ fm_new:d=>{(d.v==='divorce'?divorceWizard():marriageWizard()).open()},
+ fm_guide:()=>{st.tab='guide';st.page='list';if(MH.view!=='family')go('family');else render()},
+ fm_wzDone:d=>{const c=cOf(d);if(c)completeWizard(c).open()},
+ fm_wseg:d=>{const w=WZC;if(!w)return;w.read();w.v[d.g]=d.k;delete w.errs[d.g];if(QS.includes(d.g)||d.g==='scr')delete w.errs.x;w.draw()},
+ fm_wtog:d=>{const w=WZC;if(!w)return;w.read();w.v[d.g]=!w.v[d.g];delete w.errs[d.g];if(d.g==='sep')delete w.errs.x;w.draw()},
+ fm_docs:d=>{const c=cOf(d);const items=c.kind==='marriage'?MCHK:DCHK;st.f={};items.forEach(i=>st.f[i]=c.chk[i]||'pending');docsDlg(c)},
+ fm_docsAll:d=>{const c=cOf(d);(c.kind==='marriage'?MCHK:DCHK).forEach(i=>{if(st.f[i]==='pending')st.f[i]='received'});docsDlg(c)},
+ fm_docsok:async(d,el)=>{const c=cOf(d),f=F();const ch=(c.kind==='marriage'?MCHK:DCHK).filter(i=>(f[i]||'pending')!==(c.chk[i]||'pending'));const g=MH.dlgGen();if(!ch.length){closeDlg();return}
+  el.disabled=true;let n=0;try{for(const i of ch){await MH.db.m('FmSetCheck',{caseId:c.id,item:i,status:f[i]});n++}snack(t('fm_docsSaved',{n}),'check_circle');if(MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg()}
+  catch(e){snack(t('fm_docsPart',{n,m:e.message}),'error')}finally{if(el.isConnected)el.disabled=false;MH.refresh('family.')}},
  fm_parties:d=>{const c=cOf(d);st.f={a:c.a,aPh:c.aPh,aEm:c.aEm,b:c.b,bPh:c.bPh,bEm:c.bEm,coord:c.coord};partiesDlg(c)},
  fm_partiesok:async(d,el)=>{const c=cOf(d),f=F();if(errOr(partyErrs(f),x=>partiesDlg(c,x)))return;ok('FmUpdateParties',{caseId:c.id,...partyVars(f)},el)},
  fm_status:async(d,el)=>{const r=await ok('FmSetStatus',{caseId:d.id,status:d.v,closedOn:d.v==='open'?null:iso(today())},el,t('fm_st_'+d.v),{close:false});if(r&&d.v!=='open'){lockConf(true);st.page='list';render()}},
@@ -332,11 +481,11 @@ const A={
   ok('FmSaveMahr',{caseId:c.id,mahrPromptText:nn(f.mpt),mahrPromptCents:p,mahrDeferredText:nn(f.mdt),mahrDeferredCents:q},el)},
  fm_course:d=>{const c=cOf(d),m=c.m||{};st.f={cn:m.courseName||'',cd:m.courseDoneOn||''};courseDlg(c)},
  fm_courseok:async(d,el)=>{const c=cOf(d),f=F();if(f.cd&&pISO(f.cd)>today())return courseDlg(c,{cd:t('fm_futureErr')});ok('FmSaveCourse',{caseId:c.id,courseName:nn(f.cn),courseDoneOn:nn(f.cd)},el)},
- fm_lic:d=>{const c=cOf(d),m=c.m||{};st.f={lt:m.licenseType||'',lc:m.licenseCounty||'',li:m.licenseIssuedOn||'',cer:m.ceremonyOn||'',cp:m.ceremonyPlace||'',off:m.officiant||''};licDlg(c)},
+ fm_lic:d=>{const c=cOf(d),m=c.m||{};st.f={lt:m.licenseType||'',lc:m.licenseCounty||st.last.county,li:m.licenseIssuedOn||'',cer:m.ceremonyOn||'',cp:m.ceremonyPlace||'',off:m.officiant||st.last.off};licDlg(c)},
  fm_licok:async(d,el)=>{const c=cOf(d),f=F();const e={};if(!f.lt)e.lt=t('fm_ltErr');if(String(f.lc||'').trim().length<2)e.lc=t('fm_countyErr');
   const li=pISO(f.li),cer=pISO(f.cer);if(li&&li>today())e.li=t('fm_futureErr');
   if(li&&cer){if(cer<li)e.cer=t('fm_cerBefore');else if(cer>addD(li,90))e.cer=t('fm_cerAfter',{d:fFull(addD(li,90))})}
-  if(errOr(e,x=>licDlg(c,x)))return;ok('FmSaveLicense',{caseId:c.id,licenseType:f.lt,licenseCounty:f.lc.trim(),licenseIssuedOn:nn(f.li),ceremonyOn:nn(f.cer),ceremonyPlace:nn(f.cp),officiant:nn(f.off)},el)},
+  if(errOr(e,x=>licDlg(c,x)))return;remember({county:f.lc,off:f.off});ok('FmSaveLicense',{caseId:c.id,licenseType:f.lt,licenseCounty:f.lc.trim(),licenseIssuedOn:nn(f.li),ceremonyOn:nn(f.cer),ceremonyPlace:nn(f.cp),officiant:nn(f.off)},el)},
  fm_ret:d=>{const c=cOf(d);st.f={rd:iso(today()),rb:(c.m&&c.m.officiant)||''};retDlg(c)},
  fm_retok:async(d,el)=>{const c=cOf(d),f=F();const rd=pISO(f.rd);const e={};if(!rd)e.rd=t('fm_dateErr');else if(rd>today())e.rd=t('fm_futureErr');else if(c.m.cer&&rd<c.m.cer)e.rd=t('fm_retBefore');if(errOr(e,x=>retDlg(c,x)))return;
   ok('FmLicenseReturned',{caseId:c.id,returnedOn:f.rd,returnedBy:nn(f.rb)},el,t('fm_retSaved'))},
@@ -377,8 +526,8 @@ const A={
  fm_fseg:d=>{st.f[d.g]=d.k;st.redraw&&st.redraw()},
  fm_ftog:d=>{st.f[d.g]=!st.f[d.g];st.redraw&&st.redraw()}
 };
-async function loadConf(caseId){try{const r=await MH.db.q('FmConfidentialNotes',{caseId});st.conf={caseId,notes:r.fmNotes,at:new Date()};clearTimeout(confTimer);confTimer=setTimeout(()=>{st.conf=null;if(MH.view==='family')render()},15*60*1000);MH.invalidate('family.ccount');render()}catch(e){snack(e.message,'error')}}
-async function quickSave(el,name,vars){el.disabled=true;try{await MH.db.m(name,vars);MH.invalidate('family.cases');snack(t('fm_saved'));render()}catch(e){snack(e.message,'error');render()}}
+async function loadConf(caseId){try{const r=await MH.db.q('FmConfidentialNotes',{caseId});st.conf={caseId,notes:r.fmNotes,at:new Date()};clearTimeout(confTimer);confTimer=setTimeout(()=>{st.conf=null;if(MH.view==='family')render()},15*60*1000);MH.refresh('family.ccount');render()}catch(e){snack(e.message,'error')}}
+async function quickSave(el,name,vars){el.disabled=true;try{await MH.db.m(name,vars);MH.refresh('family.cases');snack(t('fm_saved'));render()}catch(e){snack(e.message,'error');render()}}
 
 /* ---------- i18n ---------- */
 const W={
@@ -488,6 +637,32 @@ fm_delT:['Delete this file?','حذف هذا الملف؟'],fm_delS:['The file fo
 fm_notSet:['Not set','غير محدد'],fm_edit:['Edit','تعديل'],fm_add:['Add','إضافة'],fm_save:['Save','حفظ'],fm_cancel:['Cancel','إلغاء'],fm_done:['Done','تم'],fm_saved:['Saved','تم الحفظ'],
 fm_summaryN:['Open files: {n}','الملفات المفتوحة: {n}'],fm_private:['Private case files','ملفات حالات خاصة'],fm_s_file:['Marriage file','ملف زواج'],fm_s_fileD:['Divorce file','ملف طلاق'],
 fm_att_ret:['Return the marriage license by {d}','أعِد رخصة الزواج قبل {d}'],fm_att_late:['Marriage license return is late','تأخرت إعادة رخصة الزواج'],fm_att_exp:['License expires before the ceremony','تنتهي الرخصة قبل العقد'],fm_due:['Due','مستحق'],fm_late:['Late','متأخر'],
+fm_wz_safety:['Safety first','السلامة أولًا'],fm_wz_scrNow:['Screen now','الفحص الآن'],fm_wz_scrLater:['Not yet','ليس الآن'],
+fm_wz_laterM:['Ask each person privately before any counseling. The file will show the screening as the first next step.','اسأل كل طرف على انفراد قبل أي إرشاد. سيعرض الملف الفحص كأول خطوة تالية.'],
+fm_wz_laterD:['Ask each person privately as soon as you can. Reconciliation and arbitration stay locked on this file until the screening is recorded.','اسأل كل طرف على انفراد في أقرب وقت. يبقى الصلح والتحكيم مقفلين في هذا الملف حتى يُسجَّل الفحص.'],
+fm_wz_scrRisk:['Concern noted: mediation will be paused','أُشير إلى خطر: ستتوقف الوساطة'],fm_wz_scrClear:['Done privately. No concern noted.','تم على انفراد، ولم يُشر إلى خطر.'],fm_wz_scrLaterS:['To be done before any counseling','يُجرى قبل أي إرشاد'],
+fm_wz_riskRevM:['A safety concern was noted. The file opens with mediation paused and shows the hotline. The nikah steps were left out; add them later only if it is safe.','أُشير إلى خطر على السلامة. يُفتح الملف والوساطة موقوفة مع عرض الخط الساخن. أُغفلت خطوات النكاح، فأضفها لاحقًا إن كان ذلك آمنًا.'],
+fm_wz_riskRevD:['A safety concern was noted. The file opens with reconciliation and arbitration paused and shows the hotline. Do not bring the spouses together.','أُشير إلى خطر على السلامة. يُفتح الملف والصلح والتحكيم موقوفان مع عرض الخط الساخن. لا تجمع الزوجين معًا.'],
+fm_wz_openedPaused:['File opened with mediation paused for safety','فُتح الملف والوساطة موقوفة حفاظًا على السلامة'],
+fm_wz_witLater:['You can add them later.','يمكنك إضافتهم لاحقًا.'],fm_wz_courseSub:['Log each session under Appointments once the file is open.','سجّل كل جلسة في المواعيد بعد فتح الملف.'],fm_wz_cdH:['Leave empty until the course is finished','اتركه فارغًا حتى تكتمل الدورة'],
+fm_wz_licSub:['Record the county license when the couple brings it.','سجّل رخصة المقاطعة عندما يحضرها الزوجان.'],fm_wz_licLater:['Not yet','ليس بعد'],fm_wz_licHave:['The couple has it','لدى الزوجين رخصة'],
+fm_wz_licLaterH:['You can record it on the file later. The ceremony date is set then too.','يمكنك تسجيلها في الملف لاحقًا، ويُحدَّد موعد العقد حينها.'],fm_wz_licLaterS:['To be recorded later','تُسجَّل لاحقًا'],
+fm_wz_courtOut:['Court papers stay out of Masjid Hub by design. Record only the status and dates here.','أوراق المحكمة لا تُحفظ في النظام عن قصد. سجّل هنا الحالة والتواريخ فقط.'],fm_wz_judgBefore:['The judgment cannot be before the filing date','لا يمكن أن يسبق الحكم تاريخ رفع الدعوى'],
+fm_wz_doneBtn:['Finish the nikah','إتمام النكاح'],fm_wz_doneT:['After the ceremony','بعد العقد'],fm_wz_cerSub:['Confirm when and where the nikah took place.','أكّد متى وأين عُقد النكاح.'],fm_wz_cerOn:['Ceremony date','تاريخ العقد'],
+fm_wz_cerFuture:['Pick the day the ceremony took place. To plan a future date, use Edit on the license card.','اختر يوم انعقاد العقد. لتحديد موعد قادم استخدم «تعديل» في بطاقة الرخصة.'],
+fm_wz_retT:['License return','إعادة الرخصة'],fm_wz_retYes:['Returned','أُعيدت'],fm_wz_retNo:['Not yet','ليس بعد'],fm_wz_retDue:['Return it by {d}. The file will count down the days.','أعِدها قبل {d}، وسيعدّ الملف الأيام المتبقية.'],
+fm_wz_certSub:['The masjid’s own certificate. It is religious and does not replace the county record.','شهادة المسجد نفسه، وهي شرعية ولا تُغني عن سجل المقاطعة.'],fm_wz_certNow:['Record now','التسجيل الآن'],fm_wz_certLater:['Later','لاحقًا'],
+fm_wz_doneSaved:['Nikah details saved','حُفظت بيانات النكاح'],
+fm_filesT:['Scans and signed copies','النسخ الممسوحة والموقّعة'],
+fm_filesHM:['For the signed Islamic certificate, the wali’s consent and course certificates. Never upload the county license or court papers; mark them as seen under Documents.','للشهادة الشرعية الموقّعة وموافقة الولي وشهادات الدورات. لا ترفع رخصة المقاطعة ولا أوراق المحكمة، بل حدّدها كمُطَّلع عليها في المستندات.'],
+fm_filesHD:['For the signed religious divorce certificate and the written statement. Never upload court papers; record the civil case status instead.','لشهادة الطلاق الشرعي الموقّعة والبيان المكتوب. لا ترفع أوراق المحكمة، بل سجّل حالة القضية المدنية.'],
+fm_arbNeedScr:['Record the private safety screening first. Reconciliation and arbitration open after it.','سجّل فحص السلامة على انفراد أولًا، ثم يُتاح الصلح والتحكيم.'],
+fm_docsUpd:['Update all','تحديث الكل'],fm_docsSub:['Set each item, then save once.','حدّد حالة كل بند ثم احفظ مرة واحدة.'],fm_docsRest:['Mark the rest received','تحديد الباقي كمُستلَم'],
+fm_docsSaved:['Documents updated: {n}','حُدِّثت المستندات: {n}'],fm_docsPart:['{n} saved, then this failed: {m}','حُفظ {n} ثم فشل التالي: {m}'],
+ob_fm1:['Review this masjid’s choices with your imam','راجع اختيارات المسجد مع الإمام'],ob_fm1s:['Civil divorce, khul’ and faskh, iddah, witnesses and wali','الطلاق المدني والخلع والفسخ والعدة والشهود والولي'],ob_fm1v:['A manager saves them under Help and policies','يحفظها المدير في الإرشادات والسياسات'],
+ob_fm2:['Add local safety resources','أضف موارد السلامة المحلية'],ob_fm2s:['Shelters and advocates near you, shown on every safety screen','دور الإيواء والمختصون القريبون، وتظهر في كل شاشات السلامة'],
+ob_fm3:['Open the first file','افتح أول ملف'],ob_fm3s:['A guided form walks you through it step by step','يرشدك نموذج موجّه خطوة بخطوة'],
+ob_fm4:['Record a private safety screening','سجّل فحص سلامة على انفراد'],ob_fm4s:['Always before counseling or reconciliation','دائمًا قبل الإرشاد أو الصلح'],
 fm_up_cer:['Nikah ceremony','عقد النكاح'],fm_up_iddah:['Iddah ends','انتهاء العدة'],fm_tile:['Open family files','ملفات أسرية مفتوحة']
 };
 const i18n={en:{},ar:{}};for(const k in W){i18n.en[k]=W[k][0];i18n.ar[k]=W[k][1]}
@@ -498,8 +673,16 @@ register({key:'family',icon:'family_restroom',core:false,defaultOn:false,order:7
 .fm_note{margin:12px 0 0}.fm_note b{font-weight:600}.fm_bad{background:var(--error-container);color:var(--on-error-container)}.fm_warn{background:var(--warn-container);color:var(--on-warn-container)}.fm_info{background:var(--tertiary-container);color:var(--on-tertiary-container)}
 .fm_badcard{margin-top:12px;border:1px solid var(--error);background:var(--panel)}.fm_errt{color:var(--error)}.fm_list{margin-top:12px}.fm_flat{background:none}.fm_flat .li{padding-inline:0}.fm_row{flex-wrap:wrap;row-gap:4px}.fm_row .grow{min-width:160px}
 .fm_meta{margin:-8px 0 4px}.fm_end{margin-top:24px;flex-wrap:wrap}.fm_div{margin:12px 0}.fm_q{margin:8px 0}.fm_form{padding-top:8px}.fm_res .kv a{color:var(--primary)}.fm_danger{background:var(--error);color:var(--on-error)}
-.fm_root .chips{margin-top:16px}.fm_noterow .grow{min-width:0}`,
+.fm_root .chips{margin-top:16px}.fm_warnt{color:var(--on-warn-container)}.fm_noteact{margin-top:8px}.fm_files{display:grid;gap:4px;min-width:0}.fm_fileshelp{padding-inline:4px}.fm_root .ob-card{margin-top:16px}.fm_noterow .grow{min-width:0}`,
  view,
+ onboarding:()=>{const li=LI(),l=LC();const cs=()=>l&&l.data?(sync(),CASES):null;const pol=canM()?'fm_cfg':'fm_guide';
+  const unscreened=()=>{const x=cs();return x&&x.find(c=>isOpen(c)&&!c.screenedAt)};
+  return [
+   {id:'policy',title:t('ob_fm1'),sub:t(canM()?'ob_fm1s':'ob_fm1v'),done:()=>li.data?!!(li.data.fmConfig&&li.data.fmConfig.updatedAt):null,act:pol},
+   {id:'res',title:t('ob_fm2'),sub:t('ob_fm2s'),done:()=>li.data?!!cfg().localResources:null,act:pol},
+   {id:'first',title:t('ob_fm3'),sub:t('ob_fm3s'),done:()=>{const x=cs();return x?x.length>0:null},act:'fm_cnew',data:{v:'marriage'}},
+   {id:'screen',title:t('ob_fm4'),sub:t('ob_fm4s'),done:()=>{const x=cs();return x?x.some(c=>c.screenedAt):null},act:unscreened()?'fm_go':'fm_cnew',data:unscreened()?{id:unscreened().id}:{v:'marriage'}}]},
+ openRecord:(entity,id)=>{lockConf(true);st.page='case';st.caseId=id;go('family')},
  summary(){if(!canE())return t('fm_private');if(!sync())return'';return t('fm_summaryN',{n:CASES.filter(isOpen).length})},
  home(){LI();if(!canE())return{};LC();if(!sync())return{};const att=[],up=[];
   CASES.filter(isOpen).forEach(c=>{if(c.kind==='marriage'&&c.m){const m=c.m;
@@ -516,6 +699,7 @@ register({key:'family',icon:'family_restroom',core:false,defaultOn:false,order:7
  onInput(e){const id=e.target.id||'';if(id.startsWith('fm_f_')){st.f[id.slice(5)]=e.target.value;return true}return false},
  onChange(e){const el=e.target,id=el.id||'';
   if(id.startsWith('fm_f_')){st.f[id.slice(5)]=el.value;if(['type','cs','rule','is','kind'].includes(id.slice(5))&&st.redraw)st.redraw();return true}
+  if(id.startsWith('fm_w_')){if(['type','cs'].includes(id.slice(5))&&WZC&&MH.dlgIsOpen()){WZC.read();WZC.draw()}return true}
   if(el.dataset.fmchk){quickSave(el,'FmSetCheck',{caseId:el.dataset.id,item:el.dataset.fmchk,status:el.value});return true}
   if(el.dataset.fmsess){quickSave(el,'FmSetSessionStatus',{id:el.dataset.fmsess,status:el.value});return true}
   if(el.dataset.fmref){quickSave(el,'FmSetReferralStatus',{id:el.dataset.fmref,status:el.value});return true}
