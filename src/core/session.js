@@ -76,17 +76,13 @@ const db={
 const LOADS={};
 const lkey=k=>(SESSION.org?SESSION.org.id:'-')+'|'+k;
 function loader(key,fn,opt={}){const K=lkey(key);let l=LOADS[K];
- if(!l||opt.force){l=LOADS[K]={status:'loading',data:l&&l.data||null,error:null,fn};
+ if(!l||opt.force){l=LOADS[K]={status:'loading',data:l&&l.data||null,error:null};
   Promise.resolve().then(fn).then(d=>{l.status='ready';l.data=d;l.error=null},e=>{l.status='error';l.error=normErr(e)}).finally(()=>{if(booted)render()})}
- else if(l.stale&&!l.refreshing){l.refreshing=true;l.fn=fn;
-  Promise.resolve().then(fn).then(d=>{if(LOADS[K]===l){l.data=d;l.error=null}},e=>{console.warn('[db] refresh',e);snack(normErr(e).message,'error')}).finally(()=>{l.stale=false;l.refreshing=false;if(booted)render()})}
  return l}
-/* After a write, cached reads refresh in place: the current data stays on screen until the new data arrives.
-   Reads that are still loading or failed are dropped, so Retry shows a fresh load. */
-function invalidate(prefix){const p=lkey(prefix||'');for(const k in LOADS)if(k.startsWith(p)){const l=LOADS[k];if(l.status==='ready'&&l.data!=null&&l.fn)l.stale=true;else delete LOADS[k]}}
+function invalidate(prefix){const p=lkey(prefix||'');for(const k in LOADS)if(k.startsWith(p))delete LOADS[k]}
 /* Mutation helper: busy button, snackbar on success or error, invalidate caches, re-render. */
-async function mutate(name,vars,opt={}){const btn=opt.btn;const gen=DLG_GEN;if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true')}
- try{const d=await db.m(name,vars,opt);(opt.invalidate||[]).forEach(invalidate);if(opt.success)snack(opt.success,opt.icon||'check_circle');if(opt.close&&gen===DLG_GEN)closeDlg();render();return d}
+async function mutate(name,vars,opt={}){const btn=opt.btn;if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true')}
+ try{const d=await db.m(name,vars,opt);(opt.invalidate||[]).forEach(invalidate);if(opt.success)snack(opt.success,opt.icon||'check_circle');if(opt.close)closeDlg();render();return d}
  catch(e){snack(e.message||t('genericErr'),'error');if(opt.throw)throw e;return null}
  finally{if(btn&&btn.isConnected){btn.disabled=false;btn.removeAttribute('aria-busy')}}}
 const loadingView=(label)=>`<div class="state-view" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><div class="t-body-l muted">${esc(label||t('loading'))}</div></div>`;
