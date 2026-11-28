@@ -164,7 +164,7 @@ module.exports = async function (t) {
     await waitDlg(/announce the janazah/);
     await page.selectOption('#fn_waPay', 'family');
     await click('#dlg [data-act="wzNext"]');
-    await waitDlg(/Check your answers.*Embalming declined.*Give it before the contract/);
+    await waitDlg(/Check your answers.*Give it before the contract.*Embalming declined/);
     await click('#dlg [data-act="wzFinish"]');
     await page.waitForSelector('#dlg.on', { state: 'hidden', timeout: 15000 });
     await t.waitText(/Case guide.*Prepare the itemized statement/);
