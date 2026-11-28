@@ -152,9 +152,9 @@ mutation PpApplyMembership($orgId: UUID!, $id: UUID!, $planId: UUID!, $appliedOn
       @check(expr: "this != null", message: "You do not have access to People") {
       level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to People to make changes")
     }
-    idChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
-    planIdChk: ppPlans(where: {id: {eq: $planId}, orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() > 0", message: "This membership plan was not found in your organization") { id }
-    stChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}, _or: [{status: {in: ["none", "pending"]}}, {expiresOn: {lt: $appliedOn}}]}, limit: 1) @check(expr: "this.size() > 0", message: "This person is already an active member. Use Renew instead.") { id }
+    idChk: ppPersons(where: {id: {eq: $id}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This person was not found in your organization") { id }
+    planIdChk: ppPlans(where: {id: {eq: $planId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() > 0", message: "This membership plan was not found in your organization") { id }
+    stChk: ppPersons(where: {_and: [{id: {eq: $id}}, {orgId: {eq: $orgId}}, {_or: [{status: {in: ["none", "pending"]}}, {expiresOn: {lt: $appliedOn}}]}]}, limit: 5000) @check(expr: "this.size() > 0", message: "This person is already an active member. Use Renew instead.") { id }
   }
   ppPerson_updateMany(where: {id: {eq: $id}, orgId: {eq: $orgId}}, data: {status: "pending", planId: $planId, appliedOn: $appliedOn, updatedAt_expr: "request.time"})
   auditEvent_insert(data: {orgId: $orgId, module: "people", action: "membership.apply", entity: "person", entityId_expr: "vars.id", summary: $summary, actorEmail_expr: "auth.token.email"})

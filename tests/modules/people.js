@@ -15,6 +15,12 @@ module.exports = async function (t) {
   const stepIs = async (id) => { await page.waitForSelector(`#dlg .wz-body[data-step="${id}"]`, { timeout: 10000 }); };
   let otherPersonId = null;
 
+  { // diagnostic: which People operations work on this emulator
+    const r1 = await t.m('PpAddPlan', { orgId: t.otherOrgId, name: 'Diag', priceCents: 0, coversHousehold: false });
+    console.log('[diag] PpAddPlan', JSON.stringify(r1).slice(0, 300));
+    const r2 = await t.q('PpData', { orgId: t.otherOrgId });
+    console.log('[diag] PpData', JSON.stringify(r2).slice(0, 300));
+  }
   await t.step('empty state for a brand-new organization', async () => {
     await t.go('people');
     await t.waitText(/No one in the directory yet/);
