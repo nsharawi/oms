@@ -105,7 +105,10 @@ jobs:
         run: |
           # Bring the Cloud SQL tables in line with the schema first. Without --force, non-interactive
           # migrate applies only non-destructive changes and aborts if any change would drop data.
-          npx firebase dataconnect:sql:migrate --non-interactive --project "$PROJECT"
+          # Deploys use firebase-tools 15.x: 14.x waits only 10 s for a SQL Connect schema update, which is
+          # too short once every module has its own connector. Tests keep the 14.x emulator pinned in package.json.
+          FB="npx -y firebase-tools@15.34.0"
+          $FB dataconnect:sql:migrate --non-interactive --project "$PROJECT"
           # Re-running a job with "Enable debug logging" also turns on the Firebase CLI debug log.
           DBG=""; if [ "${RUNNER_DEBUG:-}" = "1" ]; then DBG="--debug"; fi
-          npx firebase deploy --only hosting,dataconnect --non-interactive --force --project "$PROJECT" $DBG
+          $FB deploy --only hosting,dataconnect --non-interactive --force --project "$PROJECT" $DBG
