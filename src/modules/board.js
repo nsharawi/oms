@@ -16,9 +16,9 @@ const monthName=m=>new Intl.DateTimeFormat(MH.lang==='ar'?'ar-u-nu-latn':'en-US'
 const yearOf=()=>today().getFullYear();
 
 /* ---------- state and data ---------- */
-const st=MH.state.board={tab:'roster',page:'main',mtgId:null,elId:null,rchip:'current',mchip:'upcoming',achip:'open',vchip:'reg',coiYear:new Date().getFullYear(),f:{},redraw:null};
+const st=MH.state.board={tab:'roster',page:'main',mtgId:null,elId:null,rchip:'current',mchip:'upcoming',achip:'open',vchip:'reg',coiYear:new Date().getFullYear(),f:{},redraw:null,last:{},wz:null};
 let cache=null;
-MH.onOrgChange(()=>{Object.assign(st,{tab:'roster',page:'main',mtgId:null,elId:null,rchip:'current',mchip:'upcoming',achip:'open',vchip:'reg',coiYear:new Date().getFullYear(),f:{},redraw:null});cache=null});
+MH.onOrgChange(()=>{Object.assign(st,{tab:'roster',page:'main',mtgId:null,elId:null,rchip:'current',mchip:'upcoming',achip:'open',vchip:'reg',coiYear:new Date().getFullYear(),f:{},redraw:null,last:{},wz:null});cache=null});
 const canE=()=>MH.can('board','edit');
 const canM=()=>MH.can('board','manage');
 const LD=()=>MH.loader('board.data',()=>MH.db.q('BdData',{}));
@@ -64,10 +64,11 @@ const active=()=>M.members.filter(x=>x.status==='active');
 const sortRoster=list=>list.slice().sort((a,b)=>{const oa=OFFICES.indexOf(a.office),ob=OFFICES.indexOf(b.office);return (oa<0?9:oa)-(ob<0?9:ob)||a.n.localeCompare(b.n)});
 function termState(x){if(x.status!=='active'||!x.te)return'';const d=days(x.te,today());if(d<0)return'expired';if(d<=90)return'ending';return''}
 const finalTerm=x=>M.set.termLimit>0&&x.tn>=M.set.termLimit;
-function quorum(g){const voters=active().filter(x=>x.voting);const a=M.att[g.id]||{};
+function quorumOf(a){const voters=active().filter(x=>x.voting);
  const present=voters.filter(x=>a[x.id]==='present'||a[x.id]==='remote').length;
  const need=M.set.quorumKind==='number'&&M.set.quorumNumber?M.set.quorumNumber:Math.floor(voters.length/2)+1;
  return{n:voters.length,present,need,met:voters.length>0&&present>=need,marked:Object.keys(a).length>0}}
+const quorum=g=>quorumOf(M.att[g.id]||{});
 const itemsOf=id=>M.items[id]||[];
 const motionsOf=id=>M.motions.filter(x=>x.mtg===id);
 const upcomingMtg=()=>M.meetings.filter(g=>g.status!=='cancelled'&&g.at>=today()).sort((a,b)=>a.at-b.at);
@@ -76,7 +77,7 @@ const overdue=a=>a.status==='open'&&a.due&&a.due<today();
 const openActions=()=>M.actions.filter(a=>a.status==='open');
 const policyNext=p=>{const base=p.reviewed||p.adopted;return base&&p.every>0?addMonths(base,p.every):null};
 const policyDue=p=>{const n=policyNext(p);return n&&n<=today()};
-const nextResNo=()=>{const y=yearOf();const n=M.motions.map(x=>(new RegExp('^R-'+y+'-(\\d+)$').exec(x.rno)||[])[1]).filter(Boolean).map(Number);return`R-${y}-${String((n.length?Math.max(...n):0)+1).padStart(2,'0')}`};
+const nextResNo=(extra=[])=>{const y=yearOf();const n=[...M.motions.map(x=>x.rno),...extra].map(r=>(new RegExp('^R-'+y+'-(\\d+)$').exec(r||'')||[])[1]).filter(Boolean).map(Number);return`R-${y}-${String((n.length?Math.max(...n):0)+1).padStart(2,'0')}`};
 
 /* ---------- compliance calendar (California nonprofit corporation) ---------- */
 const SRC={
@@ -144,8 +145,9 @@ function view(){const a=LD();LP();
  if(a.status==='error'&&!a.data)return shell(MH.errorView(a.error,'bd_retry'));
  if(!a.data)return shell(MH.loadingView());
  sync();
- if(st.page==='mtg'){if(mtg(st.mtgId))return mtgPage();if(a.status==='loading')return shell(MH.loadingView())}
- if(st.page==='el'){if(elc(st.elId))return elPage();if(a.status==='loading')return shell(MH.loadingView())}
+ /* a record just created is not in the old data yet while it reloads (MH.refresh keeps the old data on screen) */
+ if(st.page==='mtg'){if(mtg(st.mtgId))return mtgPage();if(a.status==='loading'||a.refreshing)return shell(MH.loadingView())}
+ if(st.page==='el'){if(elc(st.elId))return elPage();if(a.status==='loading'||a.refreshing)return shell(MH.loadingView())}
  st.page='main';if(!TABS().includes(st.tab))st.tab='roster';
  const cal=calendar();const cnt={roster:active().length,meetings:upcomingMtg().length,actions:openActions().length,resolutions:M.motions.filter(x=>x.rno).length,policies:M.policies.length,coi:'',filings:cal.filter(c=>c.s==='overdue'||c.s==='open').length,elections:M.elections.length};
  const d=deskAct(st.tab);const btn=d?`<button class="btn filled has-icon st desk-only" data-act="${d[2]}">${ms(d[0])}${t(d[1])}</button>`:'';
@@ -156,7 +158,7 @@ function view(){const a=LD();LP();
 function memberRow(x){const ts=termState(x);const term=x.te?t('bd_term_ends',{n:x.tn,d:fDate(x.te)}):t('bd_term_n',{n:x.tn});
  const tags=[officeTag(x),x.voting?'':TAG('neutral',t('bd_nonvoting')),ts==='expired'?TAG('bad',t('bd_term_expired')):ts==='ending'?TAG('warn',t('bd_term_ending')):'',x.status==='active'&&finalTerm(x)?TAG('warn',t('bd_final_term'),'block'):''].join('');
  return`<button class="li st" data-act="bd_member" data-id="${x.id}">${AV(x.n)}<span class="grow"><div class="t-body-l">${esc(x.n)}</div><div class="t-body-m muted">${esc(x.status==='former'?t('bd_former'):term)}</div>${tags?`<div class="skills">${tags}</div>`:''}</span>${ms('chevron_right','flip muted')}</button>`}
-function rosterTab(){if(!M.members.length)return EV('groups','bd_e_members','bd_e_members_s',canE()?BTN('bd_member_new','person_add','bd_add_member'):'');
+function rosterTab(){if(!M.members.length)return MH.onboardingCard('board')+EV('groups','bd_e_members','bd_e_members_s',canE()?`<div class="btn-row bd_center">${BTN('bd_wz_setup','rocket_launch','bd_wz_setup')}${BTN('bd_member_new','person_add','bd_add_one',{},'text')}</div>`:'');
  const list=sortRoster(M.members.filter(x=>st.rchip==='former'?x.status==='former':x.status==='active'));
  const offs=OFFICES.filter(o=>!active().some(x=>x.office===o));
  const coms=M.committees;
@@ -170,12 +172,13 @@ function rosterTab(){if(!M.members.length)return EV('groups','bd_e_members','bd_
 function mtgRow(g){const q=quorum(g);const c=com(g.com);
  const tag=g.status==='cancelled'?TAG('neutral',t('bd_st_cancelled')):g.ms==='approved'?TAG('ok',t('bd_min_approved'),'task_alt'):g.ms==='draft'?TAG('info',t('bd_min_draft')):needsMinutes(g)?TAG('warn',t('bd_min_needed')):'';
  return`<button class="li st" data-act="bd_mtg" data-id="${g.id}">${DB(g.at)}<span class="grow"><div class="t-body-l">${esc(g.title)}</div><div class="t-body-m muted">${esc([t('bd_k_'+g.kind)+(c?' · '+c.name:''),fTime(g.at),g.loc].filter(Boolean).join(' · '))}</div><div class="skills">${tag}${q.marked&&g.at<new Date()?TAG(q.met?'ok':'bad',t(q.met?'bd_q_met':'bd_q_not')):''}</div></span>${ms('chevron_right','flip muted')}</button>`}
-function meetingsTab(){if(!M.meetings.length)return EV('event','bd_e_mtgs','bd_e_mtgs_s',canE()?BTN('bd_mtg_new','event','bd_new_meeting'):'');
+function meetingsTab(){if(!M.meetings.length)return MH.onboardingCard('board')+EV('event','bd_e_mtgs','bd_e_mtgs_s',canE()?BTN('bd_mtg_new','event','bd_wz_prep'):'');
  const F={upcoming:g=>g.at>=today()&&g.status!=='cancelled',past:g=>g.at<today()||g.status==='cancelled',all:()=>true};
  let list=M.meetings.filter(F[st.mchip]||F.all);if(st.mchip==='upcoming')list=list.slice().sort((a,b)=>a.at-b.at);
  return`${CHIPS(st.mchip,['upcoming','past','all'],'bd_mchip','bd_mc_')}<div class="list" style="margin-top:12px">${list.map(mtgRow).join('')||`<div class="empty">${t(st.mchip==='upcoming'?'bd_no_upcoming':'bd_no_match')}</div>`}</div>`}
 function mtgPage(){const g=mtg(st.mtgId),q=quorum(g),c=com(g.com),ed=canE();const its=itemsOf(g.id);
- const extra=ed?`<button class="btn tonal has-icon st" data-act="bd_mtg_edit" data-id="${g.id}">${ms('edit')}${t('bd_edit')}</button>`:'';
+ const runnable=ed&&g.status!=='cancelled'&&g.ms!=='approved';
+ const extra=ed?`<button class="btn tonal has-icon st" data-act="bd_mtg_edit" data-id="${g.id}">${ms('edit')}${t('bd_edit')}</button>${runnable?`<button class="btn filled has-icon st" data-act="bd_wz_run" data-id="${g.id}">${ms('play_circle')}${t('bd_wz_run')}</button>`:''}`:'';
  let clock=g.at.getTime();
  const agenda=its.length?`<div class="list">${its.map((it,i)=>{const at=new Date(clock);clock+=(it.dur||0)*6e4;
   return`<div class="li bd_item"><span class="bd_pos num" aria-hidden="true">${i+1}</span><span class="grow"><div class="t-body-l">${esc(it.title)}</div><div class="t-body-m muted num">${esc([fTime(at),it.who,it.dur?t('bd_min_n',{n:it.dur}):''].filter(Boolean).join(' · '))}</div><div class="skills">${TAG(it.kind==='decision'?'info':'neutral',t('bd_ik_'+it.kind))}${it.link?LINK(it.link,t('bd_attachment')):''}</div></span>
@@ -195,10 +198,11 @@ function mtgPage(){const g=mtg(st.mtgId),q=quorum(g),c=com(g.com),ed=canE();cons
   <div class="skills">${g.status==='cancelled'?TAG('neutral',t('bd_st_cancelled')):TAG(q.met?'ok':q.marked?'bad':'neutral',q.n?t('bd_quorum_line',{p:q.present,n:q.n,q:q.need}):t('bd_no_voters'),q.met?'how_to_reg':'group')}</div>
   ${q.marked&&!q.met&&g.status!=='cancelled'?`<div class="t-body-m muted" style="margin-top:8px">${t('bd_q_warn')}</div>`:''}</div>
  <section class="section">${SH(t('bd_agenda'),ed?`<button class="btn text has-icon st" data-act="bd_item_new" data-id="${g.id}">${ms('add')}${t('bd_add_item')}</button>`:'')}${agenda}</section>
- <section class="section">${SH(t('bd_attendance'))}${att}</section>
+ <section class="section">${SH(t('bd_attendance'),ed&&g.status!=='cancelled'&&active().some(x=>!a[x.id])?`<button class="btn text has-icon st" data-act="bd_att_all" data-id="${g.id}">${ms('done_all')}${t(Object.keys(a).length?'bd_rest_present':'bd_all_present')}</button>`:'')}${att}</section>
  <section class="section">${SH(t('bd_motions'),ed?`<button class="btn text has-icon st" data-act="bd_motion_new" data-id="${g.id}">${ms('add')}${t('bd_record_motion')}</button>`:'')}${motions}</section>
  <section class="section">${SH(t('bd_minutes'))}${minutes}</section>
- <section class="section">${SH(t('bd_tab_actions'),ed?`<button class="btn text has-icon st" data-act="bd_act_new" data-mtg="${g.id}">${ms('add')}${t('bd_new_action')}</button>`:'')}${acts.length?`<div class="list">${acts.map(actionRow).join('')}</div>`:`<div class="empty">${t('bd_e_mtg_actions')}</div>`}</section></div>`}
+ <section class="section">${SH(t('bd_tab_actions'),ed?`<button class="btn text has-icon st" data-act="bd_act_new" data-mtg="${g.id}">${ms('add')}${t('bd_new_action')}</button>`:'')}${acts.length?`<div class="list">${acts.map(actionRow).join('')}</div>`:`<div class="empty">${t('bd_e_mtg_actions')}</div>`}</section>
+ <section class="section bd_cards">${MH.files.attach({module:'board',entity:'meeting',entityId:g.id,title:t('bd_files_mtg')})}${MH.workflowCard({module:'board',entity:'meeting',entityId:g.id,entityLabel:g.title+' · '+fDate(g.at)})}</section></div>`}
 
 /* ----- action items ----- */
 function actionRow(a){const ed=canE();const g=mtg(a.mtg);
@@ -213,14 +217,14 @@ function actionsTab(){if(!M.actions.length)return EV('task_alt','bd_e_actions','
 /* ----- resolutions register ----- */
 function resTab(){const all=st.vchip==='all';const list=M.motions.filter(x=>all||x.rno).slice().sort((a,b)=>(mtg(b.mtg)||{at:0}).at-(mtg(a.mtg)||{at:0}).at||b.at-a.at);
  if(!M.motions.length)return EV('gavel','bd_e_res','bd_e_res_s');
- return`${CHIPS(st.vchip,['reg','all'],'bd_vchip','bd_vc_')}<div class="list" style="margin-top:12px">${list.map(mo=>{const g=mtg(mo.mtg);return`<button class="li st" data-act="bd_mtg" data-id="${mo.mtg}"><span class="lead sq ${mo.rno?'pri':'lo'}">${ms(mo.rno?'bookmark':'gavel')}</span><span class="grow"><div class="t-body-l bd_wrap">${esc(mo.text)}</div><div class="t-body-m muted num">${esc([mo.rno,g?fDate(g.at):'',t('bd_votes',{y:mo.yes,n:mo.no,a:mo.ab})].filter(Boolean).join(' · '))}</div><div class="skills">${resTag(mo.res)}</div></span></button>`}).join('')||`<div class="empty">${t('bd_e_reg')}</div>`}</div>`}
+ return`${CHIPS(st.vchip,['reg','all'],'bd_vchip','bd_vc_')}<div class="list" style="margin-top:12px">${list.map(mo=>{const g=mtg(mo.mtg);return`<button class="li st" data-act="bd_res" data-id="${mo.id}"><span class="lead sq ${mo.rno?'pri':'lo'}">${ms(mo.rno?'bookmark':'gavel')}</span><span class="grow"><div class="t-body-l bd_wrap">${esc(mo.text)}</div><div class="t-body-m muted num">${esc([mo.rno,g?fDate(g.at):'',t('bd_votes',{y:mo.yes,n:mo.no,a:mo.ab})].filter(Boolean).join(' · '))}</div><div class="skills">${resTag(mo.res)}</div></span></button>`}).join('')||`<div class="empty">${t('bd_e_reg')}</div>`}</div>`}
 
 /* ----- policies ----- */
 const CORE_POL=['bylaws','coi','whistleblower','retention','compensation'];
 function policiesTab(){const ed=canE();const missing=CORE_POL.filter(k=>!M.policies.some(p=>p.kind===k));
  const rows=M.policies.slice().sort((a,b)=>CORE_POL.indexOf(a.kind)-CORE_POL.indexOf(b.kind)||a.title.localeCompare(b.title)).map(p=>{const n=policyNext(p);const due=policyDue(p);
-  return`<div class="li"><span class="lead sq ${due?'md':'pri'}">${ms('policy')}</span><span class="grow"><div class="t-body-l">${esc(p.title)}</div><div class="t-body-m muted">${esc([p.adopted?t('bd_adopted_x',{d:fDate(p.adopted)}):t('bd_no_adopted'),p.reviewed?t('bd_reviewed_x',{d:fDate(p.reviewed)}):''].filter(Boolean).join(' · '))}</div>
-  <div class="skills">${due?TAG('warn',t('bd_review_due')):n?TAG('neutral',t('bd_next_review',{d:fDate(n)})):''}${p.link?LINK(p.link,t('bd_open_doc')):''}</div></span>
+  return`<div class="li"><button class="bd_main st" data-act="bd_pol" data-id="${p.id}"><span class="lead sq ${due?'md':'pri'}">${ms('policy')}</span><span class="grow"><div class="t-body-l">${esc(p.title)}</div><div class="t-body-m muted">${esc([p.adopted?t('bd_adopted_x',{d:fDate(p.adopted)}):t('bd_no_adopted'),p.reviewed?t('bd_reviewed_x',{d:fDate(p.reviewed)}):''].filter(Boolean).join(' · '))}</div>
+  <div class="skills">${due?TAG('warn',t('bd_review_due')):n?TAG('neutral',t('bd_next_review',{d:fDate(n)})):''}</div></span></button>
   ${ed?`<span class="bd_act">${due?IB('bd_pol_review','task_alt',t('bd_mark_reviewed'),{id:p.id}):''}${IB('bd_pol_edit','edit',t('bd_edit_policy'),{id:p.id})}</span>`:''}</div>`}).join('');
  return`<div class="phone-note bd_note">${ms('info')}<div class="t-body-m grow">${t('bd_990_note')} ${LINK('https://www.irs.gov/charities-non-profits/exempt-organizations-annual-reporting-requirements-governance-form-990-part-vi',t('bd_src_990vi'))}</div></div>
  ${missing.length?`<div class="t-label-l bd_flbl">${t('bd_missing')}</div><div class="chips bd_wrapc">${missing.map(k=>`<button class="chip st" ${ed?'':'disabled'} data-act="bd_pol_new" data-k="${k}">${ms('add')}${t('bd_pk_'+k)}</button>`).join('')}</div>`:''}
@@ -271,7 +275,8 @@ function elPage(){const e=elc(st.elId),ed=canE();const c=M.cands.filter(x=>x.el=
  ${c.length?`<div class="list">${c.map(x=>`<div class="li">${AV(x.n)}<span class="grow"><div class="t-body-l">${esc(x.n)}</div><div class="t-body-m muted num">${esc([x.seat,t('bd_votes_n',{n:x.votes})].filter(Boolean).join(' · '))}</div>${total?`<div class="bar" style="max-width:240px;margin-top:6px"><i style="width:${Math.round(x.votes/total*100)}%"></i></div>`:''}${x.elected?`<div class="skills">${TAG('ok',t('bd_elected'),'how_to_reg')}</div>`:''}</span>${ed&&e.status!=='closed'?IB('bd_cand_rm','close',t('bd_remove_x',{n:x.n}),{id:x.id}):''}</div>`).join('')}</div>`:`<div class="empty">${t('bd_e_cands')}</div>`}</section>
  <section class="section">${SH(t('bd_voters_n',{n:v.length}),ed?`<button class="btn text has-icon st" data-act="bd_voter_new" data-id="${e.id}">${ms('group_add')}${t('bd_add_voters')}</button>`:'')}
  <p class="t-body-m muted" style="margin-top:0">${t('bd_voters_sub')}</p>
- ${v.length?`<div class="list">${v.map(x=>`<div class="li bd_vrow">${AV(x.n)}<span class="grow"><div class="t-body-l">${esc(x.n)}</div>${x.note?`<div class="t-body-m muted">${esc(x.note)}</div>`:''}</span>${ed?IB('bd_voter_rm','close',t('bd_remove_x',{n:x.n}),{id:x.id}):''}</div>`).join('')}</div>`:`<div class="empty">${t('bd_e_voters')}</div>`}</section></div>`}
+ ${v.length?`<div class="list">${v.map(x=>`<div class="li bd_vrow">${AV(x.n)}<span class="grow"><div class="t-body-l">${esc(x.n)}</div>${x.note?`<div class="t-body-m muted">${esc(x.note)}</div>`:''}</span>${ed?IB('bd_voter_rm','close',t('bd_remove_x',{n:x.n}),{id:x.id}):''}</div>`).join('')}</div>`:`<div class="empty">${t('bd_e_voters')}</div>`}</section>
+ <section class="section bd_cards">${MH.files.attach({module:'board',entity:'election',entityId:e.id,title:t('bd_files_el')})}${MH.workflowCard({module:'board',entity:'election',entityId:e.id,entityLabel:e.title})}</section></div>`}
 
 /* ---------- dialogs ---------- */
 function memberDlg(id){const x=mem(id);if(!x)return;st.redraw=null;st.live=false;const coms=M.committees.filter(c=>c.mem.includes(id));const ed=canE();
@@ -341,7 +346,7 @@ function policyFormDlg(id,e={}){st.redraw=()=>policyFormDlg(id,e);
  ${tf('link',t('bd_doc_link'),{type:'url',err:e.link,help:t('bd_link_help')})}`,
  foot(t('bd_save'),'bd_pol_save',{id:id||''},id&&canM()?`<button class="btn text st bd_danger" data-act="bd_pol_del" data-id="${id}">${t('bd_delete')}</button><span class="grow"></span>`:''))}
 function coiRecDlg(id,e={}){st.redraw=()=>coiRecDlg(id,e);const d=M.disc.find(x=>x.id===id);if(!d)return closeDlg();
- dlg(t('bd_coi_record_for',{n:mn(d.mem),y:d.year}),`${tf('recv',t('bd_coi_recv_on'),{type:'date',err:e.recv})}${sw('flag',t('bd_coi_has'),t('bd_coi_has_sub'))}${st.f.flag?ta('details',t('bd_coi_details'),{err:e.details,help:t('bd_coi_details_help')}):''}`,
+ dlg(t('bd_coi_record_for',{n:mn(d.mem),y:d.year}),`${tf('recv',t('bd_coi_recv_on'),{type:'date',err:e.recv})}${sw('flag',t('bd_coi_has'),t('bd_coi_has_sub'))}${st.f.flag?ta('details',t('bd_coi_details'),{err:e.details,help:t('bd_coi_details_help')}):''}${MH.files.attach({module:'board',entity:'disclosure',entityId:d.id,title:t('bd_files_coi'),sensitive:true})}`,
  foot(t('bd_save'),'bd_coi_rec_save',{id}))}
 function fileDlg(k,p,due,e={}){st.redraw=()=>fileDlg(k,p,due,e);
  dlg(t('bd_mark_filed_x',{f:formName(k)}),`<p class="t-body-m muted" style="margin:0">${esc(t('bd_file_help'))}</p>${tf('on',t('bd_filed_on'),{type:'date',err:e.on})}${tf('ref',t('bd_reference'),{help:t('bd_reference_help')})}`,
@@ -371,10 +376,245 @@ function resultsDlg(elId,e={}){st.redraw=()=>resultsDlg(elId,e);const el=elc(elI
  <button class="btn text has-icon st" data-act="bd_top" data-id="${elId}">${ms('leaderboard')}${t('bd_mark_top',{n:el.seats})}</button>`,foot(t('bd_save_results'),'bd_results_save',{id:elId}))}
 function confirmDlg(title,body,btn,act,data){st.redraw=null;openDlg(head(esc(title))+`<div class="dlg-body"><p class="t-body-l" style="margin:0">${esc(body)}</p></div><div class="dlg-foot"><button class="btn text st" data-act="closeDlg">${t('bd_cancel')}</button><button class="btn filled st" data-act="${act}" ${dataAttrs(data)}>${esc(btn)}</button></div>`)}
 
+/* ---------- record dialogs with files and workflows ---------- */
+const cards=(entity,id,label,title,o={})=>`<div class="bd_cards">${MH.files.attach({module:'board',entity,entityId:id,title,...o})}${MH.workflowCard({module:'board',entity,entityId:id,entityLabel:label})}</div>`;
+function polDlg(id){const p=M.policies.find(x=>x.id===id);if(!p)return closeDlg();st.redraw=null;st.live=false;const n=policyNext(p);
+ openDlg(head(esc(p.title))+`<div class="dlg-body">${kv('policy',t('bd_pol_kind'),esc(t('bd_pk_'+p.kind)))}${kv('event_available',t('bd_adopted'),esc(p.adopted?fDate(p.adopted):t('bd_not_set')))}${kv('history',t('bd_last_review'),esc(p.reviewed?fDate(p.reviewed):t('bd_not_set')))}${n?kv('event_repeat',t('bd_next_rev_l'),esc(fDate(n))):''}
+ ${p.link?`<div class="skills">${LINK(p.link,t('bd_open_doc'))}</div>`:''}${cards('policy',p.id,p.title,t('bd_files_pol'))}</div>
+ <div class="dlg-foot">${canE()?`<button class="btn tonal has-icon st" data-act="bd_pol_edit" data-id="${id}">${ms('edit')}${t('bd_edit')}</button>`:''}<button class="btn filled st" data-act="closeDlg">${t('bd_done_btn')}</button></div>`)}
+function resDlg(id){const mo=M.motions.find(x=>x.id===id);if(!mo)return closeDlg();st.redraw=null;st.live=false;const g=mtg(mo.mtg);
+ openDlg(head(esc(mo.rno||t('bd_s_res')))+`<div class="dlg-body"><p class="t-body-l bd_pre" style="margin-top:0">${esc(mo.text)}</p>
+ ${g?kv('event',t('bd_s_meeting'),esc(g.title+' · '+fDate(g.at))):''}${mo.by||mo.sec?kv('record_voice_over',t('bd_moved_by'),esc([mn(mo.by),mo.sec?t('bd_seconded_x',{n:mn(mo.sec)}):''].filter(Boolean).join(' · '))):''}${kv('how_to_vote',t('bd_result'),esc(t('bd_votes',{y:mo.yes,n:mo.no,a:mo.ab})))}
+ <div class="skills">${resTag(mo.res)}</div>${cards('resolution',mo.id,mo.rno?mo.rno+' · '+mo.text.slice(0,60):mo.text.slice(0,80),t('bd_files_res'))}</div>
+ <div class="dlg-foot">${g?`<button class="btn tonal has-icon st" data-act="bd_mtg" data-id="${g.id}">${ms('event')}${t('bd_open_mtg')}</button>`:''}<button class="btn filled st" data-act="closeDlg">${t('bd_done_btn')}</button></div>`)}
+
+/* ---------- guided flows (MH.wizard), modeled on Boardable's agenda builder and minutes maker and OnBoard's minutes builder ---------- */
+const W_=k=>'bd_w_'+k;
+const wv=(k,fb)=>{const x=MH.val(W_(k));return x===undefined?fb:x};
+const F=o=>MH.field({...o,id:W_(o.id)});
+const wsw=(k,on,lbl,sub)=>`<div class="switch-row"><div><div class="t-body-l">${esc(lbl)}</div>${sub?`<div class="t-body-m muted">${esc(sub)}</div>`:''}</div><button type="button" id="${W_(k)}" class="switch st ${on?'on':''}" data-act="bd_wsw" role="switch" aria-checked="${!!on}" aria-label="${esc(lbl)}"></button></div>`;
+const wErr=m=>m?`<div class="si-err bd_werr" role="alert">${ms('error')}<span>${esc(m)}</span></div>`:'';
+const due14=()=>iso(new Date(today().getTime()+14*DAYMS));
+const BLANK={rows:()=>({n:'',o:'',vot:true,em:''}),ag:()=>({t:'',k:'discussion',d:'10',p:'',l:''}),acts:()=>({t:'',o:'',d:due14()})};
+const FIRST={rows:'rn',ag:'at',acts:'xt'};
+const rowHead=(list,i,n,lbl,move)=>`<div class="bd_wrow_h"><span class="t-label-l muted num">${esc(lbl)}</span><span class="bd_act">${move&&i>0?IB('bd_wz_row','arrow_upward',t('bd_move_up'),{list,op:'up',i}):''}${move&&i<n-1?IB('bd_wz_row','arrow_downward',t('bd_move_down'),{list,op:'down',i}):''}${IB('bd_wz_row','close',t('bd_wz_remove_row'),{list,op:'rm',i})}</span></div>`;
+const addRow=(list,ic,lk)=>`<div><button type="button" class="btn text has-icon st" data-act="bd_wz_row" data-list="${list}" data-op="add">${ms(ic)}${t(lk)}</button></div>`;
+const yearsOpts=()=>['1','2','3','4','5','6'].map(n=>[n,t('bd_years_n',{n})]);
+const limitOpts=()=>[['0',t('bd_no_limit')],...['1','2','3','4','5','6'].map(n=>[n,t('bd_terms_n',{n})])];
+const monthOpts=blank=>[...(blank?[['',t('bd_not_set')]]:[]),...Array.from({length:12},(_,i)=>[String(i+1),monthName(i+1)])];
+/* open a wizard only once the data is in (the Home checklist can start one before the module has loaded) */
+function openWz(make,...a){if(!sync()){LD();snack(t('bd_wait'),'hourglass_empty');return}st.redraw=null;st.live=false;const w=make(...a);if(w){st.wz=w;w.open()}}
+
+/* ----- 1. Set up the board: bylaws rules → members and officers → committees → legal profile → review ----- */
+const COMS=['finance','governance','audit','fundraising','facilities','religious'];
+const termEndOf=v=>{if(v.te)return pISO(v.te);const s=pISO(v.ts)||today();return new Date(s.getFullYear()+(+v.ty||M.set.termYears||2),s.getMonth(),s.getDate()-1)};
+const comNames=v=>{const have=new Set(M.committees.map(c=>c.name.toLowerCase()));const out=[];
+ [...Object.keys(v.coms||{}).filter(k=>v.coms[k]).map(k=>t('bd_cm_'+k)),...String(v.cother||'').split('\n').map(s=>s.trim()).filter(s=>s.length>=2)]
+  .forEach(n=>{const k=n.toLowerCase();if(!have.has(k)&&!out.some(x=>x.toLowerCase()===k))out.push(n)});return out};
+function setupWizard(){const s=M.set;const held=new Set(active().map(x=>x.office).filter(Boolean));const offs=OFFICES.filter(o=>!held.has(o));
+ const have=new Set(M.committees.map(c=>c.name.toLowerCase()));const comOpts=COMS.filter(k=>!have.has(t('bd_cm_'+k).toLowerCase()));
+ const rows=offs.map(o=>({...BLANK.rows(),o}));if(!M.members.length||!rows.length)rows.push(BLANK.rows());
+ return MH.wizard({id:'board.setup',title:t('bd_wz_setup'),finishLabel:t('bd_wz_setup_finish'),
+  initial:{qk:s.quorumKind,qn:s.quorumNumber?String(s.quorumNumber):'',ty:String(s.termYears),tl:String(s.termLimit),rows,ts:iso(today()),te:'',
+   coms:Object.fromEntries(comOpts.map(k=>[k,k==='finance'||k==='governance'])),cother:'',
+   fy:String(s.fyEndMonth),et:s.entityType,church:!!s.churchStatus,small:!!s.smallOrg,ag:!!s.agRegistered,im:s.incMonth?String(s.incMonth):'',iy:s.incYear?String(s.incYear):'',_ds:false,_dm:[],_dc:[]},
+  steps:[
+   {id:'rules',title:t('bd_wz_rules'),sub:t('bd_wz_rules_sub'),skip:()=>!canM(),
+    render:(v,e)=>F({id:'qk',label:t('bd_quorum_rule'),kind:'select',value:v.qk,options:[['majority',t('bd_qk_majority_l')],['number',t('bd_qk_number')]],help:t('bd_wz_qk_help'),autofocus:true})+
+     F({id:'qn',label:t('bd_quorum_n'),kind:'number',value:v.qn,err:e.qn,help:t('bd_wz_qn_help'),attrs:'min="1" max="500" inputmode="numeric"'})+
+     `<div class="row2">${F({id:'ty',label:t('bd_term_len'),kind:'select',value:v.ty,options:yearsOpts()})}${F({id:'tl',label:t('bd_term_limit'),kind:'select',value:v.tl,options:limitOpts()})}</div>`,
+    read:v=>({qk:wv('qk',v.qk),qn:wv('qn',v.qn),ty:wv('ty',v.ty),tl:wv('tl',v.tl)}),
+    validate:v=>v.qk==='number'&&!intOk(v.qn,1,500)?{qn:t('bd_err_qn')}:null,
+    summary:v=>[[t('bd_quorum_rule'),esc(v.qk==='number'?t('bd_quorum_fixed',{n:v.qn}):t('bd_qk_majority_l'))],[t('bd_term_len'),esc(t('bd_years_n',{n:v.ty}))],[t('bd_term_limit'),esc(v.tl==='0'?t('bd_no_limit'):t('bd_terms_n',{n:v.tl}))]]},
+   {id:'members',title:t('bd_wz_members'),sub:t('bd_wz_members_sub'),
+    render:(v,e)=>{const ex=active();return`${ex.length?`<div class="phone-note bd_note">${ms('groups')}<div class="t-body-m grow">${esc(t('bd_wz_have',{n:sortRoster(ex).map(x=>x.n).join(MH.lang==='ar'?'، ':', ')}))}</div></div>`:''}${wErr(e.list)}
+     ${v.rows.map((r,i)=>`<div class="bd_wrow">${rowHead('rows',i,v.rows.length,t('bd_wz_person_n',{n:i+1}))}
+      ${F({id:'rn'+i,label:t('bd_full_name'),value:r.n,err:e['n'+i],autofocus:i===0,attrs:'autocomplete="off"'})}
+      <div class="row2">${F({id:'ro'+i,label:t('bd_office'),kind:'select',value:r.o,err:e['o'+i],options:[['',t('bd_director')],...OFFICES.map(o=>[o,t('bd_of_'+o)])]})}${F({id:'re'+i,label:t('bd_email'),kind:'email',value:r.em,err:e['e'+i],optional:true})}</div>
+      ${wsw('rv'+i,r.vot,t('bd_voting'),'')}</div>`).join('')}${addRow('rows','person_add','bd_wz_add_person')}
+     <div class="row2">${F({id:'ts',label:t('bd_term_start'),kind:'date',value:v.ts,err:e.ts})}${F({id:'te',label:t('bd_term_end'),kind:'date',value:v.te,err:e.te,optional:true,help:t('bd_wz_te_help',{n:v.ty})})}</div>`},
+    read:v=>({rows:v.rows.map((r,i)=>({n:wv('rn'+i,r.n),o:wv('ro'+i,r.o),em:wv('re'+i,r.em),vot:wv('rv'+i,r.vot)})),ts:wv('ts',v.ts),te:wv('te',v.te)}),
+    validate:v=>{const e={};const named=v.rows.map((r,i)=>[r,i]).filter(([r])=>r.n);if(!named.length&&!active().length)e.n0=e.list=t('bd_wz_err_none');const seen={};
+     named.forEach(([r,i])=>{if(r.n.length<2)e['n'+i]=t('bd_err_name');else if(active().some(x=>x.n.toLowerCase()===r.n.toLowerCase())||named.some(([q,j])=>j<i&&q.n.toLowerCase()===r.n.toLowerCase()))e['n'+i]=t('bd_wz_err_dup');
+      if(!emailOk(r.em))e['e'+i]=t('bd_err_email');
+      if(r.o){const h=active().find(x=>x.office===r.o);if(h)e['o'+i]=t('bd_err_office',{n:h.n});else if(seen[r.o])e['o'+i]=t('bd_wz_err_office2');seen[r.o]=1}});
+     if(!pISO(v.ts))e.ts=t('bd_err_date');else if(v.te&&v.te<=v.ts)e.te=t('bd_err_te');return e},
+    summary:v=>{const l=v.rows.filter(r=>r.n);return[[t('bd_wz_new_people'),l.length?esc(l.map(r=>r.n+(r.o?' ('+t('bd_of_'+r.o)+')':'')+(r.vot?'':' · '+t('bd_nonvoting'))).join(MH.lang==='ar'?'، ':', ')):''],[t('bd_term'),esc(fDate(pISO(v.ts))+' – '+fDate(termEndOf(v)))]]}},
+   {id:'committees',title:t('bd_committees'),sub:t('bd_wz_coms_sub'),
+    render:v=>`${M.committees.length?`<div class="phone-note bd_note">${ms('workspaces')}<div class="t-body-m grow">${esc(t('bd_wz_have_coms',{n:M.committees.map(c=>c.name).join(MH.lang==='ar'?'، ':', ')}))}</div></div>`:''}
+     <div>${Object.keys(v.coms).map(k=>wsw('c_'+k,v.coms[k],t('bd_cm_'+k),t('bd_cm_'+k+'_s'))).join('')}</div>
+     ${F({id:'cother',label:t('bd_wz_other_coms'),kind:'textarea',value:v.cother,optional:true,help:t('bd_wz_other_coms_help'),attrs:'rows="3"'})}`,
+    read:v=>({coms:Object.fromEntries(Object.keys(v.coms).map(k=>[k,wv('c_'+k,v.coms[k])])),cother:wv('cother',v.cother)}),
+    validate:v=>String(v.cother||'').split('\n').some(s=>s.trim().length>120)?{cother:t('bd_wz_err_com_long')}:null,
+    summary:v=>[[t('bd_wz_new_coms'),esc(comNames(v).join(MH.lang==='ar'?'، ':', '))]]},
+   {id:'legal',title:t('bd_wz_legal'),sub:t('bd_wz_legal_sub'),skip:()=>!canM(),
+    render:(v,e)=>`${F({id:'fy',label:t('bd_fy_end'),kind:'select',value:v.fy,options:Array.from({length:12},(_,i)=>[String(i+1),t('bd_fy_end_v',{m:monthName(i+1)})]),autofocus:true})}
+     ${F({id:'et',label:t('bd_entity'),kind:'select',value:v.et,options:[['religious',t('bd_et_religious')],['publicBenefit',t('bd_et_publicBenefit')]],help:t('bd_entity_help')})}
+     <div>${wsw('church',v.church,t('bd_church'),t('bd_church_sub'))}${wsw('small',v.small,t('bd_small'),t('bd_small_sub'))}${wsw('ag',v.ag,t('bd_ag'),t('bd_ag_sub'))}</div>
+     <div class="row2">${F({id:'im',label:t('bd_inc_month'),kind:'select',value:v.im,options:monthOpts(true)})}${F({id:'iy',label:t('bd_inc_year'),kind:'number',value:v.iy,err:e.iy,attrs:'min="1850" inputmode="numeric"'})}</div>
+     <div class="t-body-s muted">${t('bd_inc_help')}</div>`,
+    read:v=>({fy:wv('fy',v.fy),et:wv('et',v.et),church:wv('church',v.church),small:wv('small',v.small),ag:wv('ag',v.ag),im:wv('im',v.im),iy:wv('iy',v.iy)}),
+    validate:v=>v.iy!==''&&!intOk(v.iy,1850,yearOf())?{iy:t('bd_err_year',{y:yearOf()})}:v.iy!==''&&!v.im?{iy:t('bd_err_inc_month')}:null,
+    summary:v=>[[t('bd_fy_end'),esc(t('bd_fy_end_v',{m:monthName(+v.fy)}))],[t('bd_entity'),esc(t('bd_et_'+v.et))],[t('bd_church'),esc(t(v.church?'bd_yes':'bd_no'))],[t('bd_small'),esc(t(v.small?'bd_yes':'bd_no'))],[t('bd_inc'),v.im&&v.iy?esc(monthName(+v.im)+' '+v.iy):'']]}],
+  onFinish:async v=>{
+   try{if(canM()&&!v._ds){await MH.db.m('BdSaveSettings',{fyEndMonth:+v.fy,entityType:v.et,churchStatus:!!v.church,smallOrg:!!v.small,agRegistered:!!v.ag,incMonth:v.im?+v.im:null,incYear:v.iy?+v.iy:null,quorumKind:v.qk,quorumNumber:v.qk==='number'?+v.qn:null,termYears:+v.ty,termLimit:+v.tl});v._ds=true}
+    const te=iso(termEndOf(v));
+    for(const r of v.rows.filter(r=>r.n)){if(v._dm.includes(r.n))continue;await MH.db.m('BdCreateMember',{name:r.n,office:r.o||'',voting:!!r.vot,termStart:v.ts,termEnd:te,termNumber:1,email:r.em||null,phone:null,notes:null});v._dm.push(r.n)}
+    for(const n of comNames(v)){if(v._dc.includes(n))continue;await MH.db.m('BdCreateCommittee',{name:n,charter:null,chairId:null});v._dc.push(n)}}
+   catch(e){MH.refresh('board.');snack(t('bd_wz_partial',{e:e.message||t('bd_err')}),'error');return null}
+   await MH.refresh('board.');st.tab='roster';st.page='main';snack(t('bd_wz_setup_done',{m:v._dm.length,c:v._dc.length}),'groups');if(MH.view!=='board')go('board');else render();return true}})}
+
+/* ----- 2. Prepare a meeting: details → agenda → board packet → notice → review ----- */
+const STD_AGENDA=[['call','info',5],['minutes','consent',5],['reports','info',20],['committees','info',15],['old','discussion',15],['new','decision',20],['adjourn','info',2]];
+const stdAgenda=()=>STD_AGENDA.map(([k,kind,d])=>({t:t('bd_ag_'+k),k:kind,d:String(d),p:'',l:''}));
+const lastAgenda=()=>{const g=M.meetings.filter(x=>itemsOf(x.id).length).sort((a,b)=>b.at-a.at)[0];return g?itemsOf(g.id).map(it=>({t:it.title,k:it.kind,d:it.dur==null?'':String(it.dur),p:it.who,l:''})):null};
+const wzWhen=v=>{const d=pISO(v.date);if(!d)return null;const [h,mi]=String(v.time||'00:00').split(':').map(Number);d.setHours(h||0,mi||0,0,0);return d};
+function noticeText(v){const d=wzWhen(v);const its=v.ag.filter(r=>r.t);
+ return[t('bd_nt_head',{t:v.title}),'',d?t('bd_nt_when',{d:fFull(d),tm:fTime(d)}):'',v.loc?t('bd_nt_where',{l:v.loc}):'','',t('bd_agenda')+':',...its.map((r,i)=>`${i+1}. ${r.t}${r.l?' ('+r.l+')':''}`),'',t('bd_nt_foot')].filter((x,i,a)=>x!==''||(a[i-1]!==''&&i>0)).join('\n')}
+function prepWizard(){const sec=active().find(x=>x.office==='secretary');const L=st.last||{};
+ return MH.wizard({id:'board.prep',title:t('bd_wz_prep'),finishLabel:t('bd_wz_prep_finish'),
+  initial:{title:t('bd_default_mtg'),kind:L.kind||'regular',com:'',date:iso(new Date(today().getTime()+7*DAYMS)),time:L.time||'19:00',loc:L.loc||'',ag:stdAgenda(),src:'std',todo:true,owner:sec?sec.id:'',_mid:null,_ni:0,_act:false},
+  steps:[
+   {id:'details',title:t('bd_wz_details'),
+    render:(v,e)=>`${F({id:'title',label:t('bd_mtg_title'),value:v.title,err:e.title,autofocus:true,attrs:'autocomplete="off"'})}
+     <div class="row2">${F({id:'kind',label:t('bd_kind'),kind:'select',value:v.kind,err:e.kind,options:['regular','special','annual','committee'].map(k=>[k,t('bd_k_'+k)])})}${M.committees.length?F({id:'com',label:t('bd_committee'),kind:'select',value:v.com,err:e.com,options:[['',t('bd_wz_whole_board')],...M.committees.map(c=>[c.id,c.name])],help:t('bd_wz_com_help')}):''}</div>
+     <div class="row2">${F({id:'date',label:t('bd_date'),kind:'date',value:v.date,err:e.date})}${F({id:'time',label:t('bd_time'),kind:'time',value:v.time,err:e.time})}</div>
+     ${F({id:'loc',label:t('bd_location'),value:v.loc,optional:true,help:L.loc&&v.loc===L.loc?t('bd_wz_remembered'):''})}`,
+    read:v=>({title:wv('title',v.title),kind:wv('kind',v.kind),com:wv('com',v.com)||'',date:wv('date',v.date),time:wv('time',v.time),loc:wv('loc',v.loc)}),
+    validate:v=>{const e={};if(String(v.title).length<3)e.title=t('bd_err_title');if(!pISO(v.date))e.date=t('bd_err_date');if(!/^\d\d:\d\d/.test(v.time||''))e.time=t('bd_err_time');
+     if(v.kind==='committee'){if(!M.committees.length)e.kind=t('bd_wz_err_no_com');else if(!v.com)e.com=t('bd_err_com_pick')}return e},
+    summary:v=>{const d=wzWhen(v);const c=com(v.com);return[[t('bd_mtg_title'),esc(v.title)],[t('bd_kind'),esc(t('bd_k_'+v.kind)+(v.kind==='committee'&&c?' · '+c.name:''))],[t('bd_when'),d?esc(fFull(d)+' · '+fTime(d)):''],[t('bd_where'),esc(v.loc)]]}},
+   {id:'agenda',title:t('bd_agenda'),sub:t('bd_wz_agenda_sub'),
+    render:(v,e)=>{const last=lastAgenda();const total=v.ag.reduce((s,r)=>s+(r.t&&intOk(r.d,0,600)?+r.d:0),0);
+     return`<div class="chips bd_wrapc" role="group" aria-label="${esc(t('bd_wz_start_from'))}">${[['std','bd_wz_src_std'],...(last?[['last','bd_wz_src_last']]:[]),['blank','bd_wz_src_blank']].map(([k,lk])=>`<button type="button" class="chip st ${v.src===k?'on':''}" data-act="bd_wz_src" data-v="${k}" aria-pressed="${v.src===k}">${v.src===k?ms('check'):''}${t(lk)}</button>`).join('')}</div>${wErr(e.list)}
+     ${v.ag.map((r,i)=>`<div class="bd_wrow">${rowHead('ag',i,v.ag.length,t('bd_wz_item_n',{n:i+1}),true)}
+      ${F({id:'at'+i,label:t('bd_item_title'),value:r.t,err:e['t'+i],attrs:'autocomplete="off"'})}
+      <div class="bd_row3">${F({id:'ak'+i,label:t('bd_item_kind'),kind:'select',value:r.k,options:['info','discussion','decision','consent'].map(k=>[k,t('bd_ik_'+k)])})}${F({id:'ad'+i,label:t('bd_minutes_len'),kind:'number',value:r.d,err:e['d'+i],attrs:'min="0" max="600" inputmode="numeric"'})}${F({id:'ap'+i,label:t('bd_presenter'),value:r.p,optional:true})}</div></div>`).join('')}
+     ${addRow('ag','playlist_add','bd_add_item')}<div class="t-body-m muted bd_total num">${esc(t('bd_total_time',{n:total}))} · ${esc(t('bd_ik_help'))}</div>`},
+    read:v=>({ag:v.ag.map((r,i)=>({...r,t:wv('at'+i,r.t),k:wv('ak'+i,r.k),d:wv('ad'+i,r.d),p:wv('ap'+i,r.p)}))}),
+    validate:v=>{const e={};const named=v.ag.map((r,i)=>[r,i]).filter(([r])=>r.t);if(!named.length)e.t0=e.list=t('bd_wz_err_agenda');
+     named.forEach(([r,i])=>{if(r.t.length<2)e['t'+i]=t('bd_err_item');if(r.d!==''&&!intOk(r.d,0,600))e['d'+i]=t('bd_err_dur')});return e},
+    summary:v=>{const l=v.ag.filter(r=>r.t);return[[t('bd_wz_items'),esc(l.map(r=>r.t).join(' · '))],[t('bd_wz_total'),esc(t('bd_min_n',{n:l.reduce((s,r)=>s+(+r.d||0),0)}))]]}},
+   {id:'packet',title:t('bd_wz_packet'),sub:t('bd_wz_packet_sub'),
+    render:(v,e)=>v.ag.map((r,i)=>r.t?F({id:'al'+i,label:t('bd_wz_link_for',{n:i+1,t:r.t}),kind:'url',value:r.l,err:e['l'+i],optional:true,autofocus:i===0}):'').join('')+`<div class="phone-note bd_note">${ms('upload_file')}<div class="t-body-m grow">${t('bd_wz_packet_files')}</div></div>`,
+    read:v=>({ag:v.ag.map((r,i)=>({...r,l:wv('al'+i,r.l)||''}))}),
+    validate:v=>{const e={};v.ag.forEach((r,i)=>{if(r.t&&!urlOk(r.l))e['l'+i]=t('bd_err_link')});return e},
+    summary:v=>[[t('bd_wz_links'),esc(String(v.ag.filter(r=>r.t&&r.l).length))]]},
+   {id:'notice',title:t('bd_wz_notice'),sub:t('bd_wz_notice_sub'),
+    render:v=>{const d=wzWhen(v);const hrs=d?(d-new Date())/36e5:999;
+     const warn=v.kind==='special'&&hrs<96?`<div class="phone-note bd_note bd_warnnote">${ms('schedule')}<div class="t-body-m grow">${t('bd_wz_notice_special')} ${LINK('https://california.public.law/codes/corporations_code_section_9211',t('bd_src_9211'))}</div></div>`
+      :v.kind==='regular'?`<div class="t-body-s muted">${t('bd_wz_notice_regular')} ${LINK('https://california.public.law/codes/corporations_code_section_9211',t('bd_src_9211'))}</div>`:'';
+     return`${warn}${F({id:'notice',label:t('bd_wz_notice_text'),kind:'textarea',value:noticeText(v),attrs:'readonly rows="10" style="height:220px"'})}
+      <div><button type="button" class="btn tonal has-icon st" data-act="bd_wz_copy">${ms('content_copy')}${t('bd_wz_copy')}</button></div>
+      <div>${wsw('todo',v.todo,t('bd_wz_todo'),t('bd_wz_todo_sub'))}</div>${F({id:'owner',label:t('bd_owner'),kind:'select',value:v.owner,options:memOpts(t('bd_no_owner'))})}`},
+    read:v=>({todo:wv('todo',v.todo),owner:wv('owner',v.owner)||''}),
+    summary:v=>[[t('bd_wz_todo'),esc(v.todo?t('bd_wz_todo_yes',{n:v.owner?mn(v.owner):t('bd_no_owner')}):t('bd_no'))]]}],
+  onFinish:async v=>{const d=wzWhen(v);const its=v.ag.filter(r=>r.t);
+   try{if(!v._mid){const r=await MH.db.m('BdCreateMeeting',{title:v.title,kind:v.kind,startsAt:d.toISOString(),location:v.loc||null,committeeId:v.kind==='committee'?v.com||null:null});v._mid=r.bdMeeting_insert.id}
+    for(let i=v._ni;i<its.length;i++){const r=its[i];await MH.db.m('BdAddAgendaItem',{meetingId:v._mid,position:i+1,title:r.t,kind:r.k,presenter:r.p||null,durationMin:num(r.d),link:r.l||null});v._ni=i+1}
+    if(v.todo&&!v._act){await MH.db.m('BdCreateAction',{title:t('bd_wz_todo_title',{t:v.title}),ownerId:v.owner||null,dueOn:iso(today()),meetingId:v._mid});v._act=true}}
+   catch(e){MH.refresh('board.');snack(t('bd_wz_partial',{e:e.message||t('bd_err')}),'error');return null}
+   st.last={...st.last,time:v.time,loc:v.loc,kind:v.kind};await MH.refresh('board.');st.page='mtg';st.mtgId=v._mid;go('board');snack(t('bd_wz_prep_done'),'event');return true}})}
+
+/* ----- 3. Run a meeting: attendance and quorum → motions → action items → minutes → review ----- */
+function genMinutes(g,v){const q=quorumOf(v.att);const who=k=>sortRoster(active()).filter(x=>v.att[x.id]===k).map(x=>x.n).join(MH.lang==='ar'?'، ':', ');
+ const mos=[...motionsOf(g.id),...v.mos.map(m=>({...m}))];const acts=v.acts.filter(a=>a.t);const its=itemsOf(g.id);const L=[];
+ L.push(g.title,[fFull(g.at),fTime(g.at),g.loc].filter(Boolean).join(' · '),'');
+ ['present','remote','absent','excused'].forEach(k=>{const n=who(k);if(n)L.push(t('bd_mn_'+k,{n}))});
+ L.push(t(q.met?'bd_mn_q_met':'bd_mn_q_not',{p:q.present,n:q.n,q:q.need}),'');
+ if(its.length)L.push(t('bd_agenda')+':',...its.map((it,i)=>`${i+1}. ${it.title}`),'');
+ if(mos.length)L.push(t('bd_motions')+':',...mos.map((m,i)=>`${i+1}. ${m.text} ${[m.by?t('bd_moved_x',{n:mn(m.by)}):'',m.sec?t('bd_seconded_x',{n:mn(m.sec)}):''].filter(Boolean).join(', ')}. ${t('bd_votes',{y:m.yes,n:m.no,a:m.ab})}. ${t('bd_res_'+m.res)}${m.rno?' ('+m.rno+')':''}`),'');
+ if(acts.length)L.push(t('bd_tab_actions')+':',...acts.map(a=>`- ${a.t}${a.o?' · '+mn(a.o):''}${pISO(a.d)?' · '+t('bd_due_x',{d:fDate(pISO(a.d))}):''}`),'');
+ L.push(t('bd_mn_adjourned'),t('bd_mn_submitted'));return L.join('\n')}
+function runWizard(id){const g=mtg(id);if(!g)return null;
+ const qLine=v=>{const q=quorumOf(v.att);return TAG(q.met?'ok':q.marked?'bad':'neutral',q.n?t('bd_quorum_line',{p:q.present,n:q.n,q:q.need}):t('bd_no_voters'),q.met?'how_to_reg':'group')};
+ return MH.wizard({id:'board.run.'+id,title:t('bd_wz_run_t',{t:g.title}),finishLabel:t('bd_wz_run_finish'),
+  initial:{att:{...(M.att[id]||{})},mos:[],mt:'',mby:'',msec:'',my:'',mn:'0',ma:'0',mres:'',mreg:false,acts:[BLANK.acts()],min:g.min||'',minGen:'',_att:false,_m:0,_a:0,_min:false,_held:false},
+  steps:[
+   {id:'att',title:t('bd_wz_att'),sub:t('bd_wz_att_sub'),
+    render:(v,e)=>{const marked=Object.keys(v.att).length;return`<div class="bd_wq">${qLine(v)}</div>${wErr(e.att)}
+     <div><button type="button" class="btn tonal has-icon st" data-act="bd_wz_allp">${ms('done_all')}${t(marked?'bd_rest_present':'bd_all_present')}</button></div>
+     <div class="list">${sortRoster(active()).map(x=>{const s=v.att[x.id]||'';return`<div class="li bd_arow">${AV(x.n)}<span class="grow"><div class="t-body-l">${esc(x.n)}</div><div class="t-body-m muted">${esc([x.office?t('bd_of_'+x.office):'',x.voting?'':t('bd_nonvoting')].filter(Boolean).join(' · ')||t('bd_director'))}</div></span>
+      <span class="chips bd_achips" role="group" aria-label="${esc(t('bd_attendance_for',{n:x.n}))}">${['present','remote','absent','excused'].map(k=>`<button type="button" class="chip st ${s===k?'on':''}" data-act="bd_wz_att" data-m="${x.id}" data-v="${k}" aria-pressed="${s===k}">${s===k?ms('check'):''}${t('bd_at_'+k)}</button>`).join('')}</span></div>`}).join('')||`<div class="empty">${t('bd_e_att')}</div>`}</div>`},
+    validate:v=>Object.keys(v.att).length?null:{att:t('bd_wz_err_att')},
+    summary:v=>{const c=k=>Object.values(v.att).filter(s=>s===k).length;const q=quorumOf(v.att);return[[t('bd_attendance'),esc(['present','remote','absent','excused'].map(k=>t('bd_at_'+k)+' '+c(k)).join(' · '))],[t('bd_wz_quorum'),esc(t(q.met?'bd_q_met':'bd_q_not'))]]}},
+   {id:'motions',title:t('bd_motions'),sub:t('bd_wz_motions_sub'),
+    render:(v,e)=>{const q=quorumOf(v.att);const old=motionsOf(id);const people=memOpts(t('bd_none'));
+     const row=(m,i,rm)=>`<div class="li"><span class="lead sq ${m.res==='carried'?'pri':'lo'}">${ms('gavel')}</span><span class="grow"><div class="t-body-l bd_wrap">${esc(m.text)}</div><div class="t-body-m muted num">${esc(t('bd_votes',{y:m.yes,n:m.no,a:m.ab}))}</div><div class="skills">${resTag(m.res)}${m.rno?TAG('info',m.rno,'bookmark'):''}</div></span>${rm?IB('bd_wz_motion_rm','close',t('bd_wz_remove_row'),{i}):''}</div>`;
+     return`${q.marked&&!q.met?`<div class="phone-note bd_note bd_warnnote">${ms('warning')}<div class="t-body-m grow">${t('bd_q_warn')}</div></div>`:''}
+     ${old.length||v.mos.length?`<div class="list">${old.map(m=>row(m,0,false)).join('')}${v.mos.map((m,i)=>row(m,i,true)).join('')}</div>`:`<div class="t-body-m muted">${t('bd_wz_no_motions')}</div>`}
+     <div class="bd_wrow"><div class="t-title-s">${t('bd_record_motion')}</div>
+     ${F({id:'mt',label:t('bd_motion_text'),kind:'textarea',value:v.mt,err:e.mt,help:t('bd_motion_help'),autofocus:true,attrs:'rows="2"'})}
+     <div class="row2">${F({id:'mby',label:t('bd_moved_by'),kind:'select',value:v.mby,options:people})}${F({id:'msec',label:t('bd_seconded_by'),kind:'select',value:v.msec,err:e.msec,options:people})}</div>
+     <div class="bd_row3">${F({id:'my',label:t('bd_for'),kind:'number',value:v.my===''?String(q.present||''):v.my,err:e.my,attrs:'min="0" inputmode="numeric"'})}${F({id:'mn',label:t('bd_against'),kind:'number',value:v.mn,attrs:'min="0" inputmode="numeric"'})}${F({id:'ma',label:t('bd_abstain'),kind:'number',value:v.ma,attrs:'min="0" inputmode="numeric"'})}</div>
+     ${F({id:'mres',label:t('bd_result'),kind:'select',value:v.mres,err:e.mres,options:[['',t('bd_res_auto')],...['carried','failed','tabled','withdrawn'].map(k=>[k,t('bd_res_'+k)])],help:t('bd_votes_help')})}
+     ${wsw('mreg',v.mreg,t('bd_add_register'),t('bd_add_register_sub'))}
+     <div><button type="button" class="btn tonal has-icon st" data-act="bd_wz_motion">${ms('gavel')}${t('bd_wz_add_motion')}</button></div></div>`},
+    read:v=>({mt:wv('mt',v.mt),mby:wv('mby',v.mby)||'',msec:wv('msec',v.msec)||'',my:wv('my',v.my),mn:wv('mn',v.mn),ma:wv('ma',v.ma),mres:wv('mres',v.mres)||'',mreg:wv('mreg',v.mreg)}),
+    validate:v=>v.mt?{mt:t('bd_wz_err_pending')}:null,
+    summary:v=>[[t('bd_wz_new_motions'),esc(v.mos.map(m=>m.text+' · '+t('bd_res_'+m.res)+(m.rno?' · '+m.rno:'')).join(' | '))]]},
+   {id:'actions',title:t('bd_tab_actions'),sub:t('bd_wz_acts_sub'),
+    render:(v,e)=>v.acts.map((a,i)=>`<div class="bd_wrow">${rowHead('acts',i,v.acts.length,t('bd_wz_task_n',{n:i+1}))}
+      ${F({id:'xt'+i,label:t('bd_act_title'),value:a.t,err:e['t'+i],autofocus:i===0,attrs:'autocomplete="off"'})}
+      <div class="row2">${F({id:'xo'+i,label:t('bd_owner'),kind:'select',value:a.o,options:memOpts(t('bd_no_owner'))})}${F({id:'xd'+i,label:t('bd_due'),kind:'date',value:a.d,optional:true})}</div></div>`).join('')+addRow('acts','add_task','bd_new_action'),
+    read:v=>({acts:v.acts.map((a,i)=>({t:wv('xt'+i,a.t),o:wv('xo'+i,a.o)||'',d:wv('xd'+i,a.d)}))}),
+    validate:v=>{const e={};v.acts.forEach((a,i)=>{if(a.t&&a.t.length<3)e['t'+i]=t('bd_err_action')});return e},
+    summary:v=>[[t('bd_wz_new_acts'),esc(v.acts.filter(a=>a.t).map(a=>a.t+(a.o?' · '+mn(a.o):'')).join(' | '))]]},
+   {id:'minutes',title:t('bd_minutes'),sub:t('bd_wz_min_sub'),
+    render:(v,e)=>{if(!v.min||v.min===v.minGen){v.min=v.minGen=genMinutes(g,v)}
+     return`${F({id:'min',label:t('bd_wz_min_draft'),kind:'textarea',value:v.min,err:e.min,autofocus:true,attrs:'rows="14" style="height:320px"'})}<div><button type="button" class="btn text has-icon st" data-act="bd_wz_regen">${ms('autorenew')}${t('bd_wz_regen')}</button></div>`},
+    read:v=>({min:wv('min',v.min)}),
+    validate:v=>v.min?null:{min:t('bd_err_minutes')},
+    summary:v=>[[t('bd_minutes'),esc(String(v.min).split('\n').filter(Boolean).slice(0,3).join(' · ').slice(0,180))]]}],
+  onFinish:async v=>{
+   try{if(!v._att){const cur=M.att[id]||{};for(const [m,s] of Object.entries(v.att))if(cur[m]!==s)await MH.db.m('BdSetAttendance',{meetingId:id,memberId:m,status:s});v._att=true}
+    for(let i=v._m;i<v.mos.length;i++){const m=v.mos[i];await MH.db.m('BdRecordMotion',{meetingId:id,text:m.text,movedById:m.by||null,secondedById:m.sec||null,votesFor:m.yes,votesAgainst:m.no,votesAbstain:m.ab,result:m.res,resolutionNo:m.rno||null});v._m=i+1}
+    const acts=v.acts.filter(a=>a.t);for(let i=v._a;i<acts.length;i++){const a=acts[i];await MH.db.m('BdCreateAction',{title:a.t,ownerId:a.o||null,dueOn:pISO(a.d)?a.d:null,meetingId:id});v._a=i+1}
+    if(!v._min){await MH.db.m('BdSaveMinutes',{id,minutes:v.min});v._min=true}
+    if(!v._held&&g.status==='planned'){await MH.db.m('BdUpdateMeeting',{id,title:g.title,kind:g.kind,startsAt:g.at.toISOString(),location:g.loc||null,committeeId:g.com||null,status:'held'});v._held=true}}
+   catch(e){MH.refresh('board.');snack(t('bd_wz_partial',{e:e.message||t('bd_err')}),'error');return null}
+   await MH.refresh('board.');st.page='mtg';st.mtgId=id;go('board');snack(t('bd_wz_run_done'),'task_alt');return true}})}
+
+/* the meeting to run from the Home checklist: today's or the latest past one without approved minutes, else the next one */
+function meetingToRun(){const end=new Date(today().getTime()+DAYMS);const ok=g=>g.status!=='cancelled'&&g.ms!=='approved';
+ return M.meetings.filter(g=>ok(g)&&g.at<end).sort((a,b)=>b.at-a.at)[0]||upcomingMtg().filter(ok)[0]||null}
+
+const WA={
+ bd_wsw:(d,el)=>{el.classList.toggle('on');el.setAttribute('aria-checked',el.classList.contains('on'))},
+ bd_wz_setup:()=>openWz(setupWizard),
+ bd_wz_prep:()=>openWz(prepWizard),
+ bd_wz_run:d=>openWz(runWizard,d.id),
+ bd_wz_run_next:()=>{if(!sync()){LD();snack(t('bd_wait'),'hourglass_empty');return}const g=meetingToRun();if(!g){snack(t('bd_wz_run_none'),'event');return openWz(prepWizard)}
+  st.page='mtg';st.mtgId=g.id;go('board');openWz(runWizard,g.id)},
+ bd_wz_row:d=>{const w=st.wz;if(!w)return;w.read();const L=w.v[d.list];if(!L)return;const i=+d.i;
+  if(d.op==='add')L.push(BLANK[d.list]());else if(d.op==='rm'){L.splice(i,1);if(!L.length)L.push(BLANK[d.list]())}else{const j=i+(d.op==='up'?-1:1);if(j>=0&&j<L.length)[L[i],L[j]]=[L[j],L[i]]}
+  if(d.list==='ag')w.v.src='';w.errs={};w.draw();if(d.op==='add')setTimeout(()=>{const e=document.getElementById(W_(FIRST[d.list]+(L.length-1)));e&&e.focus()},80)},
+ bd_wz_src:d=>{const w=st.wz;if(!w)return;w.read();const r=d.v==='std'?stdAgenda():d.v==='last'?lastAgenda():[BLANK.ag()];if(!r)return;w.v.ag=r;w.v.src=d.v;w.errs={};w.draw()},
+ bd_wz_copy:async()=>{const el=document.getElementById(W_('notice'));if(!el)return;try{await navigator.clipboard.writeText(el.value);snack(t('bd_wz_copied'),'content_copy')}catch(e){el.focus();el.select();snack(t('bd_wz_copy_manual'),'content_copy')}},
+ bd_wz_att:d=>{const w=st.wz;if(!w)return;w.v.att[d.m]=d.v;w.errs={};w.draw()},
+ bd_wz_allp:()=>{const w=st.wz;if(!w)return;active().forEach(x=>{if(!w.v.att[x.id])w.v.att[x.id]='present'});w.errs={};w.draw()},
+ bd_wz_motion:()=>{const w=st.wz;if(!w)return;w.read();const v=w.v,e={};const text=String(v.mt||'').trim();if(text.length<3)e.mt=t('bd_err_motion');
+  if(v.mby&&v.mby===v.msec)e.msec=t('bd_err_second');
+  const q=quorumOf(v.att);const vals=[v.my===''?String(q.present||0):v.my,v.mn,v.ma].map(x=>x===''||x==null?'0':String(x));if(vals.some(x=>!intOk(x,0,10000)))e.my=t('bd_err_votes');
+  const [y,n,a]=vals.map(Number);if(!e.my&&q.marked&&y+n+a>q.present)e.my=t('bd_err_votes_present',{n:q.present});
+  const res=v.mres||(y>n?'carried':'failed');if(v.mreg&&res!=='carried')e.mres=t('bd_err_reg_carried');
+  if(Object.keys(e).length){w.errs=e;return w.draw()}
+  v.mos.push({text,by:v.mby||'',sec:v.msec||'',yes:y,no:n,ab:a,res,rno:v.mreg?nextResNo(v.mos.map(m=>m.rno)):''});
+  Object.assign(v,{mt:'',mby:'',msec:'',my:'',mn:'0',ma:'0',mres:'',mreg:false});w.errs={};w.draw();snack(t('bd_motion_saved',{r:t('bd_res_'+res)}),'gavel')},
+ bd_wz_motion_rm:d=>{const w=st.wz;if(!w)return;w.read();w.v.mos.splice(+d.i,1);w.draw()},
+ bd_wz_regen:()=>{const w=st.wz;if(!w)return;w.read();const g=mtg(w.cfg.id.replace('board.run.',''));if(!g)return;w.v.min=w.v.minGen=genMinutes(g,w.v);w.draw()},
+ bd_att_all:async(d,el)=>{const a=M.att[d.id]||{};const list=active().filter(x=>!a[x.id]);
+  if(await busy(el,async()=>{for(const x of list)await MH.db.m('BdSetAttendance',{meetingId:d.id,memberId:x.id,status:'present'})}))snack(t('bd_marked_present',{n:list.length}),'done_all')},
+ bd_pol:d=>polDlg(d.id),
+ bd_res:d=>resDlg(d.id)
+};
+
 /* ---------- actions ---------- */
 const INV=['board.'];
-const run=(op,vars,el,success,icon,close=true)=>MH.mutate(op,vars,{btn:el,success,icon,invalidate:INV,close});
-const busy=async(el,fn)=>{if(el)el.disabled=true;try{await fn();return true}catch(e){snack(e.message||t('bd_err'),'error');return false}finally{MH.invalidate('board.');render();if(el&&el.isConnected)el.disabled=false}};
+const run=(op,vars,el,success,icon,close=true)=>MH.mutate(op,vars,{btn:el,success,icon,refresh:INV,close:close?'own':false});
+/* closes the dialog a bulk save started from, only if it is still the one open */
+const closeOwn=g=>{if(MH.dlgIsOpen()&&MH.dlgGen()===g)closeDlg()};
+const busy=async(el,fn)=>{if(el)el.disabled=true;try{await fn();return true}catch(e){snack(e.message||t('bd_err'),'error');return false}finally{MH.refresh('board.');render();if(el&&el.isConnected)el.disabled=false}};
 const memFill=x=>({name:x?x.n:'',office:x?x.office:'',voting:x?x.voting:true,ts:x&&x.ts?iso(x.ts):'',te:x&&x.te?iso(x.te):'',tn:x?String(x.tn):'1',email:x?x.email:'',phone:x?x.phone:'',notes:x?x.notes:'',status:x?x.status:'active'});
 const A={
  bd_retry:()=>{MH.invalidate('board.');render()},
@@ -410,13 +650,13 @@ const A={
  bd_com_rm:async(d,el)=>{if(await busy(el,()=>MH.db.m('BdRemoveCommitteeMember',{committeeId:d.c,memberId:d.m})))snack(t('bd_removed'),'person_remove')},
  /* meetings */
  bd_mtg:d=>{closeDlg();st.page='mtg';st.mtgId=d.id;go('board')},
- bd_mtg_new:()=>{const n=new Date(today().getTime()+7*DAYMS);st.f={title:t('bd_default_mtg'),kind:'regular',com:'',date:iso(n),time:'19:00',loc:'',status:'planned'};meetingFormDlg(null)},
+ bd_mtg_new:()=>openWz(prepWizard),
  bd_mtg_edit:d=>{const g=mtg(d.id);st.f={title:g.title,kind:g.kind,com:g.com||'',date:iso(g.at),time:hhmm(g.at),loc:g.loc,status:g.status};meetingFormDlg(d.id)},
  bd_mtg_save:async(d,el)=>{const f=st.f,e={};const title=String(f.title||'').trim();if(title.length<3)e.title=t('bd_err_title');
   if(!pISO(f.date))e.date=t('bd_err_date');if(!/^\d\d:\d\d/.test(f.time||''))e.time=t('bd_err_time');if(f.kind==='committee'&&!f.com)e.com=t('bd_err_com_pick');
   if(Object.keys(e).length)return meetingFormDlg(d.id||null,e);
   const dt=pISO(f.date);const [h,mi]=f.time.split(':').map(Number);dt.setHours(h,mi,0,0);
-  const v={title,kind:f.kind,startsAt:dt.toISOString(),location:String(f.loc||'').trim()||null,committeeId:f.kind==='committee'?f.com:null};
+  const v={title,kind:f.kind,startsAt:dt.toISOString(),location:String(f.loc||'').trim()||null,committeeId:f.kind==='committee'?f.com:null};st.last={...st.last,time:f.time,loc:v.location||''};
   if(d.id)await run('BdUpdateMeeting',{id:d.id,status:f.status||'planned',...v},el,t('bd_saved'));
   else{const r=await run('BdCreateMeeting',v,el,t('bd_mtg_added'),'event');if(r&&r.bdMeeting_insert){st.page='mtg';st.mtgId=r.bdMeeting_insert.id;render()}}},
  bd_mtg_del:d=>confirmDlg(t('bd_delete_meeting'),t('bd_delete_meeting_body'),t('bd_delete'),'bd_mtg_del_ok',{id:d.id}),
@@ -513,18 +753,19 @@ const A={
  bd_voter_new:d=>{st.f={names:'',note:''};voterDlg(d.id)},
  bd_voter_save:async(d,el)=>{const have=new Set(M.voters.filter(x=>x.el===d.id).map(x=>x.n.toLowerCase()));
   const names=[...new Set(String(st.f.names||'').split(/\n|,|،/).map(s=>s.trim()).filter(s=>s.length>=2))].filter(n=>!have.has(n.toLowerCase()));
-  if(!names.length)return voterDlg(d.id,{names:t('bd_err_voters')});const note=String(st.f.note||'').trim()||null;
-  const ok=await busy(el,async()=>{for(const n of names)await MH.db.m('BdAddVoter',{electionId:d.id,name:n,note})});if(ok){closeDlg();snack(t('bd_voters_added',{n:names.length}),'group_add')}},
+  if(!names.length)return voterDlg(d.id,{names:t('bd_err_voters')});const note=String(st.f.note||'').trim()||null;const g=MH.dlgGen();
+  const ok=await busy(el,async()=>{for(const n of names)await MH.db.m('BdAddVoter',{electionId:d.id,name:n,note})});if(ok){closeOwn(g);snack(t('bd_voters_added',{n:names.length}),'group_add')}},
  bd_voter_rm:async(d,el)=>{await run('BdRemoveVoter',{id:d.id},el,t('bd_removed'),'person_remove',false)},
  bd_results:d=>{st.f={};M.cands.filter(x=>x.el===d.id).forEach(x=>{st.f['v_'+x.id]=String(x.votes);st.f['e_'+x.id]=x.elected});resultsDlg(d.id)},
  bd_top:d=>{const el=elc(d.id);const c=M.cands.filter(x=>x.el===d.id).map(x=>({id:x.id,v:+(st.f['v_'+x.id]||0)})).sort((a,b)=>b.v-a.v);c.forEach((x,i)=>st.f['e_'+x.id]=i<el.seats&&x.v>0);resultsDlg(d.id)},
  bd_results_save:async(d,el)=>{const c=M.cands.filter(x=>x.el===d.id);const e={};c.forEach(x=>{if(!intOk(st.f['v_'+x.id],0,100000))e['v_'+x.id]=t('bd_err_votes')});
   const n=c.filter(x=>st.f['e_'+x.id]).length;const elx=elc(d.id);if(n>elx.seats)e['v_'+c[0].id]=t('bd_err_too_many',{n:elx.seats});
   if(Object.keys(e).length)return resultsDlg(d.id,e);
-  const ok=await busy(el,async()=>{for(const x of c)await MH.db.m('BdSetCandidateResult',{id:x.id,votes:+st.f['v_'+x.id],elected:!!st.f['e_'+x.id]});
+  const g=MH.dlgGen();const ok=await busy(el,async()=>{for(const x of c)await MH.db.m('BdSetCandidateResult',{id:x.id,votes:+st.f['v_'+x.id],elected:!!st.f['e_'+x.id]});
    await MH.db.m('BdUpdateElection',{id:elx.id,title:elx.title,heldOn:iso(elx.on),seats:elx.seats,notes:elx.notes||null,status:'closed'})});
-  if(ok){closeDlg();snack(t('bd_results_saved'),'ballot')}}
+  if(ok){closeOwn(g);snack(t('bd_results_saved'),'ballot')}}
 };
+Object.assign(A,WA);
 
 /* ---------- i18n ---------- */
 const W={mod_board:['Board and governance','مجلس الإدارة والحوكمة'],mod_board_d:['Directors, meetings, motions, policies and filings','الأعضاء والاجتماعات والقرارات والسياسات والإيداعات النظامية'],
@@ -615,10 +856,80 @@ bd_err_qn:['Enter how many members make a quorum','أدخل عدد الأعضا�
 bd_summary:['{n} directors · {a} open action items','{n} أعضاء · {a} مهام مفتوحة'],bd_s_member:['Board member','عضو مجلس'],bd_s_meeting:['Board meeting','اجتماع مجلس'],bd_s_committee:['Committee','لجنة'],bd_s_policy:['Policy','سياسة'],bd_s_res:['Resolution','قرار'],
 bd_att_overdue:['Action item overdue','مهمة متأخرة'],bd_att_filing:['{f} due {d}','{f} يستحق في {d}'],bd_att_filing_late:['{f} overdue','{f} متأخر'],bd_att_term:['Term ends {d}','تنتهي المدة في {d}'],bd_att_minutes:['Minutes not approved','المحضر غير معتمد'],bd_att_policy:['Policy review due','مراجعة السياسة مستحقة'],bd_att_coi:['Disclosures outstanding: {n}','إفصاحات معلّقة: {n}'],bd_review:['Review','مراجعة'],
 bd_h_actions:['Open board action items','مهام المجلس المفتوحة'],bd_up_mtg:['Board','المجلس']};
+/* wave 3: guided flows, Get started checklist, files and workflows */
+Object.assign(W,{
+bd_wait:['Loading board data. Try again in a moment.','جارٍ تحميل بيانات المجلس. حاول بعد لحظة.'],
+bd_add_one:['Add one member','إضافة عضو واحد'],
+bd_all_present:['Mark everyone present','تسجيل الجميع حاضرين'],bd_rest_present:['Mark the rest present','تسجيل الباقين حاضرين'],bd_marked_present:['{n} marked present','سُجّل {n} حاضرين'],
+bd_open_mtg:['Open meeting','فتح الاجتماع'],bd_next_rev_l:['Next review','المراجعة القادمة'],
+bd_files_mtg:['Board packet and signed minutes','ملف الاجتماع والمحضر الموقّع'],bd_files_el:['Ballots and tally sheets','أوراق الاقتراع وكشوف الفرز'],bd_files_pol:['Policy documents','وثائق السياسة'],bd_files_res:['Signed resolution','القرار الموقّع'],bd_files_coi:['Signed disclosure form','نموذج الإفصاح الموقّع'],
+bd_wz_remove_row:['Remove','إزالة'],
+/* setup */
+bd_wz_setup:['Set up your board','إعداد المجلس'],bd_wz_setup_finish:['Set up board','إعداد المجلس'],
+bd_wz_rules:['Bylaws rules','قواعد اللائحة'],bd_wz_rules_sub:['Take these from your bylaws. If you are not sure yet, keep the defaults and change them later on the Compliance tab.','خذها من لائحتك الداخلية. إن لم تكن متأكدًا بعد فأبقِ القيم الافتراضية وغيّرها لاحقًا من تبويب الامتثال.'],
+bd_qk_majority_l:['Majority of voting directors','أغلبية الأعضاء المصوّتين'],bd_quorum_fixed:['{n} members','{n} أعضاء'],
+bd_wz_qk_help:["California's default is a majority of the authorized number of directors (Corporations Code §9211). Your bylaws may set another number.",'القاعدة الافتراضية في كاليفورنيا هي أغلبية العدد المقرر من الأعضاء (قانون الشركات، المادة 9211). قد تحدد لائحتك عددًا آخر.'],
+bd_wz_qn_help:['Only used when the quorum is a fixed number','يُستخدم فقط إذا كان النصاب عددًا محددًا'],
+bd_wz_members:['Members and officers','الأعضاء والمسؤولون'],bd_wz_members_sub:['One row per person. Empty rows are skipped. You can add phone numbers and notes later.','صف لكل شخص، وتُتجاهل الصفوف الفارغة. يمكنك إضافة أرقام الهواتف والملاحظات لاحقًا.'],
+bd_wz_have:['Already on the board: {n}','أعضاء المجلس الحاليون: {n}'],bd_wz_person_n:['Person {n}','الشخص {n}'],bd_wz_add_person:['Add another person','إضافة شخص آخر'],
+bd_wz_te_help:['Leave empty to use your term length ({n} years)','اتركه فارغًا لاستخدام مدة العضوية ({n} سنوات)'],
+bd_wz_err_none:['Add at least one board member. You can add more later.','أضف عضوًا واحدًا على الأقل، ويمكنك إضافة المزيد لاحقًا.'],
+bd_wz_err_dup:['This person is already listed','هذا الشخص مدرج بالفعل'],bd_wz_err_office2:['Two people cannot hold the same office. Choose another office.','لا يشغل شخصان المنصب نفسه. اختر منصبًا آخر.'],
+bd_wz_new_people:['New members','الأعضاء الجدد'],
+bd_wz_coms_sub:['Turn on the committees your board uses. Choose chairs and members later from each committee.','فعّل اللجان التي يعتمدها مجلسك. اختر الرؤساء والأعضاء لاحقًا من صفحة كل لجنة.'],
+bd_wz_have_coms:['Already set up: {n}','اللجان القائمة: {n}'],
+bd_cm_finance:['Finance committee','اللجنة المالية'],bd_cm_finance_s:['Budget, bank accounts and financial reports','الميزانية والحسابات البنكية والتقارير المالية'],
+bd_cm_governance:['Governance and nominating committee','لجنة الحوكمة والترشيحات'],bd_cm_governance_s:['Bylaws, board elections and new director orientation','اللائحة وانتخابات المجلس وتهيئة الأعضاء الجدد'],
+bd_cm_audit:['Audit committee','لجنة التدقيق'],bd_cm_audit_s:['Reviews the yearly financial statements and controls','تراجع القوائم المالية السنوية والضوابط'],
+bd_cm_fundraising:['Fundraising committee','لجنة جمع التبرعات'],bd_cm_fundraising_s:['Campaigns, donors and Ramadan appeals','الحملات والمتبرعون ونداءات رمضان'],
+bd_cm_facilities:['Facilities committee','لجنة المرافق'],bd_cm_facilities_s:['Building, repairs and safety','المبنى والصيانة والسلامة'],
+bd_cm_religious:['Religious affairs committee','لجنة الشؤون الدينية'],bd_cm_religious_s:['Imam, prayers, classes and religious programs','الإمام والصلوات والدروس والبرامج الدينية'],
+bd_wz_other_coms:['Other committees','لجان أخرى'],bd_wz_other_coms_help:['One name per line','اسم واحد في كل سطر'],bd_wz_err_com_long:['Keep each committee name under 120 characters','اجعل اسم كل لجنة أقل من 120 حرفًا'],
+bd_wz_new_coms:['New committees','اللجان الجديدة'],
+bd_wz_legal:['Legal profile','الملف القانوني'],bd_wz_legal_sub:['These answers decide which California and federal filings appear on the Compliance tab, with their due dates.','تحدد هذه الإجابات الإيداعات المطلوبة في كاليفورنيا وعلى المستوى الفيدرالي ومواعيدها في تبويب الامتثال.'],
+bd_wz_partial:['Not everything was saved: {e} Press the button again to finish. Parts already saved will not be repeated.','لم يُحفظ كل شيء: {e} اضغط الزر مرة أخرى للإكمال، ولن تتكرر الأجزاء المحفوظة.'],
+bd_wz_setup_done:['Board set up: {m} members and {c} committees added','تم إعداد المجلس: أُضيف {m} أعضاء و{c} لجان'],
+/* prepare */
+bd_wz_prep:['Prepare a meeting','إعداد اجتماع'],bd_wz_prep_finish:['Create meeting','إنشاء الاجتماع'],bd_wz_details:['Details','التفاصيل'],
+bd_wz_whole_board:['Whole board','المجلس كاملًا'],bd_wz_com_help:['Only for committee meetings','لاجتماعات اللجان فقط'],bd_wz_err_no_com:['Create a committee first, or choose another type','أنشئ لجنة أولًا، أو اختر نوعًا آخر'],
+bd_wz_remembered:['Same place as your last meeting','المكان نفسه في اجتماعك السابق'],
+bd_wz_agenda_sub:["Filled in with the standard order of business from Robert's Rules. Change, reorder or remove items.",'مُعبّأ بالترتيب المعتاد لجدول الأعمال وفق قواعد روبرت. عدّل البنود أو أعد ترتيبها أو احذفها.'],
+bd_wz_start_from:['Start from','البدء من'],bd_wz_src_std:['Standard order','الترتيب المعتاد'],bd_wz_src_last:["Last meeting's agenda",'جدول الاجتماع السابق'],bd_wz_src_blank:['Blank','فارغ'],
+bd_wz_item_n:['Item {n}','البند {n}'],bd_wz_err_agenda:['Add at least one agenda item','أضف بندًا واحدًا على الأقل'],bd_wz_items:['Items','البنود'],bd_wz_total:['Total time','المدة الإجمالية'],
+bd_ag_call:['Call to order','افتتاح الاجتماع'],bd_ag_minutes:['Approve the minutes of the last meeting','اعتماد محضر الاجتماع السابق'],bd_ag_reports:['Reports of officers (chair, treasurer)','تقارير المسؤولين (الرئيس وأمين الصندوق)'],bd_ag_committees:['Committee reports','تقارير اللجان'],bd_ag_old:['Unfinished business','الأعمال المؤجلة'],bd_ag_new:['New business','الأعمال الجديدة'],bd_ag_adjourn:['Adjourn','رفع الاجتماع'],
+bd_wz_packet:['Board packet','ملف الاجتماع'],bd_wz_packet_sub:['Add a link to what the board should read before the meeting, such as a report in Google Drive. Leave empty if there is none.','أضف رابطًا لما ينبغي للمجلس قراءته قبل الاجتماع، مثل تقرير في Google Drive. اتركه فارغًا إن لم يوجد.'],
+bd_wz_link_for:['{n}. {t}','{n}. {t}'],bd_wz_packet_files:['To upload files instead, open the meeting after you create it and use its Files card.','لرفع ملفات بدلًا من ذلك، افتح الاجتماع بعد إنشائه واستخدم بطاقة الملفات فيه.'],bd_wz_links:['Linked documents','الوثائق المرتبطة'],
+bd_wz_notice:['Notice','الإشعار'],bd_wz_notice_sub:['Masjid Hub cannot send email yet. Copy this notice into an email or print it for the board.','لا يستطيع Masjid Hub إرسال البريد بعد. انسخ هذا الإشعار في رسالة بريد أو اطبعه لأعضاء المجلس.'],
+bd_wz_notice_special:['Special meetings need four days notice by first-class mail, or 48 hours by phone, email or in person (California Corporations Code §9211), unless your bylaws require more.','يتطلب الاجتماع الاستثنائي إشعارًا قبل أربعة أيام بالبريد من الدرجة الأولى، أو قبل 48 ساعة بالهاتف أو البريد الإلكتروني أو شخصيًا (قانون الشركات في كاليفورنيا، المادة 9211)، ما لم تشترط لائحتك مدة أطول.'],
+bd_wz_notice_regular:['Regular meetings need no notice when the bylaws or the board fix their time and place.','لا يحتاج الاجتماع الدوري إلى إشعار إذا حددت اللائحة أو المجلس موعده ومكانه.'],bd_src_9211:['Corporations Code §9211','قانون الشركات، المادة 9211'],
+bd_wz_notice_text:['Notice to send','نص الإشعار'],bd_wz_copy:['Copy notice','نسخ الإشعار'],bd_wz_copied:['Notice copied. Paste it into your email.','نُسخ الإشعار. الصقه في رسالتك.'],bd_wz_copy_manual:['Text selected. Press Ctrl+C or Cmd+C to copy it.','حُدّد النص. اضغط Ctrl+C أو Cmd+C لنسخه.'],
+bd_wz_todo:['Add a to-do to send the notice','إضافة مهمة لإرسال الإشعار'],bd_wz_todo_sub:['It shows on Action items until someone marks it done.','تظهر في المهام حتى يعلّمها أحد كمنجزة.'],bd_wz_todo_yes:['Yes, for {n}','نعم، يتولاها {n}'],
+bd_wz_todo_title:['Send the notice for {t}','إرسال إشعار {t}'],
+bd_nt_head:['Notice of meeting: {t}','إشعار باجتماع: {t}'],bd_nt_when:['When: {d} at {tm}','الموعد: {d} الساعة {tm}'],bd_nt_where:['Where: {l}','المكان: {l}'],bd_nt_foot:['Please reply if you cannot attend.','يُرجى الرد إن تعذّر عليك الحضور.'],
+bd_wz_prep_done:['Meeting created. Upload the board packet below, then send the notice.','أُنشئ الاجتماع. ارفع ملف الاجتماع أدناه ثم أرسل الإشعار.'],
+/* run */
+bd_wz_run:['Run meeting','إدارة الاجتماع'],bd_wz_run_t:['Run: {t}','إدارة: {t}'],bd_wz_run_finish:['Save meeting record','حفظ سجل الاجتماع'],bd_wz_run_none:['No meeting to run yet. Prepare one first.','لا يوجد اجتماع لإدارته بعد. أعدّ اجتماعًا أولًا.'],
+bd_wz_att:['Attendance and quorum','الحضور والنصاب'],bd_wz_att_sub:['Mark who is here. The board can take valid votes only with a quorum.','سجّل الحاضرين. لا يتخذ المجلس قرارات نافذة إلا بوجود النصاب.'],bd_wz_err_att:['Mark attendance for at least one member','سجّل حضور عضو واحد على الأقل'],bd_wz_quorum:['Quorum','النصاب'],
+bd_wz_motions_sub:['Record each motion as it is voted on. Leave this step empty if there were none.','سجّل كل اقتراح عند التصويت عليه. اترك هذه الخطوة فارغة إن لم توجد اقتراحات.'],bd_wz_no_motions:['No motions yet','لا اقتراحات بعد'],
+bd_wz_add_motion:['Add motion','إضافة الاقتراح'],bd_wz_err_pending:['Press Add motion to keep it, or clear the text','اضغط «إضافة الاقتراح» لحفظه، أو امسح النص'],bd_wz_new_motions:['Motions','الاقتراحات'],
+bd_wz_acts_sub:['Who does what by when. Empty rows are skipped.','من يفعل ماذا ومتى. تُتجاهل الصفوف الفارغة.'],bd_wz_task_n:['Action item {n}','المهمة {n}'],bd_wz_new_acts:['New action items','المهام الجديدة'],
+bd_wz_min_sub:["Drafted from the steps before. Under Robert's Rules, minutes record what was done, not what was said.",'مسودة مبنية على الخطوات السابقة. وفق قواعد روبرت يدوّن المحضر ما تقرر لا ما قيل.'],bd_wz_min_draft:['Draft minutes','مسودة المحضر'],bd_wz_regen:['Rebuild the draft','إعادة بناء المسودة'],
+bd_mn_present:['Present: {n}','الحاضرون: {n}'],bd_mn_remote:['Attending remotely: {n}','الحاضرون عن بُعد: {n}'],bd_mn_absent:['Absent: {n}','الغائبون: {n}'],bd_mn_excused:['Excused: {n}','المعتذرون: {n}'],
+bd_mn_q_met:['{p} of {n} voting members present; quorum is {q}. A quorum was present.','حضر {p} من {n} أعضاء مصوّتين؛ النصاب {q}. اكتمل النصاب.'],bd_mn_q_not:['{p} of {n} voting members present; quorum is {q}. There was no quorum.','حضر {p} من {n} أعضاء مصوّتين؛ النصاب {q}. لم يكتمل النصاب.'],
+bd_mn_adjourned:['The meeting was adjourned at ____.','رُفع الاجتماع الساعة ____.'],bd_mn_submitted:['Submitted by ____, Secretary','قدّمه ____، أمين السر'],
+bd_wz_run_done:['Meeting recorded. The board approves these minutes at its next meeting.','سُجّل الاجتماع. يعتمد المجلس هذا المحضر في اجتماعه القادم.'],
+/* Get started */
+bd_ob1:['Add your directors and officers','إضافة أعضاء المجلس والمسؤولين'],bd_ob1s:['Then your committees','ثم اللجان'],
+bd_ob2:['Fill in the legal profile','تعبئة الملف القانوني'],bd_ob2s:['It builds your compliance calendar','يُبنى عليه تقويم الامتثال'],
+bd_ob3:['Record your bylaws','تسجيل اللائحة الداخلية'],bd_ob3s:['Add the adoption date and upload the signed copy','أضف تاريخ الاعتماد وارفع النسخة الموقّعة'],
+bd_ob4:['Plan your first meeting','التخطيط لأول اجتماع'],bd_ob4s:['Agenda, board packet and notice','جدول الأعمال وملف الاجتماع والإشعار'],
+bd_ob5:['Run a meeting and record minutes','إدارة اجتماع وتدوين محضره'],bd_ob5s:['Attendance, motions and action items in one pass','الحضور والاقتراحات والمهام في خطوات متتالية'],
+bd_ob6:['Collect conflict-of-interest disclosures','جمع إفصاحات تعارض المصالح'],bd_ob6s:['Once a year from every director','مرة كل سنة من كل عضو']
+});
 const i18n={en:{},ar:{}};for(const k in W){i18n.en[k]=W[k][0];i18n.ar[k]=W[k][1]}
 
 register({key:'board',icon:'gavel',core:false,defaultOn:true,order:75,i18n,seed:'BdSeedDemo',
- css:`.bd_grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}.bd_card{border:1px solid var(--outline-variant);background:var(--surface-low);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;text-align:start;color:var(--on-surface);width:100%;min-width:0}.bd_card>*{position:relative;z-index:1}.bd_ctop{display:flex;gap:12px;align-items:flex-start}.bd_ctop .grow{flex:1;min-width:0}.bd_ctop .tag{margin-top:0}.bd_h{margin:0}.bd_sh{margin-bottom:8px;flex-wrap:wrap}.bd_clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.bd_note{margin-bottom:12px}.bd_warnnote{background:var(--warn-container);color:var(--on-warn-container)}.bd_pre{white-space:pre-wrap;overflow-wrap:anywhere}.bd_wrap{white-space:normal!important;overflow-wrap:anywhere}.bd_info{display:grid;gap:0}.bd_info .skills{margin-top:8px}.bd_mhead{margin-bottom:8px}.bd_pos{width:28px;height:28px;border-radius:14px;background:var(--surface-highest);display:grid;place-items:center;font-weight:700;flex:none;font-size:13px}.bd_item{align-items:flex-start}.bd_act{display:flex;align-items:center;gap:0;flex:none;position:relative;z-index:1}.bd_total{margin-top:8px;text-align:end}.bd_arow{flex-wrap:wrap;row-gap:4px}.bd_arow .grow{min-width:140px}.bd_achips{flex-wrap:wrap;overflow:visible;margin-inline-start:auto;position:relative;z-index:1}.bd_achips .chip{height:32px;padding:0 12px}.bd_achips .chip.on{padding-inline-start:8px}.bd_cbw{width:40px;height:40px;display:grid;place-items:center;flex:none;border:0;background:none;border-radius:50%;position:relative;z-index:1}.bd_strike{text-decoration:line-through;color:var(--on-surface-variant)}.bd_link{display:inline-flex;align-items:center;gap:2px;color:var(--primary);font-weight:600;text-decoration:none;position:relative;z-index:1;font-size:12px;line-height:24px}.bd_link .ms{font-size:14px}.bd_link:hover{text-decoration:underline}.bd_srcs{display:flex;flex-wrap:wrap;gap:4px 12px;border-top:1px solid var(--outline-variant);padding-top:8px}.bd_flbl{margin:0 0 8px;color:var(--on-surface-variant)}.bd_wrapc{flex-wrap:wrap;overflow:visible}.bd_coihead{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:4px}.bd_coihead .seg{max-width:100%;overflow-x:auto}.bd_kvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));column-gap:16px}.bd_row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.bd_addrow{display:flex;gap:12px;align-items:center;margin-top:16px}.bd_addrow .tf{flex:1;min-width:0}.bd_resrow{display:flex;gap:12px;align-items:center}.bd_resrow .grow{flex:1;min-width:0}.bd_resrow .tf{width:110px;flex:none}.bd_danger{color:var(--error)}.dlg-foot .grow{flex:1}@media(max-width:599px){.bd_row3{gap:8px}.bd_achips{margin-inline-start:56px}}`,
+ css:`.bd_grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}.bd_card{border:1px solid var(--outline-variant);background:var(--surface-low);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;text-align:start;color:var(--on-surface);width:100%;min-width:0}.bd_card>*{position:relative;z-index:1}.bd_ctop{display:flex;gap:12px;align-items:flex-start}.bd_ctop .grow{flex:1;min-width:0}.bd_ctop .tag{margin-top:0}.bd_h{margin:0}.bd_sh{margin-bottom:8px;flex-wrap:wrap}.bd_clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.bd_note{margin-bottom:12px}.bd_warnnote{background:var(--warn-container);color:var(--on-warn-container)}.bd_pre{white-space:pre-wrap;overflow-wrap:anywhere}.bd_wrap{white-space:normal!important;overflow-wrap:anywhere}.bd_info{display:grid;gap:0}.bd_info .skills{margin-top:8px}.bd_mhead{margin-bottom:8px}.bd_pos{width:28px;height:28px;border-radius:14px;background:var(--surface-highest);display:grid;place-items:center;font-weight:700;flex:none;font-size:13px}.bd_item{align-items:flex-start}.bd_act{display:flex;align-items:center;gap:0;flex:none;position:relative;z-index:1}.bd_total{margin-top:8px;text-align:end}.bd_arow{flex-wrap:wrap;row-gap:4px}.bd_arow .grow{min-width:140px}.bd_achips{flex-wrap:wrap;overflow:visible;margin-inline-start:auto;position:relative;z-index:1}.bd_achips .chip{height:32px;padding:0 12px}.bd_achips .chip.on{padding-inline-start:8px}.bd_cbw{width:40px;height:40px;display:grid;place-items:center;flex:none;border:0;background:none;border-radius:50%;position:relative;z-index:1}.bd_strike{text-decoration:line-through;color:var(--on-surface-variant)}.bd_link{display:inline-flex;align-items:center;gap:2px;color:var(--primary);font-weight:600;text-decoration:none;position:relative;z-index:1;font-size:12px;line-height:24px}.bd_link .ms{font-size:14px}.bd_link:hover{text-decoration:underline}.bd_srcs{display:flex;flex-wrap:wrap;gap:4px 12px;border-top:1px solid var(--outline-variant);padding-top:8px}.bd_flbl{margin:0 0 8px;color:var(--on-surface-variant)}.bd_wrapc{flex-wrap:wrap;overflow:visible}.bd_coihead{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:4px}.bd_coihead .seg{max-width:100%;overflow-x:auto}.bd_kvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));column-gap:16px}.bd_row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.bd_addrow{display:flex;gap:12px;align-items:center;margin-top:16px}.bd_addrow .tf{flex:1;min-width:0}.bd_resrow{display:flex;gap:12px;align-items:center}.bd_resrow .grow{flex:1;min-width:0}.bd_resrow .tf{width:110px;flex:none}.bd_danger{color:var(--error)}.dlg-foot .grow{flex:1}.bd_center{justify-content:center}.bd_cards{display:grid;gap:12px;margin-top:16px}.bd_main{display:flex;gap:16px;align-items:center;flex:1;min-width:0;background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;text-align:start;cursor:pointer;position:relative;border-radius:8px}.bd_main .grow{flex:1;min-width:0}.bd_main:focus-visible{outline:2px solid var(--primary);outline-offset:2px}.bd_wrow{border:1px solid var(--outline-variant);border-radius:12px;padding:8px 12px 12px;display:grid;gap:16px}.bd_wrow_h{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;margin-bottom:-8px}.bd_wq{margin-bottom:4px}.bd_werr{margin:0}@media(max-width:599px){.bd_row3{gap:8px}.bd_achips{margin-inline-start:56px}}`,
  view,
  summary(){if(!sync())return'';return t('bd_summary',{n:active().length,a:openActions().length})},
  home(){LD();LP();if(!sync())return{};const att=[];const ed=canE();
@@ -636,12 +947,25 @@ register({key:'board',icon:'gavel',core:false,defaultOn:true,order:75,i18n,seed:
   M.members.forEach(x=>{if(m(x.n))R.push({icon:'person',title:x.n,sub:t('bd_s_member')+(x.office?' · '+t('bd_of_'+x.office):''),act:'bd_member',data:{id:x.id}})});
   M.meetings.forEach(g=>{if(m(g.title,g.loc))R.push({icon:'event',title:g.title,sub:t('bd_s_meeting')+' · '+fDate(g.at),act:'bd_mtg',data:{id:g.id}})});
   M.committees.forEach(c=>{if(m(c.name))R.push({icon:'workspaces',title:c.name,sub:t('bd_s_committee'),act:'bd_com',data:{id:c.id}})});
-  M.motions.filter(x=>x.rno).forEach(x=>{if(m(x.rno,x.text))R.push({icon:'bookmark',title:x.rno+' · '+x.text,sub:t('bd_s_res'),act:'bd_mtg',data:{id:x.mtg}})});
+  M.motions.filter(x=>x.rno).forEach(x=>{if(m(x.rno,x.text))R.push({icon:'bookmark',title:x.rno+' · '+x.text,sub:t('bd_s_res'),act:'bd_res',data:{id:x.id}})});
   M.policies.forEach(p=>{if(m(p.title))R.push({icon:'policy',title:p.title,sub:t('bd_s_policy'),act:'bd_policiesgo'})});
   return R.slice(0,6)},
  create(){return canE()?[{icon:'event',label:t('bd_new_meeting'),act:'bd_mtg_new'},{icon:'person_add',label:t('bd_add_member'),act:'bd_member_new'},{icon:'add_task',label:t('bd_new_action'),act:'bd_act_new'}]:[]},
  fab(){if(st.page!=='main')return null;const d=deskAct(st.tab);if(!d)return null;return{icon:d[0],label:t(d[1]),act:d[2]}},
  actions:A,
+ openRecord(entity,id){closeDlg();
+  if(entity==='meeting'){st.page='mtg';st.mtgId=id;go('board')}
+  else if(entity==='election'){st.page='el';st.elId=id;go('board')}
+  else if(entity==='policy'){st.page='main';st.tab='policies';go('board');setTimeout(()=>{if(sync())polDlg(id)},0)}
+  else if(entity==='resolution'){st.page='main';st.tab='resolutions';go('board');setTimeout(()=>{if(sync())resDlg(id)},0)}
+  else go('board')},
+ onboarding:()=>{const ok=()=>!!sync();const y=yearOf();return[
+  {id:'setup',title:t('bd_ob1'),sub:t('bd_ob1s'),done:()=>ok()?M.members.length>0:null,act:'bd_wz_setup'},
+  {id:'legal',title:t('bd_ob2'),sub:t('bd_ob2s'),done:()=>ok()?M.configured:null,act:canM()?'bd_settings':'bd_filingsgo'},
+  {id:'bylaws',title:t('bd_ob3'),sub:t('bd_ob3s'),done:()=>ok()?M.policies.some(p=>p.kind==='bylaws'):null,act:'bd_pol_new',data:{k:'bylaws'}},
+  {id:'prep',title:t('bd_ob4'),sub:t('bd_ob4s'),done:()=>ok()?M.meetings.length>0:null,act:'bd_wz_prep'},
+  {id:'run',title:t('bd_ob5'),sub:t('bd_ob5s'),done:()=>ok()?M.meetings.some(g=>!!g.min):null,act:'bd_wz_run_next'},
+  {id:'coi',title:t('bd_ob6'),sub:t('bd_ob6s'),done:()=>{if(!ok())return null;const p=LP();if(!p||p.status==='error')return false;if(!p.data)return null;return M.disc.some(x=>x.year===y)},act:'bd_coigo'}]},
  onInput(e){const id=e.target.id||'';if(id.startsWith('bd_f_')){st.f[id.slice(5)]=e.target.value;return true}return false},
  onChange(e){const id=e.target.id||'';if(id.startsWith('bd_f_')){st.f[id.slice(5)]=e.target.value;if(id==='bd_f_kind'&&st.redraw&&MH.$('#bd_f_date'))st.redraw();return true}return false}
 });
