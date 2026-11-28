@@ -31,7 +31,7 @@ async function loadFile(orgId, id) {
 }
 
 /** Store bytes and their metadata row. Used by uploads and by the Fax module for received faxes. */
-async function storeFile({ orgId, module, entity, entityId, name, buf, sensitive = false, source = 'upload', who, id = crypto.randomUUID(), action = 'file.upload' }) {
+async function storeFile({ orgId, module, entity, entityId, name, buf, sensitive = false, source = 'upload', who, id = crypto.randomUUID().replace(/-/g, ''), action = 'file.upload' }) {
   const kind = sniff(buf, name);
   if (!kind) throw httpErr(415, 'This file type is not supported. Upload a PDF, a photo (JPEG, PNG, HEIC or WebP) or an Office document (Word, Excel or PowerPoint).', 'bad_type');
   const pages = kind.ext === 'pdf' ? await pdfPages(buf) : kind.type.startsWith('image/') ? 1 : null;

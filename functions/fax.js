@@ -140,7 +140,7 @@ async function inboundReceived(ev, p) {
   const buf = Buffer.from(await r.arrayBuffer());
   if (buf.length > MAX_INBOUND) throw httpErr(413, 'Received fax is too large');
   const orgId = cfg.org.id;
-  const faxId = crypto.randomUUID();
+  const faxId = crypto.randomUUID().replace(/-/g, ''); // SQL Connect's own UUID format
   const day = (ev.occurred_at || new Date().toISOString()).slice(0, 10);
   const file = await storeFile({ orgId, module: 'fax', entity: 'fax', entityId: faxId, name: `Fax from ${from || 'unknown'} ${day}.pdf`, buf, source: 'fax', who: SYSTEM, action: 'file.fax.receive' });
   try {

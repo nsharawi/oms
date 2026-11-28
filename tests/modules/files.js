@@ -37,6 +37,7 @@ module.exports = async function (t) {
   const remove = (orgId, id) => ev(async ([o, i]) => {
     try { return { ok: true, data: await MH.files.call('files', '/delete', { method: 'POST', body: { orgId: o, id: i } }) }; } catch (e) { return { ok: false, status: e.status, error: e.message }; }
   }, [orgId, id]);
+  const waitFile = async (name) => { let f; for (let i = 0; i < 60 && !f; i++) { f = (await list()).find((x) => x.name === name); if (!f) await page.waitForTimeout(500); } if (!f) throw new Error(name + ' not in the list: ' + JSON.stringify((await list()).map((x) => [x.name, x.pages, x.source]))); return f; };
   const list = async (vars) => { const r = await t.q('FlListFiles', { orgId: t.orgId, ...LIB, ...vars }); if (!r.ok) throw new Error('FlListFiles: ' + r.error); return r.data.flFiles; };
 
   const pdf2 = (await makePdf(2)).toString('base64');
@@ -81,8 +82,8 @@ module.exports = async function (t) {
   await step('upload a photo with the Upload button (file picker)', async () => {
     const png = await ev(() => { const c = document.createElement('canvas'); c.width = 64; c.height = 48; const x = c.getContext('2d'); x.fillStyle = '#0b57d0'; x.fillRect(0, 0, 64, 48); return c.toDataURL('image/png').split(',')[1]; });
     await page.setInputFiles('.fl-card input[type=file]', { name: 'Insurance certificate.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-    await t.waitText(/Insurance certificate\.png/, 20000);
-    photoId = (await list()).find((f) => f.name === 'Insurance certificate.png').id;
+    photoId = (await waitFile('Insurance certificate.png')).id;
+    await t.waitText(/Insurance certificate\.png.*PNG · 1 page/, 20000);
   });
 
   await step('the server refuses disguised and unsupported files', async () => {
@@ -164,8 +165,8 @@ module.exports = async function (t) {
     await page.fill('#fl_s_name', 'Signed lease');
     await page.click('#fl_scan [data-act="fl_s_save"]');
     await page.waitForSelector('#fl_scan', { state: 'detached', timeout: 30000 });
-    await t.waitText(/Signed lease\.pdf.*PDF · 2 pages/, 30000);
-    const f = (await list()).find((x) => x.name === 'Signed lease.pdf');
+    const f = await waitFile('Signed lease.pdf');
+    await t.waitText(/Signed lease\.pdf/, 20000);
     expect(f && f.source === 'scan' && f.pages === 2, 'scan metadata wrong ' + JSON.stringify(f));
   });
 
