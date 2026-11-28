@@ -25,7 +25,7 @@ query GvManage($orgId: UUID!) @auth(level: USER) {
   gvDonors(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name email phone notes createdAt }
   gvGifts(where: {orgId: {eq: $orgId}}, orderBy: [{receivedOn: DESC}, {createdAt: DESC}], limit: 5000) {
     id amountCents feeCents designation method frequency status payment anonymous dedicationType dedicationName
-    checkNumber donorName donorEmail receivedOn createdAt fund { id } donor { id } plan { id } pledge { id }
+    checkNumber donorName donorEmail receivedOn createdAt fund { id } donor { id } plan { id } pledge { id } batch { id }
   }
   gvPledges(where: {orgId: {eq: $orgId}}, orderBy: [{dueOn: ASC}], limit: 5000) {
     id event amountCents dueOn lastRemindedAt status createdAt donor { id } fund { id }
@@ -33,7 +33,10 @@ query GvManage($orgId: UUID!) @auth(level: USER) {
   gvPlans(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) {
     id amountCents designation dayOfMonth status createdAt donor { id } fund { id }
   }
-  gvReceiptBatches(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id year donorCount totalCents createdAt }
+  gvReceiptBatches(where: {orgId: {eq: $orgId}}, orderBy: [{createdAt: DESC}], limit: 5000) { id year donorCount totalCents message createdAt }
+  gvBatches(where: {orgId: {eq: $orgId}}, orderBy: [{depositOn: DESC}, {createdAt: DESC}], limit: 5000) {
+    id depositOn method designation expectedCents countedBy giftCount totalCents status closedAt createdAt fund { id }
+  }
 }
 
 mutation GvCreateFund($orgId: UUID!, $name: String!, $story: String, $goalCents: Int!, $endsOn: Date, $zakatEligible: Boolean!, $featured: Boolean!) @auth(expr: "vars.name.size() > 0 && vars.name.size() <= 120 && vars.goalCents >= 100 && vars.goalCents <= 10000000000") @transaction {
@@ -232,15 +235,72 @@ mutation GvCancelPledge($orgId: UUID!, $id: UUID!) @auth(level: USER) @transacti
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "pledge.cancel", entity: "pledge", actorEmail_expr: "auth.token.email"})
 }
 
-mutation GvIssueReceipts($orgId: UUID!, $year: Int!, $donorCount: Int!, $totalCents: Int!) @auth(expr: "vars.year >= 2000 && vars.year <= 2100 && vars.donorCount >= 0 && vars.totalCents >= 0") @transaction {
+mutation GvIssueReceipts($orgId: UUID!, $year: Int!, $donorCount: Int!, $totalCents: Int!, $message: String) @auth(expr: "vars.year >= 2000 && vars.year <= 2100 && vars.donorCount >= 0 && vars.totalCents >= 0") @transaction {
   query @redact {
     access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
       @check(expr: "this != null", message: "You do not have access to Giving") {
       level @check(expr: "this == 'manage'", message: "Only Giving managers can do this")
     }
   }
-  gvReceiptBatch_insert(data: {orgId: $orgId, year: $year, donorCount: $donorCount, totalCents: $totalCents})
+  gvReceiptBatch_insert(data: {orgId: $orgId, year: $year, donorCount: $donorCount, totalCents: $totalCents, message: $message})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "receipts.generate", entity: "receipts", actorEmail_expr: "auth.token.email"})
+}
+
+# ── Deposit batches (cash and checks), modeled on Planning Center Giving batches ──
+# Start a batch with the counted total, add each gift to it, then close it once the gifts add up.
+mutation GvCreateBatch($orgId: UUID!, $fundId: UUID!, $depositOn: Date!, $method: String!, $designation: String!, $expectedCents: Int!, $countedBy: String)
+  @auth(expr: "vars.method in ['cash', 'check', 'box'] && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.expectedCents > 0 && vars.expectedCents <= 1000000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    fund: gvFunds(where: {id: {eq: $fundId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1 && (vars.designation != 'zakat' || this[0].zakatEligible == true)", message: "This fund does not accept zakat. Choose Sadaqah or General, or a zakat-eligible fund.") { id zakatEligible }
+  }
+  gvBatch_insert(data: {orgId: $orgId, fundId: $fundId, depositOn: $depositOn, method: $method, designation: $designation, expectedCents: $expectedCents, countedBy: $countedBy})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "batch.create", entity: "batch", entityId_expr: "string(response.gvBatch_insert.id)", actorEmail_expr: "auth.token.email"})
+}
+
+# One named gift in an open batch. The gift takes the batch's fund and type of giving.
+mutation GvBatchGift($orgId: UUID!, $batchId: UUID!, $donorId: UUID!, $fundId: UUID!, $designation: String!, $amountCents: Int!, $method: String!, $checkNumber: String, $receivedOn: Date!)
+  @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['cash', 'check', 'box']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    batch: gvBatches(where: {id: {eq: $batchId}, orgId: {eq: $orgId}, fundId: {eq: $fundId}, designation: {eq: $designation}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() == 1", message: "This deposit was not found or is already closed. Start a new deposit.") { id }
+    donor: gvDonors(where: {id: {eq: $donorId}, orgId: {eq: $orgId}}, limit: 5000) @check(expr: "this.size() == 1", message: "That donor was not found in this organization") { id }
+  }
+  gvGift_insert(data: {orgId: $orgId, batchId: $batchId, donorId: $donorId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, status: "completed", payment: "received"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "batch.gift", entity: "gift", actorEmail_expr: "auth.token.email"})
+}
+
+# One gift without a donor (loose cash, the donation box) in an open batch.
+mutation GvBatchAnonGift($orgId: UUID!, $batchId: UUID!, $fundId: UUID!, $designation: String!, $amountCents: Int!, $method: String!, $checkNumber: String, $receivedOn: Date!)
+  @auth(expr: "vars.amountCents > 0 && vars.amountCents <= 100000000 && vars.designation in ['zakat', 'sadaqah', 'general'] && vars.method in ['cash', 'check', 'box']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    batch: gvBatches(where: {id: {eq: $batchId}, orgId: {eq: $orgId}, fundId: {eq: $fundId}, designation: {eq: $designation}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() == 1", message: "This deposit was not found or is already closed. Start a new deposit.") { id }
+  }
+  gvGift_insert(data: {orgId: $orgId, batchId: $batchId, fundId: $fundId, amountCents: $amountCents, designation: $designation, method: $method, checkNumber: $checkNumber, receivedOn: $receivedOn, status: "completed", payment: "received"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "batch.gift", entity: "gift", actorEmail_expr: "auth.token.email"})
+}
+
+# Close a batch: records how many gifts and how much it held at closing.
+mutation GvCloseBatch($orgId: UUID!, $id: UUID!, $giftCount: Int!, $totalCents: Int!) @auth(expr: "vars.giftCount >= 0 && vars.giftCount <= 5000 && vars.totalCents >= 0 && vars.totalCents <= 1000000000") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "giving"})
+      @check(expr: "this != null", message: "You do not have access to Giving") {
+      level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Giving to do this")
+    }
+    batch: gvBatches(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}, limit: 5000) @check(expr: "this.size() == 1", message: "This deposit was not found or is already closed") { id }
+  }
+  gvBatch_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "open"}}}, data: {status: "closed", giftCount: $giftCount, totalCents: $totalCents, closedAt_expr: "request.time", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "batch.close", entity: "batch", entityId_expr: "vars.id", actorEmail_expr: "auth.token.email"})
 }
 
 # PUBLIC: an online donation intent. Card payments are not connected, so the gift is saved as
@@ -273,6 +333,7 @@ mutation GvSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   f2: gvFund_insert(data: {orgId: $orgId, name: "Zakat fund", story: "Your zakat reaches eligible local families through our zakat committee: rent, groceries and emergency needs.", goalCents: 6000000, endsOn: null, zakatEligible: true, featured: false})
   f3: gvFund_insert(data: {orgId: $orgId, name: "General masjid fund", story: "Keeps the masjid open every day: utilities, cleaning, staff, repairs and programs.", goalCents: 12000000, endsOn: "2026-12-31", zakatEligible: false, featured: false})
   f4: gvFund_insert(data: {orgId: $orgId, name: "Ramadan iftar 2027", story: "A free iftar on all 30 nights of Ramadan for families, students and guests.", goalCents: 4000000, endsOn: "2027-02-07", zakatEligible: false, featured: false})
+  b1: gvBatch_insert(data: {orgId: $orgId, fundId_expr: "response.f3.id", depositOn: "2026-11-20", method: "box", designation: "general", expectedCents: 6500, countedBy: "Ahmed and Yusuf", giftCount: 1, totalCents: 6500, status: "closed"})
   d1: gvDonor_insert(data: {orgId: $orgId, name: "Ahmed Saleh", email: "ahmed.s@example.com"})
   d2: gvDonor_insert(data: {orgId: $orgId, name: "Fatima Noor", email: "fatima.n@example.com"})
   d3: gvDonor_insert(data: {orgId: $orgId, name: "Omar Haddad", email: "omar.h@example.com"})
@@ -290,7 +351,7 @@ mutation GvSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
   g5: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f4.id", donorId_expr: "response.d5.id", amountCents: 10000, designation: "sadaqah", method: "cash", frequency: "once", status: "completed", payment: "received", anonymous: true, receivedOn: "2026-11-06"})
   g6: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f2.id", donorId_expr: "response.d6.id", amountCents: 120000, designation: "zakat", method: "bank", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-10-22"})
   g7: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f3.id", donorId_expr: "response.d1.id", amountCents: 5000, designation: "general", method: "card", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-09-12"})
-  g8: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f3.id", amountCents: 6500, designation: "general", method: "box", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-20"})
+  g8: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f3.id", batchId_expr: "response.b1.id", amountCents: 6500, designation: "general", method: "box", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-20"})
   g9: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f1.id", donorId_expr: "response.d2.id", pledgeId_expr: "response.k1.id", amountCents: 100000, designation: "general", method: "check", frequency: "once", status: "completed", payment: "received", anonymous: false, receivedOn: "2026-11-14", checkNumber: "1049"})
   gp: gvGift_insert(data: {orgId: $orgId, fundId_expr: "response.f4.id", amountCents: 5000, designation: "sadaqah", method: "card", status: "pending", payment: "not_connected", donorName: "Hamza Ali", donorEmail: "hamza.a@example.com", receivedOn: "2026-11-26", createdBy: "public"})
   auditEvent_insert(data: {orgId: $orgId, module: "giving", action: "seed.demo", entity: "org", summary: "Sample giving data added", actorEmail_expr: "auth.token.email"})
