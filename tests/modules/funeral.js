@@ -685,7 +685,7 @@ module.exports = async function (t) {
     deny(await t.m('FnCheckItem', { orgId: t.orgId, caseId, listKey: 'rep', item: 'certs', note: null }), 'FnCheckItem as viewer', /Edit access/);
     deny(await t.q('FnWave5', { orgId: t.orgId }), 'FnWave5 as viewer', /Edit access/);
     deny(await t.m('FnCreateFamilyLink', { orgId: t.orgId, caseId, h: 'b'.repeat(64), days: 3, answers: '{}', changed: '[]' }), 'family link as viewer', /Edit access/);
-    deny(await t.m('FnAddAmendment', { orgId: t.orgId, caseId, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'amendment as viewer', /Edit access/);
+    deny(await t.m('FnAddAmendment', { orgId: t.orgId, caseId, item: '3', oldValue: 'a', newValue: 'b', reason: 'typo' }), 'amendment as viewer', /Manage access/);
     await t.go('funeral');
     await t.waitText(/Janazah announcements.*Amina Yusuf/);
     const main = await t.text();
