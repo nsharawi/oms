@@ -18,6 +18,20 @@ module.exports = async function (t) {
   const future = isoOf(new Date(Date.now() + 9 * 864e5));
   const later = (days) => new Date(Date.now() + days * 864e5).toISOString();
   let brotherId, sisterId, visitId, cvId, itemId, campId;
+  const fire = (name, d = {}) => page.evaluate(([n, x]) => { const b = document.createElement('button'); b.dataset.act = n; Object.assign(b.dataset, x); document.body.appendChild(b); b.click(); b.remove(); }, [name, d]);
+  const openCv = async () => { await t.go('dawah'); await t.waitText(/New Muslims/); const t0 = Date.now();
+    while (!(await page.$('#main .wf-rec'))) { if (Date.now() - t0 > 20000) throw new Error('the new Muslim record did not open with its workflow card'); await fire('wfOpenRecord', { m: 'dawah', e: 'convert', id: cvId }); await page.waitForTimeout(700); } };
+  const denied = async (p, re, what) => { const r = await p; if (r.ok) throw new Error(what + ' was allowed'); if (re && !re.test(r.error)) throw new Error(what + ' failed with an unexpected message: ' + r.error); };
+  const wfRepaintsInDlg = async (module, entity, entityId, title) => {
+    const d = await t.q('WfDefs', { orgId: t.orgId }); if (!d.ok) throw new Error('WfDefs: ' + d.error);
+    const w = d.data.wfWorkflows.find((x) => x.module === module && x.active && (!x.entity || x.entity === entity) && d.data.wfStatuses.some((s) => s.workflow.id === x.id && s.isStart));
+    if (!w) throw new Error('no workflow to start for ' + module + '/' + entity);
+    const r = await t.m('WfStart', { orgId: t.orgId, workflowId: w.id, module, entity, entityId: String(entityId), entityLabel: title, title, dueOn: null, sensitive: false });
+    if (!r.ok) throw new Error('WfStart: ' + r.error);
+    await page.evaluate(() => MH.refresh('wf.'));
+    const t0 = Date.now();
+    while (!(await t.dlgText()).includes(title)) { if (Date.now() - t0 > 20000) throw new Error('the workflow card in the open dialog did not repaint with ' + title); await page.waitForTimeout(250); }
+  };
   const next = () => click('#dlg [data-act="wzNext"]');
   const onHand = async (id) => (await data()).dwStockMoves.filter((x) => x.item.id === id).reduce((a, x) => a + x.qty, 0);
 
@@ -334,6 +348,7 @@ module.exports = async function (t) {
     await click(`[data-act="dw_camp"][data-id="${campId}"]`);
     await waitDlg(/Literature to take.*English Quran translation.*Planned 3.*Photos, permits and flyers/);
     await page.waitForSelector('#dlg .wf-rec [data-act="wfStartFor"]', { timeout: 15000 });
+    await wfRepaintsInDlg('dawah', 'campaign', campId, 'Started from another tab');
     await page.waitForSelector('#dlg .fl-card');
     await t.shot('event-view');
     await click('#dlg [data-act="dw_results"]');
@@ -420,6 +435,62 @@ module.exports = async function (t) {
     await t.waitText(/Literature distributed/);
     await t.waitText(/Retained at 12 months/);
     await t.shot('reports');
+  });
+
+  await step('workflow items on a new Muslim record are private: an Edit member sees them, a View-only member never does', async () => {
+    const O = t.orgId, title = 'Arrange the first class';
+    const w = await t.m('WfCreateWorkflow', { orgId: O, name: 'New Muslim follow-up', description: '', module: 'dawah', entity: 'convert', template: '', sensitive: false });
+    if (!w.ok) throw new Error('WfCreateWorkflow: ' + w.error);
+    const s = await t.m('WfAddStatus', { orgId: O, workflowId: w.data.wfWorkflow_insert.id, name: 'Open', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
+    if (!s.ok) throw new Error('WfAddStatus: ' + s.error);
+    await page.evaluate(() => MH.refresh('wf.'));
+    await openCv();
+    const btn = '#main .wf-rec [data-act="wfStartFor"]';
+    await page.waitForSelector(btn, { timeout: 20000 });
+    if ((await page.getAttribute(btn, 'data-s')) !== '1') throw new Error('the new Muslim card does not start private items');
+    await click(btn);
+    await waitDlg(/New Muslim follow-up/);
+    await page.selectOption('#wfs_wf', { label: 'New Muslim follow-up' });
+    await page.fill('#wfs_title', title);
+    await click('#dlg [data-act="wfStartSave"]');
+    await dlgClosed();
+    await t.waitText(new RegExp(title));
+    const rec = await t.q('WfRecord', { orgId: O, module: 'dawah', entity: 'convert', entityId: cvId, canSens: true });
+    if (!rec.ok) throw new Error('WfRecord: ' + rec.error);
+    const it = [...rec.data.wfInstances, ...rec.data.sens].find((x) => x.title === title);
+    if (!it || !it.sensitive) throw new Error('the item was not saved as private');
+    const log = await t.q('AuditLog', { orgId: O, limit: 1000 });
+    if (log.ok && log.data.auditEvents.some((e) => (e.summary || '').includes(title))) throw new Error('private title in the audit log');
+    // a member with Edit sees it
+    const ed = { email: 'dawah-editor@example.org', password: 'test-pass-dw-ed' };
+    const uid = await t.mkUser(ed.email, ed.password);
+    const a = await t.m('SetAccess', { orgId: O, userUid: uid, module: 'dawah', level: 'edit', email: null });
+    if (!a.ok) throw new Error('SetAccess: ' + a.error);
+    await t.signInAs(ed.email, ed.password); await t.waitText(/Assalamu alaikum/);
+    const el = await t.q('WfItems', { orgId: O, modules: ['dawah'], sensMods: ['dawah'], hasSens: true });
+    if (!el.ok) throw new Error('editor list: ' + el.error);
+    if (![...el.data.wfInstances, ...el.data.sens].some((x) => x.id === it.id)) throw new Error('an Edit member cannot see the private item');
+    const eo = await t.q('WfItem', { orgId: O, id: it.id, module: 'dawah', sensitive: true });
+    if (!eo.ok) throw new Error('an Edit member cannot open the private item: ' + eo.error);
+    await openCv();
+    await t.waitText(new RegExp(title));
+    // a View-only member never does
+    await t.signInAs(t.viewer.email, t.viewer.password); await t.waitText(/Assalamu alaikum/);
+    const vl = await t.q('WfItems', { orgId: O, modules: ['dawah'], sensMods: ['-'], hasSens: false });
+    if (!vl.ok) throw new Error('viewer list: ' + vl.error);
+    if ([...vl.data.wfInstances, ...vl.data.sens].some((x) => x.id === it.id)) throw new Error('a View-only member sees the private item');
+    await denied(t.q('WfItems', { orgId: O, modules: ['dawah'], sensMods: ['dawah'], hasSens: true }), null, 'a View-only member claiming Edit');
+    await denied(t.q('WfItem', { orgId: O, id: it.id, module: 'dawah', sensitive: false }), /not found/, 'the private item read as public');
+    await denied(t.q('WfItem', { orgId: O, id: it.id, module: 'dawah', sensitive: true }), /private/, 'the private item read with View');
+    await denied(t.q('WfRecord', { orgId: O, module: 'dawah', entity: 'convert', entityId: cvId, canSens: true }), null, 'the record card claiming Edit');
+    const vr = await t.q('WfRecord', { orgId: O, module: 'dawah', entity: 'convert', entityId: cvId, canSens: false });
+    if (!vr.ok) throw new Error('viewer record: ' + vr.error);
+    if ([...vr.data.wfInstances, ...vr.data.sens].some((x) => x.id === it.id || x.sensitive)) throw new Error('the record card leaks the private item');
+    const card = await page.evaluate((id) => MH.workflowCard({ module: 'dawah', entity: 'convert', entityId: id, entityLabel: 'New Muslim record', sensitive: true }), cvId);
+    if (card.replace(/<[^>]+>/g, '').trim()) throw new Error('the private card is shown to View');
+    await t.go('workflows'); await page.waitForTimeout(1500);
+    if ((await t.text()).includes(title)) throw new Error('the private title is on screen for View');
+    await t.signInAs(t.admin.email, t.admin.password); await t.waitText(/Assalamu alaikum/);
   });
 
   await step('view-only member: no private records, no writes, not in search', async () => {

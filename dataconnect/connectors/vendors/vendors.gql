@@ -528,6 +528,8 @@ mutation VnSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
       level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
     }
     org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+    vnRequests(where: {orgId: {eq: $orgId}, number: {in: [1, 2, 3, 4, 5]}}, limit: 1) @check(expr: "this.size() == 0", message: "Sample data was already added to this organization, or it already has purchase requests. Sample data is added only before the first request.") { id }
+    vnOrders(where: {orgId: {eq: $orgId}, number: {in: [1001, 1002]}}, limit: 1) @check(expr: "this.size() == 0", message: "Sample data was already added to this organization, or it already has purchase orders. Sample data is added only before the first order.") { id }
   }
   vnSetting_upsert(data: {orgId: $orgId, quoteCents: 500000, managerCents: 100000, dualCents: 1000000, poPrefix: "PO-", poStart: 1001})
 

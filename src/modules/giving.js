@@ -77,10 +77,8 @@ const ok=(name,vars,el,success,extra={})=>MH.mutate(name,vars,{btn:el,success,re
 const okThen=(name,vars,el,success,extra={})=>MH.mutate(name,vars,{btn:el,success,...extra});
 const whenM=async fn=>{M();for(let i=0;i<100&&!mdata();i++)await new Promise(r=>setTimeout(r,150));if(mdata())fn()};
 /* workflow card inside a dialog: render() never redraws dialogs, so repaint the slot while its data arrives */
-let wfSeq=0;
-function wfSlot(o){const id='gv_wf'+(++wfSeq);let n=0,last=MH.workflowCard(o);
- const tick=()=>{const el=document.getElementById(id);if(!el||!MH.dlgIsOpen())return;const h=MH.workflowCard(o);if(h!==last){last=h;el.innerHTML=h}if(++n<40)setTimeout(tick,400)};
- setTimeout(tick,300);return `<div id="${id}" class="gv_wfslot">${last}</div>`}
+/* the core workflow card repaints itself, also inside a dialog */
+const wfSlot=o=>`<div class="gv_wfslot">${MH.workflowCard(o)}</div>`;
 const filesCard=(entity,id,title,sensitive,help)=>MH.files?`<div class="gv_docs">${help?`<p class="t-body-s muted gv_docsh">${help}</p>`:''}${MH.files.attach({module:'giving',entity,entityId:id,title,sensitive:!!sensitive})}</div>`:'';
 const wzSw=(id,on,title,sub)=>`<div class="switch-row"><div><div class="t-body-l">${title}</div>${sub?`<div class="t-body-m muted">${sub}</div>`:''}</div><button type="button" id="${id}" class="switch ${on?'on':''}" data-act="gv_sw" role="switch" aria-checked="${!!on}" aria-label="${esc(title)}"></button></div>`;
 function gate(l){if(!l)return null;if(l.status==='loading'&&!l.data)return MH.loadingView();if(l.status==='error'&&!l.data)return MH.errorView(l.error,'gv_reload');return null}
@@ -624,7 +622,7 @@ register({
 .gv_cnm{grid-area:nm;min-width:0}.gv_cam{grid-area:am;min-width:0}.gv_cck{grid-area:ck;min-width:0}.gv_cdl{grid-area:dl;padding-top:4px}
 @media(max-width:599px){.gv_brow{grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 40px;grid-template-areas:"n nm nm dl" ". am ck .";row-gap:4px}.gv_brow.box{grid-template-areas:"n am am dl"}}
 .gv_badd{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
-.gv_docs{margin-top:16px}.gv_docsh{margin:0 4px 8px}.gv_wfslot>*{margin-top:16px}
+.gv_docs{margin-top:16px}.gv_docsh{margin:0 4px 8px}.gv_wfslot>.wf-slot>*{margin-top:16px}
 .gv_yeprint{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
 #gv_printArea{display:none}
 .gv_ps{font-family:Cairo,system-ui,sans-serif;color:#000;padding:24px 8px;break-after:page;page-break-after:always}.gv_ps hr{border:0;border-top:1px solid #999;margin:12px 0}

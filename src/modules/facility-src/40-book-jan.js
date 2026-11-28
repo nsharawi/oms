@@ -46,6 +46,6 @@ function bkDlg(id){const b=BK.find(x=>x.id===id);if(!b)return closeDlg();st.dlgR
  ${f.total?kv('payments',et('fees'),esc(tt('feeBreak',{r:money(f.rent),h:f.h,k:money(f.kitchen),d:money(f.dep)}))+' · '+tag('neutral',tt('dep_'+b.deposit))):''}
  ${is.hard.map(i=>`<div class="fc_errbox" role="alert">${ms('warning')}<span>${esc(issueTxt(i))}</span></div>`).join('')}${is.warn.map(i=>`<div class="fc_warnbox">${ms('info')}<span>${esc(issueTxt(i))}</span></div>`).join('')}
  ${ws.length?`<div class="divider"></div>${sh(tt('setupWOs'))}<div class="list fc_mini">${ws.map(w=>woRow(w)).join('')}</div>`:hasSetup(b)&&b.status==='pending'?`<p class="t-body-s muted">${ms('auto_awesome','sm')} ${et('autoSetup')}</p>`:''}
- ${filesCard('booking',b.id,tt('bkDocs'),b.type==='rental')}${wfBox({module:'facility',entity:'booking',entityId:b.id,entityLabel:tx(b.title)+' · '+fDay(b.day)})}
+ ${filesCard('booking',b.id,tt('bkDocs'),b.type==='rental')}${MH.workflowCard({module:'facility',entity:'booking',entityId:b.id,entityLabel:tx(b.title)+' · '+fDay(b.day)})}
  </div><div class="dlg-foot">${b.status==='pending'?btn('text','fc_bkNo',tt('decline'),'',{id})+btn('filled','fc_bkOk',tt('approve'),'',{id},is.hard.length?'disabled':''):btn('text','fc_bkDel',tt(b.series?'cancelOne':'bkCancel'),'',{id})+btn('filled','closeDlg',tt('done'))}</div>`)}
 

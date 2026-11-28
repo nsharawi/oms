@@ -126,7 +126,7 @@ const mOpts=(list,blank)=>[...(blank?[['',blank]]:[]),...list.map(x=>[x.id,x.n])
 const TABS=()=>['visits',...(canE()?['care']:[]),'outreach','lit','partners','team','reports'];
 const DESK={visits:['event_available','dw_wz_visit_t','dw_visitnew',1],care:['person_add','dw_cv_new','dw_cvnew',1],outreach:['add','dw_c_new','dw_campnew',1],lit:['add','dw_i_new','dw_itemnew',1],partners:['add_business','dw_p_new','dw_partnew',1],team:['person_add','dw_m_new','dw_memnew',1]};
 const deskAct=k=>{const d=DESK[k];return d&&(!d[3]||canE())?d:null};
-function view(){const a=LD(),p=LP();setTimeout(repaintWf,0);
+function view(){const a=LD(),p=LP();
  if(a.status==='error'&&!a.data)return'<div class="dw_root">'+deptHead(H1(t('mod_dawah')),'go','departments')+MH.errorView(a.error,'dw_retry')+'</div>';
  if(!a.data||(p&&!p.data&&p.status==='loading'))return'<div class="dw_root">'+deptHead(H1(t('mod_dawah')),'go','departments')+MH.loadingView()+'</div>';
  sync();
@@ -552,11 +552,10 @@ function resultsWizard(id){const c=camp(id);const give={};resItems(c).forEach(({
    return r}})}
 
 /* ---------- record views with workflows and files ---------- */
-/* The workflow card sits in a box that repaints when workflow data arrives, also inside a dialog (see repaintWf) */
-const wfSpec=el=>({module:'dawah',entity:el.dataset.we,entityId:el.dataset.wi,entityLabel:el.dataset.wl});
-const recCards=(entity,id,label,files)=>{const wf=MH.workflowCard({module:'dawah',entity,entityId:id,entityLabel:label});const fl=files?MH.files.attach({module:'dawah',entity,entityId:id,...files}):'';return`<div class="dw_rec"><div class="dw_wf" ${dataAttrs({we:entity,wi:id,wl:label})}>${wf}</div>${fl}</div>`};
-function repaintWf(){document.querySelectorAll('#dlg .dw_wf').forEach(el=>{const h=MH.workflowCard(wfSpec(el));if(el.__h!==h){el.__h=h;el.innerHTML=h}})}
-/* a workflow item is visible to everyone with View on Dawah, so a new Muslim's record is never labeled with their name */
+/* The workflow card repaints itself (also inside a dialog). A new Muslim's items are private (sensitive): only people with
+   Edit on Dawah see them. Their label still never carries the person's name. */
+const PRIV_WF={convert:1};
+const recCards=(entity,id,label,files)=>{const wf=MH.workflowCard({module:'dawah',entity,entityId:id,entityLabel:label,sensitive:!!PRIV_WF[entity]});const fl=files?MH.files.attach({module:'dawah',entity,entityId:id,...files}):'';return`<div class="dw_rec">${wf}${fl}</div>`};
 const cvLabel=c=>t('dw_wf_cv',{n:String(c.id).slice(0,4).toUpperCase()});
 function campView(id){const c=camp(id);if(!c)return closeDlg();st.redraw=null;const ed=canE();const lead=mem(c.lead);
  const pl=M.plan.filter(x=>x.camp===id);const due=c.status==='planned'&&c.at<new Date(+today()+DAYMS);
@@ -858,7 +857,7 @@ register({key:'dawah',icon:'diversity_1',core:false,defaultOn:true,order:75,i18n
 .dw_cols{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));align-items:start}.dw_info{display:grid;gap:4px}.dw_mt{margin-top:8px}.dw_mt2{margin-top:20px}.dw_flat{padding:0;min-height:56px}.dw_flat:hover::before{display:none}
 .dw_qty{font-size:18px;font-weight:700;min-width:40px;text-align:end}.dw_qty.bad{color:var(--error)}.dw_flbl{margin-bottom:8px}.dw_wrap{flex-wrap:wrap;overflow:visible}.dw_errt{color:var(--error);margin-top:4px}.tf.err select,.tf.err textarea{border:2px solid var(--error)}.dw_consent{border:1px solid var(--outline-variant);border-radius:12px;padding:8px}.dw_consent.err{border:2px solid var(--error)}.dw_three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .dw_modebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 16px}.dw_stats{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));margin-bottom:12px}.dw_stat{display:grid;gap:2px}.dw_stat .t-display{font-size:36px;line-height:44px;color:var(--primary)}.dw_cert{border:2px solid var(--primary);border-radius:12px;padding:16px;display:grid;gap:8px}.dw_cert p{margin:0}
-.dw_rec{display:grid;gap:12px;margin-top:16px;min-width:0}.dw_wf:empty{display:none}.dw_bar{margin:0 0 12px}.dw_pick.on{background:var(--secondary-container,var(--surface-c))}.dw_pickic{color:var(--primary)}.dw_bad{color:var(--error)}
+.dw_rec{display:grid;gap:12px;margin-top:16px;min-width:0}.dw_rec>.wf-slot:empty{display:none}.dw_bar{margin:0 0 12px}.dw_pick.on{background:var(--secondary-container,var(--surface-c))}.dw_pickic{color:var(--primary)}.dw_bad{color:var(--error)}
 .li.dw_qrow{gap:12px;align-items:center;flex-wrap:wrap}.dw_qrow .grow{flex:1;min-width:160px}.dw_qin{width:120px;flex:none}.dw_qin .tf{margin:0}.dw_plan .li{min-height:56px}
 @media(max-width:599px){.dw_three{grid-template-columns:1fr}.dw_act .btn{height:36px}.dw_qin{width:100%}}`,
  view,

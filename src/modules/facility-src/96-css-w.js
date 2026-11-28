@@ -10,9 +10,5 @@ const CSS_W=`
 .fc_bulk{position:sticky;top:64px;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding:4px 8px;margin:0 0 8px;border-radius:12px;background:var(--secondary-container);color:var(--on-secondary-container)}
 .fc_bulk .btn.text{color:inherit}
 #dlg .fl-card,#dlg .wf-rec{margin:12px 0 4px}
-.fc_wfbox:empty{display:none}
-/* the phone scanner is a full-screen layer under dialogs: hide a dialog that holds a Facility file picker while it is open */
-body.fl-scan-on #dlg:has(.fl-card,.fc_wph){visibility:hidden}
-body.fl-scan-on:has(#dlg .fl-card,#dlg .fc_wph) #scrim{visibility:hidden}
 @media(max-width:599.98px){.fc_wpick{grid-template-columns:1fr}.fc_bulk{top:56px}.fc_bulk .btn.has-icon{padding:0 10px}}
 `;

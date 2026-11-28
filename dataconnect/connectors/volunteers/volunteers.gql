@@ -661,6 +661,7 @@ mutation VlSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
       level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
     }
     org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+    vlConfigs(where: {orgId: {eq: $orgId}}, limit: 1) @check(expr: "this.size() == 0", message: "Sample data was already added to this organization, or Volunteers is already set up here. Sample data is added only before setup.") { orgId }
   }
   v1: vlVolunteer_insert(data: {orgId: $orgId, name: "Ahmed Saleh", gender: "b", skills: ["parking","setup"], interests: ["events"], availDays: [5, 0]})
   c1: vlContact_insert(data: {orgId: $orgId, volunteerId_expr: "response.v1.id", email: "ahmed.saleh@example.org", phone: "(408) 555-0121", ecName: "Family contact", ecPhone: "(408) 555-0231", ecRelation: "spouse", waiverAt_expr: "request.time"})

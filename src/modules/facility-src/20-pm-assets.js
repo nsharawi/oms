@@ -94,7 +94,7 @@ function assetDlg(id){const a=asset(id);if(!a)return;const v=vend(a.ven),open=WO
  ${kv('shopping_bag',et('purchased'),esc(fFull(a.buy))+' · '+money(a.cost))}
  ${kv('hourglass_bottom',et('lifecycle'),esc(tt('lifeLine',{n:a.life,y:endYear(a),c:money(a.repl)}))+' '+lifeTag(a))}
  ${a.meter?kv('speed',et('meter'),`<span class="num">${esc(nf(a.meter.val))} ${esc(tt('u_'+a.meter.unit))}</span> `+btn('text','fc_mRead',tt('addReading'),'add',{id:a.id})):''}
- ${filesCard('asset',a.id,tt('docs'))}${wfBox({module:'facility',entity:'asset',entityId:a.id,entityLabel:tx(a.name)+' · '+a.tag})}
+ ${filesCard('asset',a.id,tt('docs'))}${MH.workflowCard({module:'facility',entity:'asset',entityId:a.id,entityLabel:tx(a.name)+' · '+a.tag})}
  ${open.length?`<div class="divider"></div><div class="t-title-m">${et('openWOs')}</div><div class="list fc_mini">${open.map(w=>woRow(w)).join('')}</div>`:''}
  <div class="divider"></div>${sh(tt('maint'),`<span class="t-label-m muted num">${esc(tt('spentLife',{c:money(Math.round(spent))}))}</span>`)}${a.hist.length?a.hist.slice(0,8).map(h=>`<div class="kv">${ms(h.k==='pm'?'event_repeat':h.k==='insp'?'fact_check':'build_circle')}<div><div class="v">${esc(tx(h.t))}</div><div class="k">${esc(fFull(h.d))} · ${et('h_'+h.k)}${h.cost?' · '+m2(h.cost):''}</div></div></div>`).join(''):`<p class="muted">${et('noHist')}</p>`}
  </div><div class="dlg-foot">${btn('text','fc_astEdit',tt('edit'),'edit',{id:a.id})}${btn('tonal','fc_scan',tt('simScan'),'qr_code_scanner',{id:a.id})}${btn('filled','fc_woNew',tt('wo1'),'add',{asset:a.id})}</div>`)}

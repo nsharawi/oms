@@ -176,7 +176,7 @@ function woDlg(id){const w=wo(id);if(!w)return;const a=asset(w.asset),done=w.ste
   ${w.ven&&canE()?`<div class="fc_inl"><label class="tf fc_num"><input id="fc_vc" type="number" min="0" inputmode="decimal" value="${w.vcost||''}" data-id="${w.id}"><span class="lbl">${et('vendorCost')}</span></label></div>`:''}
   <div class="total-row fc_mt"><span class="t-title-s">${et('woCost')}</span><b class="num">${m2(woCost(w))}</b></div>
   ${w.sign?`<div class="fc_sign">${ms('verified')}<div><div class="t-title-s">${esc(tt('signed',{n:whoN(w.sign.by),d:fDay(w.sign.at)}))}</div>${w.sign.note?`<div class="t-body-m">${esc(tx(w.sign.note))}</div>`:''}</div></div>`:''}
-  ${wfBox({module:'facility',entity:'workorder',entityId:w.id,entityLabel:code(w)+' '+tx(w.title)})}
+  ${MH.workflowCard({module:'facility',entity:'workorder',entityId:w.id,entityLabel:code(w)+' '+tx(w.title)})}
   <div class="divider"></div><div class="t-title-m">${et('activity')}</div>
   <div class="fc_log">${w.log.slice().reverse().map(g=>`<div class="fc_lg"><span class="lead ${g.k==='comment'?'pri':'lo'} fc_smic">${ms({create:'add_circle',status:'sync_alt',assign:'person',comment:'chat',merge:'merge',time:'timer',part:'build'}[g.k]||'info')}</span><div><div class="t-body-m"><b>${esc(byN(g.by))}</b> \u00b7 <span class="muted">${esc(fDT(g.at))}</span></div><div class="t-body-m${g.k==='comment'?'':' muted'}">${esc(logTxt(g))}</div></div></div>`).join('')}</div>
   ${canE()?`<div class="fc_cmt"><label class="tf ${st.cmErr?'err':''}"><textarea id="fc_cm" data-keep rows="2" placeholder=" "></textarea><span class="lbl">${et('comment')}</span>${st.cmErr?`<span class="help">${et('eComment')}</span>`:''}</label>${btn('tonal','fc_cmt',tt('post'),'send',{id:w.id})}</div>`:''}
@@ -375,7 +375,7 @@ function assetDlg(id){const a=asset(id);if(!a)return;const v=vend(a.ven),open=WO
  ${kv('shopping_bag',et('purchased'),esc(fFull(a.buy))+' \u00b7 '+money(a.cost))}
  ${kv('hourglass_bottom',et('lifecycle'),esc(tt('lifeLine',{n:a.life,y:endYear(a),c:money(a.repl)}))+' '+lifeTag(a))}
  ${a.meter?kv('speed',et('meter'),`<span class="num">${esc(nf(a.meter.val))} ${esc(tt('u_'+a.meter.unit))}</span> `+btn('text','fc_mRead',tt('addReading'),'add',{id:a.id})):''}
- ${filesCard('asset',a.id,tt('docs'))}${wfBox({module:'facility',entity:'asset',entityId:a.id,entityLabel:tx(a.name)+' \u00b7 '+a.tag})}
+ ${filesCard('asset',a.id,tt('docs'))}${MH.workflowCard({module:'facility',entity:'asset',entityId:a.id,entityLabel:tx(a.name)+' \u00b7 '+a.tag})}
  ${open.length?`<div class="divider"></div><div class="t-title-m">${et('openWOs')}</div><div class="list fc_mini">${open.map(w=>woRow(w)).join('')}</div>`:''}
  <div class="divider"></div>${sh(tt('maint'),`<span class="t-label-m muted num">${esc(tt('spentLife',{c:money(Math.round(spent))}))}</span>`)}${a.hist.length?a.hist.slice(0,8).map(h=>`<div class="kv">${ms(h.k==='pm'?'event_repeat':h.k==='insp'?'fact_check':'build_circle')}<div><div class="v">${esc(tx(h.t))}</div><div class="k">${esc(fFull(h.d))} \u00b7 ${et('h_'+h.k)}${h.cost?' \u00b7 '+m2(h.cost):''}</div></div></div>`).join(''):`<p class="muted">${et('noHist')}</p>`}
  </div><div class="dlg-foot">${btn('text','fc_astEdit',tt('edit'),'edit',{id:a.id})}${btn('tonal','fc_scan',tt('simScan'),'qr_code_scanner',{id:a.id})}${btn('filled','fc_woNew',tt('wo1'),'add',{asset:a.id})}</div>`)}
@@ -525,7 +525,7 @@ function bkDlg(id){const b=BK.find(x=>x.id===id);if(!b)return closeDlg();st.dlgR
  ${f.total?kv('payments',et('fees'),esc(tt('feeBreak',{r:money(f.rent),h:f.h,k:money(f.kitchen),d:money(f.dep)}))+' \u00b7 '+tag('neutral',tt('dep_'+b.deposit))):''}
  ${is.hard.map(i=>`<div class="fc_errbox" role="alert">${ms('warning')}<span>${esc(issueTxt(i))}</span></div>`).join('')}${is.warn.map(i=>`<div class="fc_warnbox">${ms('info')}<span>${esc(issueTxt(i))}</span></div>`).join('')}
  ${ws.length?`<div class="divider"></div>${sh(tt('setupWOs'))}<div class="list fc_mini">${ws.map(w=>woRow(w)).join('')}</div>`:hasSetup(b)&&b.status==='pending'?`<p class="t-body-s muted">${ms('auto_awesome','sm')} ${et('autoSetup')}</p>`:''}
- ${filesCard('booking',b.id,tt('bkDocs'),b.type==='rental')}${wfBox({module:'facility',entity:'booking',entityId:b.id,entityLabel:tx(b.title)+' \u00b7 '+fDay(b.day)})}
+ ${filesCard('booking',b.id,tt('bkDocs'),b.type==='rental')}${MH.workflowCard({module:'facility',entity:'booking',entityId:b.id,entityLabel:tx(b.title)+' \u00b7 '+fDay(b.day)})}
  </div><div class="dlg-foot">${b.status==='pending'?btn('text','fc_bkNo',tt('decline'),'',{id})+btn('filled','fc_bkOk',tt('approve'),'',{id},is.hard.length?'disabled':''):btn('text','fc_bkDel',tt(b.series?'cancelOne':'bkCancel'),'',{id})+btn('filled','closeDlg',tt('done'))}</div>`)}
 
 
@@ -799,14 +799,10 @@ const VIEWS={dash:()=>vDash(),req:()=>vReq(),wo:()=>vWO(),my:()=>vMy(),pm:()=>vP
 let hydratedFrom=null;
 const load=()=>MH.loader('facility.all',()=>MH.db.q('FcLoad',{}));
 function ready(){const l=load();if(l.data&&l.data!==hydratedFrom){hydratedFrom=l.data;try{hydrate(l.data)}catch(e){console.error('[facility] hydrate',e)}
-  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)redrawKeep(st.dlgFn)},0)}
- if(!wfT)wfT=setTimeout(paintWf,0);return l}
+  setTimeout(()=>{const open=$('#dlg')&&$('#dlg').classList.contains('on');if(st.afterLoad){const f=st.afterLoad;st.afterLoad=null;f()}else if(open&&st.dlgFn&&$('#dlg').firstElementChild===st.dlgMark)redrawKeep(st.dlgFn)},0)} return l}
 /* a background redraw of an open record dialog keeps what the person was typing (fields marked data-keep, and form fields) */
 function redrawKeep(fn){const keep=[...document.querySelectorAll('#dlg [data-keep]')].map(e=>[e.id,e.value]);if(document.querySelector('#dlg [data-f]'))grab();fn();
  keep.forEach(([id,val])=>{const e=document.getElementById(id);if(e&&e.closest('#dlg')&&val!==''&&e.value!==val)e.value=val})}
-/* workflow cards inside a dialog load on their own; repaint them in place when their data arrives (they hold no inputs) */
-let wfT=0;function paintWf(){wfT=0;document.querySelectorAll('#dlg.on .fc_wfbox').forEach(el=>{let o;try{o=JSON.parse(el.dataset.wf)}catch(e){return}const h=MH.workflowCard(o);if(el.__h!==h){el.__h=h;el.innerHTML=h}})}
-const wfBox=o=>`<div class="fc_wfbox" data-wf="${esc(JSON.stringify(o))}">${MH.workflowCard(o)}</div>`;
 const filesCard=(entity,id,title,sensitive)=>MH.files.attach({module:'facility',entity,entityId:id,title,sensitive:!!sensitive,onChange:entity==='workorder'?(l=>{st.fileN[id]=l.length}):undefined});
 function view(){const l=ready();
  if(!l.data)return MH.deptHead(tt('mod'))+(l.status==='error'?MH.errorView(l.error,'fc_reload'):MH.loadingView());
@@ -1179,10 +1175,6 @@ const CSS_W=`
 .fc_bulk{position:sticky;top:64px;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding:4px 8px;margin:0 0 8px;border-radius:12px;background:var(--secondary-container);color:var(--on-secondary-container)}
 .fc_bulk .btn.text{color:inherit}
 #dlg .fl-card,#dlg .wf-rec{margin:12px 0 4px}
-.fc_wfbox:empty{display:none}
-/* the phone scanner is a full-screen layer under dialogs: hide a dialog that holds a Facility file picker while it is open */
-body.fl-scan-on #dlg:has(.fl-card,.fc_wph){visibility:hidden}
-body.fl-scan-on:has(#dlg .fl-card,#dlg .fc_wph) #scrim{visibility:hidden}
 @media(max-width:599.98px){.fc_wpick{grid-template-columns:1fr}.fc_bulk{top:56px}.fc_bulk .btn.has-icon{padding:0 10px}}
 `;
 

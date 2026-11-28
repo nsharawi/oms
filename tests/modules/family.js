@@ -17,6 +17,8 @@ module.exports = async function (t) {
   const pad = (n) => String(n).padStart(2, '0');
   const day = (off) => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   let marId, divId;
+  const openCase = async () => { await t.go('family'); const t0 = Date.now();
+    while (!(await page.$('#main .wf-rec'))) { if (Date.now() - t0 > 20000) throw new Error('the case did not open with its workflow card'); await act('fm_open', { id: marId }); await page.waitForTimeout(700); } };
 
   const next = () => click('#dlg [data-act="wzNext"]');
   const seg = (g, k) => click(`#dlg [data-act="fm_wseg"][data-g="${g}"][data-k="${k}"]`);
@@ -270,6 +272,62 @@ module.exports = async function (t) {
     const i = await t.q('FmInfo', {});
     if (!i.ok || i.data.fmConfig.civilPolicy !== 'record') throw new Error('settings not saved');
     await expectDenied(t.m('FmSaveConfig', { civilPolicy: 'maybe', khulMode: 'refer', faskhMode: 'refer', iddahTalaq: 'cycles3', iddahKhul: 'cycles3', iddahFaskh: 'cycles3', monthsCount: 'hijri', witnessRule: 'twoMen', waliRule: 'required', requireLicense: true }), null, 'an invalid policy value');
+  });
+
+  await step('workflow items on a case are private: an Edit member sees them, a View-only member never does', async () => {
+    const O = t.orgId, title = 'Confirm the wali by phone';
+    const w = await t.m('WfCreateWorkflow', { orgId: O, name: 'Marriage follow-up', description: '', module: 'family', entity: 'marriage', template: '', sensitive: false });
+    if (!w.ok) throw new Error('WfCreateWorkflow: ' + w.error);
+    const s = await t.m('WfAddStatus', { orgId: O, workflowId: w.data.wfWorkflow_insert.id, name: 'Open', category: 'todo', position: 0, isStart: true, assignType: 'keep', assignLevel: '', assigneeUid: '', assigneeEmail: '', slaDays: 0, notify: false, followUp: '', approvalsNeeded: 0 });
+    if (!s.ok) throw new Error('WfAddStatus: ' + s.error);
+    await page.evaluate(() => MH.refresh('wf.'));
+    await openCase();
+    const btn = '#main .wf-rec [data-act="wfStartFor"]';
+    await page.waitForSelector(btn, { timeout: 20000 });
+    if ((await page.getAttribute(btn, 'data-s')) !== '1') throw new Error('the case card does not start private items');
+    await click(btn);
+    await waitDlg(/Marriage follow-up/);
+    await page.selectOption('#wfs_wf', { label: 'Marriage follow-up' });
+    await page.fill('#wfs_title', title);
+    await click('#dlg [data-act="wfStartSave"]');
+    await dlgClosed();
+    await t.waitText(new RegExp(title));
+    const rec = await t.q('WfRecord', { orgId: O, module: 'family', entity: 'marriage', entityId: marId, canSens: true });
+    if (!rec.ok) throw new Error('WfRecord: ' + rec.error);
+    const it = [...rec.data.wfInstances, ...rec.data.sens].find((x) => x.title === title);
+    if (!it || !it.sensitive) throw new Error('the item was not saved as private');
+    const log = await t.q('AuditLog', { orgId: O, limit: 1000 });
+    if (log.ok && log.data.auditEvents.some((e) => (e.summary || '').includes(title))) throw new Error('private title in the audit log');
+    // a member with Edit sees it
+    const ed = { email: 'family-editor@example.org', password: 'test-pass-fm-ed' };
+    const uid = await t.mkUser(ed.email, ed.password);
+    const a = await t.m('SetAccess', { orgId: O, userUid: uid, module: 'family', level: 'edit', email: null });
+    if (!a.ok) throw new Error('SetAccess: ' + a.error);
+    await t.signInAs(ed.email, ed.password); await t.waitText(/Assalamu alaikum/);
+    const el = await t.q('WfItems', { orgId: O, modules: ['family'], sensMods: ['family'], hasSens: true });
+    if (!el.ok) throw new Error('editor list: ' + el.error);
+    if (![...el.data.wfInstances, ...el.data.sens].some((x) => x.id === it.id)) throw new Error('an Edit member cannot see the private item');
+    const eo = await t.q('WfItem', { orgId: O, id: it.id, module: 'family', sensitive: true });
+    if (!eo.ok) throw new Error('an Edit member cannot open the private item: ' + eo.error);
+    await openCase();
+    await t.waitText(new RegExp(title));
+    // a View-only member never does
+    await t.signInAs(t.viewer.email, t.viewer.password); await t.waitText(/Assalamu alaikum/);
+    const vl = await t.q('WfItems', { orgId: O, modules: ['family'], sensMods: ['-'], hasSens: false });
+    if (!vl.ok) throw new Error('viewer list: ' + vl.error);
+    if ([...vl.data.wfInstances, ...vl.data.sens].some((x) => x.id === it.id)) throw new Error('a View-only member sees the private item');
+    await expectDenied(t.q('WfItems', { orgId: O, modules: ['family'], sensMods: ['family'], hasSens: true }), null, 'a View-only member claiming Edit');
+    await expectDenied(t.q('WfItem', { orgId: O, id: it.id, module: 'family', sensitive: false }), /not found/, 'the private item read as public');
+    await expectDenied(t.q('WfItem', { orgId: O, id: it.id, module: 'family', sensitive: true }), /private/, 'the private item read with View');
+    await expectDenied(t.q('WfRecord', { orgId: O, module: 'family', entity: 'marriage', entityId: marId, canSens: true }), null, 'the record card claiming Edit');
+    const vr = await t.q('WfRecord', { orgId: O, module: 'family', entity: 'marriage', entityId: marId, canSens: false });
+    if (!vr.ok) throw new Error('viewer record: ' + vr.error);
+    if ([...vr.data.wfInstances, ...vr.data.sens].some((x) => x.id === it.id || x.sensitive)) throw new Error('the record card leaks the private item');
+    const card = await page.evaluate((id) => MH.workflowCard({ module: 'family', entity: 'marriage', entityId: id, entityLabel: 'Marriage file', sensitive: true }), marId);
+    if (card.replace(/<[^>]+>/g, '').trim()) throw new Error('the private card is shown to View');
+    await t.go('workflows'); await page.waitForTimeout(1500);
+    if ((await t.text()).includes(title)) throw new Error('the private title is on screen for View');
+    await t.signInAs(t.admin.email, t.admin.password); await t.waitText(/Assalamu alaikum/);
   });
 
   await step('view-only member sees policies and resources, but no case data', async () => {

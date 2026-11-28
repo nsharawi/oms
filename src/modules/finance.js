@@ -766,9 +766,8 @@ function closeWizard(){const lt=lockedThrough();
   onFinish:async(v,btn)=>MH.mutate('FiClosePeriod',{lockedThrough:v.date},{btn,refresh:['finance.'],success:t('fi_closed_ok',{d:fD(v.date)})})})}
 
 /* ---- workflow card inside a dialog: the card's loaders repaint the page, not dialogs, so poll its slot ---- */
-function wfSlot(o){const html=MH.workflowCard?MH.workflowCard(o):'';const id='fi_wf_'+String(o.entityId).replace(/[^\w-]/g,'');
- let n=0,last=html;const tick=()=>{const el=document.getElementById(id);if(!el||n++>40)return;const h=MH.workflowCard(o);if(h!==last){last=h;el.innerHTML=h}if(!h||h.includes(t('loading'))||n<6)setTimeout(tick,400)};
- if(MH.workflowCard)setTimeout(tick,300);return`<div id="${id}" class="fi_slot">${html}</div>`}
+/* the core workflow card repaints itself, also inside a dialog */
+const wfSlot=o=>`<div class="fi_wf">${MH.workflowCard(o)}</div>`;
 const filesCard=(entity,id,title,sensitive)=>MH.files&&MH.files.attach?`<div class="fi_slot">${MH.files.attach({module:'finance',entity,entityId:id,title,sensitive:!!sensitive})}</div>`:'';
 
 /* ---------- actions ---------- */
@@ -1108,7 +1107,7 @@ register({key:'finance',icon:'account_balance',core:false,defaultOn:true,order:7
 .fi_months{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.fi_file{align-self:flex-start;cursor:pointer}.fi_zkinfo summary{cursor:pointer}.fi_zkinfo ol{padding-inline-start:20px;margin:0}
 .fi_opts{display:grid;gap:8px}.fi_opt{display:flex;gap:12px;align-items:center;text-align:start;padding:12px;border:1px solid var(--outline-variant);border-radius:12px;background:none;color:inherit;font:inherit;cursor:pointer;width:100%}.fi_opt.on{border-color:var(--primary);background:var(--md-sys-color-secondary-container)}.fi_opt .grow{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}.fi_optck{color:var(--primary)}
 .fi_wbank{border:1px solid var(--outline-variant);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;gap:8px}.fi_wbank.off{background:var(--surface-low)}.fi_wbank_h{display:flex;gap:12px;align-items:center}.fi_wb_btns{flex-wrap:wrap}
-.fi_cards{display:grid;gap:12px;margin-top:16px}.fi_slot{margin-top:12px}.fi_slot:empty{display:none}.fi_ob{margin:16px auto 0;max-width:640px}.fi_mccard{margin-top:16px}
+.fi_cards{display:grid;gap:12px;margin-top:16px}.fi_slot{margin-top:12px}.fi_slot:empty{display:none}.fi_wf>.wf-slot>*{margin-top:12px}.fi_ob{margin:16px auto 0;max-width:640px}.fi_mccard{margin-top:16px}
 @media (max-width:599px){.fi_jl{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.fi_ja{grid-column:1/3}.fi_jf{grid-column:1/3}.fi_jx{grid-row:1;grid-column:3}.fi_jfn,.fi_jzk{grid-column:1/-1}.fi_sp,.fi_spx{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.fi_sp>label:nth-child(2){grid-column:1/3;grid-row:2}.fi_months{grid-template-columns:repeat(2,minmax(0,1fr))}.fi_rep{padding:12px}.fi_amt{min-width:0}}`,
  view,
  summary(){if(!sync()||!M.cfg)return'';return t('fi_summary',{c:fm(cashTotal()),n:pendingBills().length})},
