@@ -1,0 +1,601 @@
+# ───────────────────────── Staff operations (prefix St) ─────────────────────────
+# GENERATED layout, one access check per operation:
+#   view   → directory, policies, approved time off (team calendar), schedules, training types, my own records
+#   edit   → emergency contacts, checklists, all time-off requests and balances, training records, documents, contracts (no pay)
+#   manage → settings (policies, templates, training types), approving time off, balance corrections, check-ins, compensation
+# A staff member's direct manager (matched by work email = sign-in email) may approve their requests with view access.
+# Every mutation checks access, filters by orgId and writes one AuditEvent in the same transaction.
+# No operation stores SSNs, bank or card numbers, or government ID numbers.
+
+query StData($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Staff") { level }
+  stStaffs(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name position department empType hourly supervisor startDate endDate status workEmail workPhone manager { id } }
+  stLeavePolicies(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind method paid accrueHours perHours grantHours capHours useCapHours waitDays forTypes }
+  stLeaveRequests(where: {orgId: {eq: $orgId}, status: {eq: "approved"}}, orderBy: [{startDate: ASC}], limit: 5000) { id startDate endDate staff { id } }
+  stCredTypes(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name validMonths warnDays requiredFor note }
+}
+
+query StShifts($orgId: UUID!, $from: Timestamp!, $to: Timestamp!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Staff") { level }
+  stShifts(where: {orgId: {eq: $orgId}, startsAt: {ge: $from, lt: $to}}, orderBy: [{startsAt: ASC}], limit: 5000) { id startsAt endsAt label staff { id } }
+}
+
+# The signed-in member's own staff profile (matched by work email), their requests, balances and training,
+# and the pending requests of the people who report to them.
+query StMe($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Staff") { level }
+  stStaffs(where: {orgId: {eq: $orgId}, workEmail: {eq_expr: "auth.token.email"}}, limit: 1) { id }
+  mine: stLeaveRequests(where: {orgId: {eq: $orgId}, staff: {workEmail: {eq_expr: "auth.token.email"}}}, orderBy: [{startDate: DESC}], limit: 5000) { id startDate endDate hours note status decisionNote createdAt staff { id } policy { id } }
+  entries: stLeaveEntries(where: {orgId: {eq: $orgId}, staff: {workEmail: {eq_expr: "auth.token.email"}}}, limit: 5000) { id hours kind onDate staff { id } policy { id } }
+  creds: stCredentials(where: {orgId: {eq: $orgId}, staff: {workEmail: {eq_expr: "auth.token.email"}}}, limit: 5000) { id completedOn expiresOn staff { id } credType { id } }
+  team: stLeaveRequests(where: {orgId: {eq: $orgId}, status: {eq: "pending"}, staff: {manager: {workEmail: {eq_expr: "auth.token.email"}}}}, orderBy: [{startDate: ASC}], limit: 5000) { id startDate endDate hours note status createdAt staff { id } policy { id } }
+  teamEntries: stLeaveEntries(where: {orgId: {eq: $orgId}, staff: {manager: {workEmail: {eq_expr: "auth.token.email"}}}}, limit: 5000) { id hours kind onDate staff { id } policy { id } }
+  teamTaken: stLeaveRequests(where: {orgId: {eq: $orgId}, status: {eq: "approved"}, staff: {manager: {workEmail: {eq_expr: "auth.token.email"}}}}, limit: 5000) { id startDate endDate hours staff { id } policy { id } }
+}
+
+query StPrivate($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Staff") {
+    level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff to see emergency contacts, checklists, time off and training records")
+  }
+  stEmergencies(where: {orgId: {eq: $orgId}}, limit: 5000) { name relation phone altPhone staff { id } }
+  stTasks(where: {orgId: {eq: $orgId}}, orderBy: [{sort: ASC}], limit: 5000) { id kind label help dueOn sort doneAt doneBy staff { id } }
+  stLeaveRequests(where: {orgId: {eq: $orgId}}, orderBy: [{startDate: DESC}], limit: 5000) { id startDate endDate hours note status decidedBy decidedAt decisionNote createdAt staff { id } policy { id } }
+  stLeaveEntries(where: {orgId: {eq: $orgId}}, orderBy: [{onDate: DESC}], limit: 5000) { id kind hours workedHours onDate note createdAt staff { id } policy { id } }
+  stCredentials(where: {orgId: {eq: $orgId}}, orderBy: [{completedOn: DESC}], limit: 5000) { id completedOn expiresOn hours note staff { id } credType { id } }
+  stDocs(where: {orgId: {eq: $orgId}}, orderBy: [{label: ASC}], limit: 5000) { id label kind url note staff { id } }
+  stTemplates(where: {orgId: {eq: $orgId}}, orderBy: [{name: ASC}], limit: 5000) { id name kind appliesTo }
+  stTemplateItems(where: {orgId: {eq: $orgId}}, orderBy: [{sort: ASC}], limit: 5000) { id label help dueDays sort template { id } }
+  stContracts(where: {orgId: {eq: $orgId}}, orderBy: [{startOn: DESC}], limit: 5000) { id title startOn endOn renewOn status terms staff { id } }
+}
+
+query StManage($orgId: UUID!) @auth(level: USER) {
+  access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"}) @redact
+    @check(expr: "this != null", message: "You do not have access to Staff") {
+    level @check(expr: "this in ['manage']", message: "You need Manage access to Staff to see check-ins and compensation")
+  }
+  stCheckins(where: {orgId: {eq: $orgId}}, orderBy: [{onDate: DESC}], limit: 5000) { id kind onDate goals notes nextOn staff { id } }
+  stPays(where: {orgId: {eq: $orgId}}, limit: 5000) { amountCents period note contract { id } }
+}
+
+mutation StCreateStaff($orgId: UUID!, $name: String!, $position: String!, $department: String, $empType: String!, $hourly: Boolean!, $supervisor: Boolean!, $startDate: Date!, $workEmail: String, $workPhone: String, $ecName: String, $ecRelation: String, $ecPhone: String, $ecAlt: String) @auth(expr: "auth.uid != null && vars.empType in ['ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.position) >= 2 && size(vars.position) <= 100") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+  }
+  stStaff_insert(data: {orgId: $orgId, name: $name, position: $position, department: $department, empType: $empType, hourly: $hourly, supervisor: $supervisor, startDate: $startDate, status: "active", workEmail: $workEmail, workPhone: $workPhone})
+  stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.stStaff_insert.id", name: $ecName, relation: $ecRelation, phone: $ecPhone, altPhone: $ecAlt})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.create", entity: "staff", entityId_expr: "string(response.stStaff_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StUpdateStaff($orgId: UUID!, $id: UUID!, $name: String!, $position: String!, $department: String, $empType: String!, $hourly: Boolean!, $supervisor: Boolean!, $startDate: Date!, $workEmail: String, $workPhone: String, $ecName: String, $ecRelation: String, $ecPhone: String, $ecAlt: String) @auth(expr: "auth.uid != null && vars.empType in ['ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 100 && size(vars.position) >= 2 && size(vars.position) <= 100") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, position: $position, department: $department, empType: $empType, hourly: $hourly, supervisor: $supervisor, startDate: $startDate, workEmail: $workEmail, workPhone: $workPhone, updatedAt_expr: "request.time"})
+  stEmergency_updateMany(where: {staffId: {eq: $id}, orgId: {eq: $orgId}}, data: {name: $ecName, relation: $ecRelation, phone: $ecPhone, altPhone: $ecAlt, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.update", entity: "staff", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StSetManager($orgId: UUID!, $id: UUID!, $managerId: UUID!) @auth(expr: "auth.uid != null && vars.id != vars.managerId") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    mgr: stStaffs(where: {id: {eq: $managerId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {managerId: $managerId, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.manager", entity: "staff", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StClearManager($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {managerId: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.manager.clear", entity: "staff", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StSetStatus($orgId: UUID!, $id: UUID!, $status: String!, $endDate: Date) @auth(expr: "auth.uid != null && vars.status in ['active', 'leaving', 'former']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stStaff_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, endDate: $endDate, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "staff.status", entity: "staff", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StAddTask($orgId: UUID!, $staffId: UUID!, $kind: String!, $label: String!, $help: String, $dueOn: Date, $sort: Int!) @auth(expr: "auth.uid != null && vars.kind in ['onboard', 'offboard'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stTask_insert(data: {orgId: $orgId, staffId: $staffId, kind: $kind, label: $label, help: $help, dueOn: $dueOn, sort: $sort})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "task.add", entity: "staff", entityId_expr: "string(vars.staffId)", summary: $label, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StCompleteTask($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist item was not found in your organization") { id }
+  }
+  stTask_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {doneAt_expr: "request.time", doneBy_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "task.done", entity: "task", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StReopenTask($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist item was not found in your organization") { id }
+  }
+  stTask_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {doneAt: null, doneBy: null, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "task.reopen", entity: "task", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StDeleteTask($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stTasks(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist item was not found in your organization") { id }
+  }
+  stTask_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "task.delete", entity: "task", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StCreateTemplate($orgId: UUID!, $name: String!, $kind: String!, $appliesTo: String!) @auth(expr: "auth.uid != null && vars.kind in ['onboard', 'offboard'] && vars.appliesTo in ['', 'ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+  }
+  stTemplate_insert(data: {orgId: $orgId, name: $name, kind: $kind, appliesTo: $appliesTo})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "template.create", entity: "template", entityId_expr: "string(response.stTemplate_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StRenameTemplate($orgId: UUID!, $id: UUID!, $name: String!, $appliesTo: String!) @auth(expr: "auth.uid != null && vars.appliesTo in ['', 'ft', 'pt', 'contractor', 'stipend'] && size(vars.name) >= 2 && size(vars.name) <= 80") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stTemplates(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist template was not found in your organization") { id }
+  }
+  stTemplate_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, appliesTo: $appliesTo, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "template.update", entity: "template", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StDeleteTemplate($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stTemplates(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist template was not found in your organization") { id }
+  }
+  stTemplateItem_deleteMany(where: {templateId: {eq: $id}, orgId: {eq: $orgId}})
+  stTemplate_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "template.delete", entity: "template", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StAddTemplateItem($orgId: UUID!, $templateId: UUID!, $label: String!, $help: String, $dueDays: Int!, $sort: Int!) @auth(expr: "auth.uid != null && size(vars.label) >= 2 && size(vars.label) <= 160 && vars.dueDays >= -365 && vars.dueDays <= 365") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stTemplates(where: {id: {eq: $templateId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist template was not found in your organization") { id }
+  }
+  stTemplateItem_insert(data: {orgId: $orgId, templateId: $templateId, label: $label, help: $help, dueDays: $dueDays, sort: $sort})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "template.item.add", entity: "template", entityId_expr: "string(vars.templateId)", summary: $label, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StDeleteTemplateItem($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stTemplateItems(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This checklist item was not found in your organization") { id }
+  }
+  stTemplateItem_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "template.item.delete", entity: "template", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StCreatePolicy($orgId: UUID!, $name: String!, $kind: String!, $method: String!, $paid: Boolean!, $accrueHours: Float, $perHours: Float, $grantHours: Float, $capHours: Float, $useCapHours: Float, $waitDays: Int!, $forTypes: [String!]) @auth(expr: "auth.uid != null && vars.kind in ['sick', 'vacation', 'personal', 'unpaid', 'other'] && vars.method in ['accrue', 'grant', 'none'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.waitDays >= 0 && vars.waitDays <= 365") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+  }
+  stLeavePolicy_insert(data: {orgId: $orgId, name: $name, kind: $kind, method: $method, paid: $paid, accrueHours: $accrueHours, perHours: $perHours, grantHours: $grantHours, capHours: $capHours, useCapHours: $useCapHours, waitDays: $waitDays, forTypes: $forTypes})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "policy.create", entity: "policy", entityId_expr: "string(response.stLeavePolicy_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StUpdatePolicy($orgId: UUID!, $id: UUID!, $name: String!, $kind: String!, $method: String!, $paid: Boolean!, $accrueHours: Float, $perHours: Float, $grantHours: Float, $capHours: Float, $useCapHours: Float, $waitDays: Int!, $forTypes: [String!]) @auth(expr: "auth.uid != null && vars.kind in ['sick', 'vacation', 'personal', 'unpaid', 'other'] && vars.method in ['accrue', 'grant', 'none'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.waitDays >= 0 && vars.waitDays <= 365") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stLeavePolicies(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This time-off policy was not found in your organization") { id }
+  }
+  stLeavePolicy_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, kind: $kind, method: $method, paid: $paid, accrueHours: $accrueHours, perHours: $perHours, grantHours: $grantHours, capHours: $capHours, useCapHours: $useCapHours, waitDays: $waitDays, forTypes: $forTypes, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "policy.update", entity: "policy", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StAddLeaveEntry($orgId: UUID!, $staffId: UUID!, $policyId: UUID!, $kind: String!, $hours: Float!, $workedHours: Float, $onDate: Date!, $note: String) @auth(expr: "auth.uid != null && vars.kind in ['accrue', 'grant', 'adjust']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    stLeavePolicies(where: {id: {eq: $policyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This time-off policy was not found in your organization") { id }
+  }
+  stLeaveEntry_insert(data: {orgId: $orgId, staffId: $staffId, policyId: $policyId, kind: $kind, hours: $hours, workedHours: $workedHours, onDate: $onDate, note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "balance.entry", entity: "staff", entityId_expr: "string(vars.staffId)", summary: $kind, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StRequestLeave($orgId: UUID!, $staffId: UUID!, $policyId: UUID!, $startDate: Date!, $endDate: Date!, $hours: Float!, $note: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    stLeavePolicies(where: {id: {eq: $policyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This time-off policy was not found in your organization") { id }
+  }
+  stLeaveRequest_insert(data: {orgId: $orgId, staffId: $staffId, policyId: $policyId, startDate: $startDate, endDate: $endDate, hours: $hours, note: $note, status: "pending"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.request", entity: "leave", entityId_expr: "string(response.stLeaveRequest_insert.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StRequestMyLeave($orgId: UUID!, $policyId: UUID!, $startDate: Date!, $endDate: Date!, $hours: Float!, $note: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") { level }
+    stStaffs(where: {orgId: {eq: $orgId}, workEmail: {eq_expr: "auth.token.email"}}, limit: 1) @check(expr: "this.size() > 0", message: "Your sign-in email is not on a staff profile. Ask an administrator to add it as your work email.") { id }
+    stLeavePolicies(where: {id: {eq: $policyId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This time-off policy was not found in your organization") { id }
+  }
+  stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.query.stStaffs[0].id", policyId: $policyId, startDate: $startDate, endDate: $endDate, hours: $hours, note: $note, status: "pending"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.request.self", entity: "leave", entityId_expr: "string(response.stLeaveRequest_insert.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StCancelMyLeave($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") { level }
+    stLeaveRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}, staff: {workEmail: {eq_expr: "auth.token.email"}}}) @check(expr: "this.size() > 0", message: "Only your own pending requests can be cancelled") { id }
+  }
+  stLeaveRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}}}, data: {status: "cancelled", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.cancel.self", entity: "leave", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StDecideLeave($orgId: UUID!, $id: UUID!, $status: String!, $note: String) @auth(expr: "auth.uid != null && vars.status in ['approved', 'declined', 'cancelled']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stLeaveRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This time-off request was not found in your organization") { id }
+  }
+  stLeaveRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, decisionNote: $note, decidedAt_expr: "request.time", decidedBy_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.decide", entity: "leave", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StManagerDecideLeave($orgId: UUID!, $id: UUID!, $status: String!, $note: String) @auth(expr: "auth.uid != null && vars.status in ['approved', 'declined']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") { level }
+    stLeaveRequests(where: {id: {eq: $id}, orgId: {eq: $orgId}, status: {eq: "pending"}, staff: {manager: {workEmail: {eq_expr: "auth.token.email"}}}}) @check(expr: "this.size() > 0", message: "Only the direct manager or a Staff manager can decide this request") { id }
+  }
+  stLeaveRequest_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {status: $status, decisionNote: $note, decidedAt_expr: "request.time", decidedBy_expr: "auth.token.email", updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "leave.decide", entity: "leave", entityId_expr: "string(vars.id)", summary: $status, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StAddShift($orgId: UUID!, $staffId: UUID!, $startsAt: Timestamp!, $endsAt: Timestamp!, $label: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stShift_insert(data: {orgId: $orgId, staffId: $staffId, startsAt: $startsAt, endsAt: $endsAt, label: $label})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "shift.add", entity: "shift", entityId_expr: "string(response.stShift_insert.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StUpdateShift($orgId: UUID!, $id: UUID!, $staffId: UUID!, $startsAt: Timestamp!, $endsAt: Timestamp!, $label: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stShifts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This shift was not found in your organization") { id }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stShift_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {staffId: $staffId, startsAt: $startsAt, endsAt: $endsAt, label: $label, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "shift.update", entity: "shift", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StDeleteShift($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stShifts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This shift was not found in your organization") { id }
+  }
+  stShift_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "shift.delete", entity: "shift", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StAddDoc($orgId: UUID!, $staffId: UUID!, $label: String!, $kind: String!, $url: String, $note: String) @auth(expr: "auth.uid != null && vars.kind in ['contract', 'jd', 'policy', 'other'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stDoc_insert(data: {orgId: $orgId, staffId: $staffId, label: $label, kind: $kind, url: $url, note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "doc.add", entity: "doc", entityId_expr: "string(response.stDoc_insert.id)", summary: $label, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StAddSharedDoc($orgId: UUID!, $label: String!, $kind: String!, $url: String, $note: String) @auth(expr: "auth.uid != null && vars.kind in ['contract', 'jd', 'policy', 'other'] && size(vars.label) >= 2 && size(vars.label) <= 160") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+  }
+  stDoc_insert(data: {orgId: $orgId, label: $label, kind: $kind, url: $url, note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "doc.add", entity: "doc", entityId_expr: "string(response.stDoc_insert.id)", summary: $label, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StDeleteDoc($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stDocs(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This document was not found in your organization") { id }
+  }
+  stDoc_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "doc.delete", entity: "doc", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StCreateCredType($orgId: UUID!, $name: String!, $validMonths: Int, $warnDays: Int!, $requiredFor: String!, $note: String) @auth(expr: "auth.uid != null && vars.requiredFor in ['none', 'all', 'supervisors', 'employees'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.warnDays >= 0 && vars.warnDays <= 365") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+  }
+  stCredType_insert(data: {orgId: $orgId, name: $name, validMonths: $validMonths, warnDays: $warnDays, requiredFor: $requiredFor, note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "credtype.create", entity: "credtype", entityId_expr: "string(response.stCredType_insert.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StUpdateCredType($orgId: UUID!, $id: UUID!, $name: String!, $validMonths: Int, $warnDays: Int!, $requiredFor: String!, $note: String) @auth(expr: "auth.uid != null && vars.requiredFor in ['none', 'all', 'supervisors', 'employees'] && size(vars.name) >= 2 && size(vars.name) <= 80 && vars.warnDays >= 0 && vars.warnDays <= 365") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stCredTypes(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This training type was not found in your organization") { id }
+  }
+  stCredType_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {name: $name, validMonths: $validMonths, warnDays: $warnDays, requiredFor: $requiredFor, note: $note, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "credtype.update", entity: "credtype", entityId_expr: "string(vars.id)", summary: $name, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StRecordCred($orgId: UUID!, $staffId: UUID!, $credTypeId: UUID!, $completedOn: Date!, $expiresOn: Date, $hours: Float, $note: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+    stCredTypes(where: {id: {eq: $credTypeId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This training type was not found in your organization") { id }
+  }
+  stCredential_insert(data: {orgId: $orgId, staffId: $staffId, credTypeId: $credTypeId, completedOn: $completedOn, expiresOn: $expiresOn, hours: $hours, note: $note})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "training.record", entity: "staff", entityId_expr: "string(vars.staffId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StDeleteCred($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stCredentials(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This training record was not found in your organization") { id }
+  }
+  stCredential_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "training.delete", entity: "credential", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StAddCheckin($orgId: UUID!, $staffId: UUID!, $kind: String!, $onDate: Date!, $goals: String, $notes: String, $nextOn: Date) @auth(expr: "auth.uid != null && vars.kind in ['checkin', 'probation', 'annual']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stCheckin_insert(data: {orgId: $orgId, staffId: $staffId, kind: $kind, onDate: $onDate, goals: $goals, notes: $notes, nextOn: $nextOn})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "checkin.add", entity: "staff", entityId_expr: "string(vars.staffId)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StUpdateCheckin($orgId: UUID!, $id: UUID!, $kind: String!, $onDate: Date!, $goals: String, $notes: String, $nextOn: Date) @auth(expr: "auth.uid != null && vars.kind in ['checkin', 'probation', 'annual']") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stCheckins(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This check-in was not found in your organization") { id }
+  }
+  stCheckin_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {kind: $kind, onDate: $onDate, goals: $goals, notes: $notes, nextOn: $nextOn, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "checkin.update", entity: "checkin", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StDeleteCheckin($orgId: UUID!, $id: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stCheckins(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This check-in was not found in your organization") { id }
+  }
+  stCheckin_deleteMany(where: {id: {eq: $id}, orgId: {eq: $orgId}})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "checkin.delete", entity: "checkin", entityId_expr: "string(vars.id)", actorEmail_expr: "auth.token.email"})
+}
+
+mutation StCreateContract($orgId: UUID!, $staffId: UUID!, $title: String!, $startOn: Date!, $endOn: Date, $renewOn: Date, $status: String!, $terms: String) @auth(expr: "auth.uid != null && vars.status in ['draft', 'active', 'ended'] && size(vars.title) >= 2 && size(vars.title) <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stStaffs(where: {id: {eq: $staffId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This staff member was not found in your organization") { id }
+  }
+  stContract_insert(data: {orgId: $orgId, staffId: $staffId, title: $title, startOn: $startOn, endOn: $endOn, renewOn: $renewOn, status: $status, terms: $terms})
+  stPay_insert(data: {orgId: $orgId, contractId_expr: "response.stContract_insert.id"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "contract.create", entity: "contract", entityId_expr: "string(response.stContract_insert.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StUpdateContract($orgId: UUID!, $id: UUID!, $title: String!, $startOn: Date!, $endOn: Date, $renewOn: Date, $status: String!, $terms: String) @auth(expr: "auth.uid != null && vars.status in ['draft', 'active', 'ended'] && size(vars.title) >= 2 && size(vars.title) <= 120") @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['edit', 'manage']", message: "You need Edit access to Staff")
+      }
+    stContracts(where: {id: {eq: $id}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This contract was not found in your organization") { id }
+  }
+  stContract_update(first: {where: {id: {eq: $id}, orgId: {eq: $orgId}}}, data: {title: $title, startOn: $startOn, endOn: $endOn, renewOn: $renewOn, status: $status, terms: $terms, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "contract.update", entity: "contract", entityId_expr: "string(vars.id)", summary: $title, actorEmail_expr: "auth.token.email"})
+}
+
+mutation StSetPay($orgId: UUID!, $contractId: UUID!, $amountCents: Int, $period: String, $note: String) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "staff"})
+      @check(expr: "this != null", message: "You do not have access to Staff") {
+        level @check(expr: "this in ['manage']", message: "You need Manage access to Staff")
+      }
+    stContracts(where: {id: {eq: $contractId}, orgId: {eq: $orgId}}) @check(expr: "this.size() > 0", message: "This contract was not found in your organization") { id }
+  }
+  stPay_updateMany(where: {contractId: {eq: $contractId}, orgId: {eq: $orgId}}, data: {amountCents: $amountCents, period: $period, note: $note, updatedAt_expr: "request.time"})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "contract.pay", entity: "contract", entityId_expr: "string(vars.contractId)", actorEmail_expr: "auth.token.email"})
+}
+
+# Demo organizations only: fictional staff, policies, checklists, training, time off, shifts, contracts and check-ins.
+mutation StSeedDemo($orgId: UUID!) @auth(level: USER) @transaction {
+  query @redact {
+    access(key: {orgId: $orgId, userUid_expr: "auth.uid", module: "admin"})
+      @check(expr: "this != null", message: "Only organization admins can add sample data") {
+      level @check(expr: "this == 'manage'", message: "Only organization admins can add sample data")
+    }
+    org(id: $orgId) @check(expr: "this != null && this.isDemo == true", message: "Sample data can only be added to a demo organization") { isDemo }
+  }
+  s1: stStaff_insert(data: {orgId: $orgId, name: "Hamza Idris", position: "Resident imam", department: "Religious services", empType: "ft", hourly: false, supervisor: true, startDate_date: {today: true, sub: {years: 4}}, status: "active", workEmail: "imam.demo@example.org", workPhone: "(408) 555-0301"})
+  s2: stStaff_insert(data: {orgId: $orgId, name: "Leila Mansour", position: "Office manager", department: "Administration", empType: "ft", hourly: false, supervisor: true, startDate_date: {today: true, sub: {years: 2}}, status: "active", workEmail: "office.demo@example.org", workPhone: "(408) 555-0302", managerId_expr: "response.s1.id"})
+  s3: stStaff_insert(data: {orgId: $orgId, name: "Bashir Omar", position: "Custodian", department: "Facilities", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {years: 1}}, status: "active", workPhone: "(408) 555-0303", managerId_expr: "response.s2.id"})
+  s4: stStaff_insert(data: {orgId: $orgId, name: "Samira Aziz", position: "Weekend school teacher", department: "Education", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {months: 8}}, status: "active", workEmail: "samira.demo@example.org", managerId_expr: "response.s2.id"})
+  s5: stStaff_insert(data: {orgId: $orgId, name: "Daniel Reyes", position: "Security officer", department: "Facilities", empType: "contractor", hourly: true, supervisor: false, startDate_date: {today: true, sub: {months: 14}}, status: "active", workPhone: "(408) 555-0305", managerId_expr: "response.s2.id"})
+  s6: stStaff_insert(data: {orgId: $orgId, name: "Yahya Karimi", position: "Youth coordinator", department: "Youth", empType: "stipend", hourly: false, supervisor: false, startDate_date: {today: true, sub: {days: 12}}, status: "active", workEmail: "youth.demo@example.org", managerId_expr: "response.s1.id"})
+  s7: stStaff_insert(data: {orgId: $orgId, name: "Huda Saleem", position: "Bookkeeper", department: "Administration", empType: "pt", hourly: true, supervisor: false, startDate_date: {today: true, sub: {years: 3}}, endDate_date: {today: true, add: {days: 10}}, status: "leaving", managerId_expr: "response.s2.id"})
+  e1: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", name: "Family contact", relation: "spouse", phone: "(408) 555-0401"})
+  e2: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", name: "Family contact", relation: "sibling", phone: "(408) 555-0402"})
+  e3: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", name: "Family contact", relation: "spouse", phone: "(408) 555-0403"})
+  e4: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", name: "Family contact", relation: "parent", phone: "(408) 555-0404"})
+  e5: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s5.id"})
+  e6: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s6.id", name: "Family contact", relation: "parent", phone: "(408) 555-0406"})
+  e7: stEmergency_insert(data: {orgId: $orgId, staffId_expr: "response.s7.id", name: "Family contact", relation: "spouse", phone: "(408) 555-0407"})
+  p1: stLeavePolicy_insert(data: {orgId: $orgId, name: "California paid sick leave", kind: "sick", method: "accrue", paid: true, accrueHours: 1, perHours: 30, capHours: 80, useCapHours: 40, waitDays: 90, forTypes: ["ft", "pt"]})
+  p2: stLeavePolicy_insert(data: {orgId: $orgId, name: "Vacation", kind: "vacation", method: "grant", paid: true, grantHours: 80, capHours: 120, waitDays: 0, forTypes: ["ft"]})
+  p3: stLeavePolicy_insert(data: {orgId: $orgId, name: "Unpaid leave", kind: "unpaid", method: "none", paid: false, waitDays: 0, forTypes: ["ft", "pt", "stipend"]})
+  b1: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", policyId_expr: "response.p2.id", kind: "grant", hours: 80, onDate_date: {today: true, sub: {months: 10}}, note: "Yearly vacation"})
+  b2: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", policyId_expr: "response.p1.id", kind: "accrue", hours: 32, workedHours: 960, onDate_date: {today: true, sub: {months: 1}}})
+  b3: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", policyId_expr: "response.p1.id", kind: "accrue", hours: 20, workedHours: 600, onDate_date: {today: true, sub: {months: 1}}})
+  b4: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", policyId_expr: "response.p1.id", kind: "accrue", hours: 9, workedHours: 270, onDate_date: {today: true, sub: {days: 20}}})
+  b5: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", policyId_expr: "response.p1.id", kind: "accrue", hours: 64, workedHours: 1920, onDate_date: {today: true, sub: {months: 2}}})
+  b6: stLeaveEntry_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", policyId_expr: "response.p2.id", kind: "grant", hours: 80, onDate_date: {today: true, sub: {months: 10}}, note: "Yearly vacation"})
+  r1: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", policyId_expr: "response.p1.id", startDate_date: {today: true, add: {days: 5}}, endDate_date: {today: true, add: {days: 5}}, hours: 5, note: "Medical appointment", status: "pending"})
+  r2: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", policyId_expr: "response.p2.id", startDate_date: {today: true, add: {days: 9}}, endDate_date: {today: true, add: {days: 11}}, hours: 24, note: "Family trip", status: "approved", decidedBy: "admin@example.org", decidedAt_expr: "request.time"})
+  r3: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", policyId_expr: "response.p1.id", startDate_date: {today: true, sub: {days: 6}}, endDate_date: {today: true, sub: {days: 6}}, hours: 4, status: "approved", decidedBy: "office.demo@example.org", decidedAt_expr: "request.time"})
+  r4: stLeaveRequest_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", policyId_expr: "response.p2.id", startDate_date: {today: true, add: {days: 24}}, endDate_date: {today: true, add: {days: 28}}, hours: 40, note: "Umrah", status: "pending"})
+  t1: stTemplate_insert(data: {orgId: $orgId, name: "Employee onboarding", kind: "onboard", appliesTo: ""})
+  t1i1: stTemplateItem_insert(data: {orgId: $orgId, templateId_expr: "response.t1.id", label: "Form I-9 completed (status only)", help: "Section 2 within 3 business days of the first day", dueDays: 3, sort: 1})
+  t1i2: stTemplateItem_insert(data: {orgId: $orgId, templateId_expr: "response.t1.id", label: "Form W-4 and DE 4 received", dueDays: 0, sort: 2})
+  t1i3: stTemplateItem_insert(data: {orgId: $orgId, templateId_expr: "response.t1.id", label: "New hire reported to EDD (DE 34)", help: "Within 20 days of the start date", dueDays: 20, sort: 3})
+  t1i4: stTemplateItem_insert(data: {orgId: $orgId, templateId_expr: "response.t1.id", label: "Keys and alarm code issued", dueDays: 0, sort: 4})
+  t1i5: stTemplateItem_insert(data: {orgId: $orgId, templateId_expr: "response.t1.id", label: "Harassment prevention training completed", help: "Within 6 months of hire", dueDays: 180, sort: 5})
+  t2: stTemplate_insert(data: {orgId: $orgId, name: "Offboarding", kind: "offboard", appliesTo: ""})
+  t2i1: stTemplateItem_insert(data: {orgId: $orgId, templateId_expr: "response.t2.id", label: "Final pay delivered on time", dueDays: 0, sort: 1})
+  t2i2: stTemplateItem_insert(data: {orgId: $orgId, templateId_expr: "response.t2.id", label: "Keys and equipment returned", dueDays: 0, sort: 2})
+  t2i3: stTemplateItem_insert(data: {orgId: $orgId, templateId_expr: "response.t2.id", label: "Accounts and alarm code disabled", dueDays: 0, sort: 3})
+  k1: stTask_insert(data: {orgId: $orgId, staffId_expr: "response.s6.id", kind: "onboard", label: "Form I-9 completed (status only)", help: "Section 2 within 3 business days of the first day", dueOn_date: {today: true, sub: {days: 9}}, sort: 1, doneAt_expr: "request.time", doneBy: "office.demo@example.org"})
+  k2: stTask_insert(data: {orgId: $orgId, staffId_expr: "response.s6.id", kind: "onboard", label: "Form W-4 and DE 4 received", dueOn_date: {today: true, sub: {days: 12}}, sort: 2, doneAt_expr: "request.time", doneBy: "office.demo@example.org"})
+  k3: stTask_insert(data: {orgId: $orgId, staffId_expr: "response.s6.id", kind: "onboard", label: "New hire reported to EDD (DE 34)", help: "Within 20 days of the start date", dueOn_date: {today: true, add: {days: 8}}, sort: 3})
+  k4: stTask_insert(data: {orgId: $orgId, staffId_expr: "response.s6.id", kind: "onboard", label: "Background check completed", dueOn_date: {today: true, sub: {days: 2}}, sort: 4})
+  k5: stTask_insert(data: {orgId: $orgId, staffId_expr: "response.s6.id", kind: "onboard", label: "Keys and alarm code issued", dueOn_date: {today: true, sub: {days: 12}}, sort: 5})
+  k6: stTask_insert(data: {orgId: $orgId, staffId_expr: "response.s7.id", kind: "offboard", label: "Final pay delivered on time", dueOn_date: {today: true, add: {days: 10}}, sort: 1})
+  k7: stTask_insert(data: {orgId: $orgId, staffId_expr: "response.s7.id", kind: "offboard", label: "Bookkeeping handover to the office manager", dueOn_date: {today: true, add: {days: 7}}, sort: 2})
+  k8: stTask_insert(data: {orgId: $orgId, staffId_expr: "response.s7.id", kind: "offboard", label: "Keys and equipment returned", dueOn_date: {today: true, add: {days: 10}}, sort: 3})
+  c1: stCredType_insert(data: {orgId: $orgId, name: "Harassment prevention training", validMonths: 24, warnDays: 60, requiredFor: "all", note: "2 hours for supervisors, 1 hour for everyone else"})
+  c2: stCredType_insert(data: {orgId: $orgId, name: "CPR and first aid", validMonths: 24, warnDays: 45, requiredFor: "none"})
+  c3: stCredType_insert(data: {orgId: $orgId, name: "Food handler card", validMonths: 36, warnDays: 45, requiredFor: "none"})
+  c4: stCredType_insert(data: {orgId: $orgId, name: "Background check (Live Scan)", validMonths: 24, warnDays: 45, requiredFor: "employees", note: "Masjid policy for anyone who works with children"})
+  x1: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", credTypeId_expr: "response.c1.id", completedOn_date: {today: true, sub: {months: 23}}, expiresOn_date: {today: true, add: {days: 30}}, hours: 2})
+  x2: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", credTypeId_expr: "response.c1.id", completedOn_date: {today: true, sub: {months: 5}}, expiresOn_date: {today: true, add: {months: 19}}, hours: 2})
+  x3: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", credTypeId_expr: "response.c1.id", completedOn_date: {today: true, sub: {months: 25}}, expiresOn_date: {today: true, sub: {months: 1}}, hours: 1})
+  x4: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", credTypeId_expr: "response.c1.id", completedOn_date: {today: true, sub: {months: 7}}, expiresOn_date: {today: true, add: {months: 17}}, hours: 1})
+  x5: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", credTypeId_expr: "response.c4.id", completedOn_date: {today: true, sub: {months: 8}}, expiresOn_date: {today: true, add: {months: 16}}})
+  x6: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", credTypeId_expr: "response.c2.id", completedOn_date: {today: true, sub: {months: 22}}, expiresOn_date: {today: true, add: {days: 40}}})
+  x7: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", credTypeId_expr: "response.c4.id", completedOn_date: {today: true, sub: {months: 12}}, expiresOn_date: {today: true, add: {months: 12}}})
+  x8: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", credTypeId_expr: "response.c4.id", completedOn_date: {today: true, sub: {months: 20}}, expiresOn_date: {today: true, add: {months: 4}}})
+  x9: stCredential_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", credTypeId_expr: "response.c4.id", completedOn_date: {today: true, sub: {months: 11}}, expiresOn_date: {today: true, add: {months: 13}}})
+  h1: stShift_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", startsAt_expr: "request.time + duration('24h')", endsAt_expr: "request.time + duration('29h')", label: "Prayer hall and wudu areas"})
+  h2: stShift_insert(data: {orgId: $orgId, staffId_expr: "response.s3.id", startsAt_expr: "request.time + duration('72h')", endsAt_expr: "request.time + duration('77h')", label: "Prayer hall and wudu areas"})
+  h3: stShift_insert(data: {orgId: $orgId, staffId_expr: "response.s5.id", startsAt_expr: "request.time + duration('48h')", endsAt_expr: "request.time + duration('52h')", label: "Jumuah parking lot"})
+  h4: stShift_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", startsAt_expr: "request.time + duration('96h')", endsAt_expr: "request.time + duration('100h')", label: "Weekend school, grade 3"})
+  h5: stShift_insert(data: {orgId: $orgId, staffId_expr: "response.s7.id", startsAt_expr: "request.time + duration('26h')", endsAt_expr: "request.time + duration('30h')", label: "Office"})
+  d1: stDoc_insert(data: {orgId: $orgId, label: "Employee handbook", kind: "policy", url: "https://example.org/handbook"})
+  d2: stDoc_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", label: "Imam employment agreement", kind: "contract", url: "https://example.org/contracts/imam"})
+  d3: stDoc_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", label: "Weekend school teacher job description", kind: "jd", note: "Paper copy in the office file cabinet"})
+  ct1: stContract_insert(data: {orgId: $orgId, staffId_expr: "response.s1.id", title: "Imam employment agreement", startOn_date: {today: true, sub: {years: 2}}, endOn_date: {today: true, add: {days: 50}}, renewOn_date: {today: true, add: {days: 20}}, status: "active", terms: "Two-year term. Includes housing allowance and two weeks of Umrah or Hajj leave."})
+  py1: stPay_insert(data: {orgId: $orgId, contractId_expr: "response.ct1.id", amountCents: 7200000, period: "year", note: "Plus housing allowance (sample figure)"})
+  ct2: stContract_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", title: "Weekend school teaching agreement", startOn_date: {today: true, sub: {months: 8}}, endOn_date: {today: true, add: {months: 6}}, renewOn_date: {today: true, add: {months: 5}}, status: "active", terms: "Saturdays and Sundays during the school year."})
+  py2: stPay_insert(data: {orgId: $orgId, contractId_expr: "response.ct2.id", amountCents: 2500, period: "hour"})
+  ch1: stCheckin_insert(data: {orgId: $orgId, staffId_expr: "response.s4.id", kind: "probation", onDate_date: {today: true, sub: {days: 30}}, goals: "Finish the grade 3 Arabic reading plan. Send a monthly note to parents.", notes: "Strong rapport with students. Needs help with classroom supplies.", nextOn_date: {today: true, add: {days: 60}}})
+  ch2: stCheckin_insert(data: {orgId: $orgId, staffId_expr: "response.s2.id", kind: "annual", onDate_date: {today: true, sub: {months: 11}}, goals: "Move room bookings into Masjid Hub. Train one backup for the front desk.", nextOn_date: {today: true, add: {days: 25}}})
+  auditEvent_insert(data: {orgId: $orgId, module: "staff", action: "seed.demo", entity: "org", summary: "Sample staff data", actorEmail_expr: "auth.token.email"})
+}

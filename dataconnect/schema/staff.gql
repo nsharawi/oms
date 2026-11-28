@@ -1,0 +1,246 @@
+# ───────────────────────── Staff (prefix St) ─────────────────────────
+# HR-lite for masjid employees and contractors. Payroll is out of scope.
+# NEVER store SSNs, bank or card numbers, or government ID numbers here: checklists hold a status only.
+#
+# Status sets:
+#   StStaff.empType        ft (full-time) | pt (part-time) | contractor (1099) | stipend (stipend volunteer)
+#   StStaff.status         active | leaving | former
+#   StTemplate.kind        onboard | offboard
+#   StTemplate.appliesTo   "" (everyone) | ft | pt | contractor | stipend
+#   StTask.kind            onboard | offboard
+#   StLeavePolicy.kind     sick | vacation | personal | unpaid | other
+#   StLeavePolicy.method   accrue (hours per hours worked) | grant (yearly amount up front) | none (no balance)
+#   StLeaveEntry.kind      accrue | grant | adjust
+#   StLeaveRequest.status  pending | approved | declined | cancelled
+#   StCredType.requiredFor none | all | supervisors | employees (not contractors)
+#   StDoc.kind             contract | jd | policy | other
+#   StContract.status      draft | active | ended
+#   StPay.period           year | month | hour | session | term
+#   StCheckin.kind         checkin | probation | annual
+
+type StStaff @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  position: String!
+  department: String
+  empType: String!
+  hourly: Boolean!
+  supervisor: Boolean!
+  startDate: Date!
+  endDate: Date
+  status: String!
+  manager: StStaff
+  workEmail: String
+  workPhone: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Emergency contact (sensitive): readable with Edit access only.
+type StEmergency @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff! @unique
+  name: String
+  relation: String
+  phone: String
+  altPhone: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Checklist templates per role, with their items.
+type StTemplate @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  appliesTo: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type StTemplateItem @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  template: StTemplate!
+  label: String!
+  help: String
+  dueDays: Int!
+  sort: Int!
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A checklist item for one person. Status only: done or not, by whom and when.
+type StTask @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff!
+  kind: String!
+  label: String!
+  help: String
+  dueOn: Date
+  sort: Int!
+  doneAt: Timestamp
+  doneBy: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type StLeavePolicy @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  kind: String!
+  method: String!
+  paid: Boolean!
+  accrueHours: Float
+  perHours: Float
+  grantHours: Float
+  capHours: Float
+  useCapHours: Float
+  waitDays: Int!
+  forTypes: [String!]
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Balance ledger: hours added (accrual, yearly grant) or corrected. Hours taken come from approved requests.
+type StLeaveEntry @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff!
+  policy: StLeavePolicy!
+  kind: String!
+  hours: Float!
+  workedHours: Float
+  onDate: Date!
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type StLeaveRequest @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff!
+  policy: StLeavePolicy!
+  startDate: Date!
+  endDate: Date!
+  hours: Float!
+  note: String
+  status: String!
+  decidedBy: String
+  decidedAt: Timestamp
+  decisionNote: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type StShift @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff!
+  startsAt: Timestamp!
+  endsAt: Timestamp!
+  label: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Links and labels only (no uploads). staff is empty for documents that apply to everyone, like the handbook.
+type StDoc @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff
+  label: String!
+  kind: String!
+  url: String
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type StCredType @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  name: String!
+  validMonths: Int
+  warnDays: Int!
+  requiredFor: String!
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# A completed training or credential. No certificate or ID numbers.
+type StCredential @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff!
+  credType: StCredType!
+  completedOn: Date!
+  expiresOn: Date
+  hours: Float
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Performance check-ins (sensitive): Manage access only.
+type StCheckin @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff!
+  kind: String!
+  onDate: Date!
+  goals: String
+  notes: String
+  nextOn: Date
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Contracts for imams, teachers and others: term and renewal (Edit access).
+type StContract @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  staff: StStaff!
+  title: String!
+  startOn: Date!
+  endOn: Date
+  renewOn: Date
+  status: String!
+  terms: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Compensation for a contract (sensitive): Manage access only.
+type StPay @table {
+  id: UUID! @default(expr: "uuidV4()")
+  org: Org!
+  contract: StContract! @unique
+  amountCents: Int
+  period: String
+  note: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  createdBy: String! @default(expr: "auth.uid")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
