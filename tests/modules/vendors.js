@@ -234,7 +234,7 @@ module.exports = async function (t) {
     await next();
     await page.fill('#vr_why', 'The amplifier failed during Jumuah.');
     await next();
-    await waitDlg(/Check your answers.*Quote 2.*Chosen.*Fourth Audio.*Send for approval now/);
+    await waitDlg(/Check your answers.*Send for approval now.*Quote 2.*Second Supply.*Chosen.*second-supply-quote.*Fourth Audio/);
     await finish();
     await dlgClosed();
     await t.waitText(/Sound system repair.*Waiting for another approver/);

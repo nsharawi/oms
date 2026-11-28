@@ -474,7 +474,7 @@ WZC.r=()=>({id:'vendors.request',get title(){return t('vn_new_req')},get finishL
     if(v.chosen>=0&&!quotesOf(v).some(q=>q.i===v.chosen))e.chosen=t('vn_e_chosen_empty');if(v.chosen>=0&&(v.reason||'').length<3)e.reason=t('vn_e_why');return e},
    summary:v=>{if(!overQ(v))return[[t('vn_vendor'),v.vendor?esc(vLabel(v.vendor,v.nvn)):esc(t('vn_vendor_later'))]];
     if(v.mode==='sole')return[[t('vn_vendor'),esc(vLabel(v.vendor,v.nvn))],[t('vn_sole_reason'),esc(v.sole)]];
-    return[...quotesOf(v).map(q=>[t('vn_wr_quote_n',{n:q.i+1}),`${esc(vLabel(q.v,q.nvn))} · <span class="num">${fm(pc(q.amt)||0)}</span>${q.i===v.chosen?` <span class="tag ok">${t('vn_chosen')}</span>`:''}${fileOf('r',v,'q'+q.i)?' '+ms('attach_file','vn_ic16'):''}`]),v.chosen>=0?[t('vn_choose_why'),esc(v.reason)]:null]}},
+    return[...quotesOf(v).map(q=>[t('vn_wr_quote_n',{n:q.i+1}),`${esc(vLabel(q.v,q.nvn))} · <span class="num">${fm(pc(q.amt)||0)}</span>${q.i===v.chosen?` <span class="tag ok">${t('vn_chosen')}</span>`:''}${fileOf('r',v,'q'+q.i)?`<div class="t-body-s muted">${ms('attach_file','vn_ic16')} ${esc(fileOf('r',v,'q'+q.i).f.name)}</div>`:''}`]),v.chosen>=0?[t('vn_choose_why'),esc(v.reason)]:null]}},
   {id:'why',get title(){return t('vn_why')},get sub(){return t('vn_wr_why_s')},
    render:(v,e)=>F({id:'vr_why',label:t('vn_why'),kind:'textarea',value:v.why,err:e.why,autofocus:true,help:t('vn_wr_why_h'),attrs:'maxlength="2000"'}),
    read:()=>rd({why:'vr_why'}),validate:v=>(v.why||'').length<5?{why:t('vn_e_why_req')}:null,summary:v=>[[t('vn_why'),esc(v.why)]]}],
