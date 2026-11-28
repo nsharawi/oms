@@ -86,9 +86,10 @@ module.exports = async function (t) {
     await click('[data-act="pj_tview"][data-v="board"]');
     await t.waitText(/To do.*In progress.*Blocked.*Done/);
     await click(`[data-act="pj_move"][data-id="${tid}"][data-v="doing"]`);
-    await t.waitText(/Moved to In progress|In progress 1/);
-    let d = await data();
+    let d, t0 = Date.now();
+    do { await page.waitForTimeout(400); d = await data(); } while (d.pjTasks.find((x) => x.id === tid).status !== 'doing' && Date.now() - t0 < 15000);
     if (d.pjTasks.find((x) => x.id === tid).status !== 'doing') throw new Error('board move not saved');
+    await page.waitForSelector(`[data-pjcol="doing"] [data-pjdrag="${tid}"]`, { timeout: 15000 });
     await t.shot('board');
     await click('[data-act="pj_tview"][data-v="list"]');
     await click(`[data-act="pj_tick"][data-id="${tid}"]`);

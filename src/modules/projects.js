@@ -528,7 +528,7 @@ pj_del_q:['Delete this?','حذف هذا العنصر؟'],pj_del_proj:['The proje
 pj_del_task:['The task and its checklist will be deleted. This cannot be undone.','ستُحذف المهمة وقائمة التحقق الخاصة بها. لا يمكن التراجع عن ذلك.'],pj_del_phase:['Tasks in this phase stay, without a phase. This cannot be undone.','تبقى مهام هذه المرحلة دون مرحلة. لا يمكن التراجع عن ذلك.'],
 pj_del_permit:['Inspections linked to this permit stay, without a permit. This cannot be undone.','تبقى الفحوصات المرتبطة بهذا التصريح دون تصريح. لا يمكن التراجع عن ذلك.'],pj_del_item:['This cannot be undone.','لا يمكن التراجع عن ذلك.'],pj_del_upd:['This status update will be removed from the project and from Home. This cannot be undone.','سيُزال تقرير الحالة من المشروع ومن الصفحة الرئيسية. لا يمكن التراجع عن ذلك.'],
 pj_summary:['{n} active · {a} need attention','نشطة: {n} · تحتاج انتباهًا: {a}'],pj_h_tile:['Active projects','مشاريع نشطة'],pj_home_upd:['Project updates','تقارير المشاريع'],
-pj_att_health:['{h} · latest update {d}','{h} · آخر تقرير {d}'],pj_att_noupd:['No update in {n} days','لا تقرير منذ {n} يومًا'],pj_att_mine:['Your overdue project tasks: {n}','مهامك المتأخرة في المشاريع: {n}'],pj_att_permit:['Permit expires {d}','ينتهي التصريح {d}'],pj_att_denied:['Permit denied','رُفض التصريح'],
+pj_att_upd:['Latest update {d}','آخر تقرير {d}'],pj_att_noupd0:['No status update yet','لا يوجد تقرير حالة بعد'],pj_att_noupd:['No update in {n} days','لا تقرير منذ {n} يومًا'],pj_att_mine:['Your overdue project tasks: {n}','مهامك المتأخرة في المشاريع: {n}'],pj_att_permit:['Permit expires {d}','ينتهي التصريح {d}'],pj_att_denied:['Permit denied','رُفض التصريح'],
 pj_review:['Review','مراجعة'],pj_s_proj:['Project','مشروع'],pj_s_task:['Project task','مهمة مشروع'],pj_ms_up:['Milestone · {p}','محطة · {p}']};
 
 const i18n={en:{},ar:{}};for(const k in W){i18n.en[k]=W[k][0];i18n.ar[k]=W[k][1]}
@@ -554,26 +554,26 @@ register({key:'projects',icon:'assignment',core:false,defaultOn:true,order:75,i1
 .pj_tcard{background:var(--panel);border:1px solid var(--outline-variant);border-radius:12px;padding:4px;display:grid;gap:2px}.pj_tcard[draggable="true"]{cursor:grab}.pj_dragging{opacity:.5}
 .pj_tcard .pj_tbtn{display:grid;gap:4px;padding:8px}.pj_mv{display:flex;justify-content:space-between}.pj_mv .icon-btn{width:40px;height:40px}
 .pj_tl{overflow-x:auto;border:1px solid var(--outline-variant);border-radius:12px;background:var(--panel);max-width:100%}
-.pj_tlin{min-width:720px;position:relative}.pj_tlrow{display:grid;grid-template-columns:180px minmax(0,1fr);min-height:44px;align-items:stretch;border-top:1px solid var(--outline-variant)}
+.pj_tlin{--pj-lw:180px;min-width:720px;position:relative}@media(max-width:599.98px){.pj_tlin{--pj-lw:120px;min-width:600px}}.pj_tlrow{display:grid;grid-template-columns:var(--pj-lw) minmax(0,1fr);min-height:44px;align-items:stretch;border-top:1px solid var(--outline-variant)}
 .pj_tlhead{border-top:0;min-height:32px}.pj_tll{padding:10px 12px;position:sticky;inset-inline-start:0;background:var(--panel);z-index:3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-inline-end:1px solid var(--outline-variant)}
 .pj_tlt{position:relative;min-height:32px}.pj_gl{position:absolute;top:0;bottom:0;width:1px;background:var(--outline-variant);opacity:.7}
 .pj_ml{position:absolute;top:8px;padding-inline-start:4px;white-space:nowrap}
 .pj_bar{position:absolute;top:12px;height:20px;border-radius:10px;border:1px solid var(--outline);background:var(--surface-highest);padding:0;z-index:1}
 .pj_bar.doing{background:var(--primary);border-color:var(--primary)}.pj_bar.done{background:var(--tertiary-container);border-color:var(--tertiary)}
 .pj_dia{position:absolute;top:14px;width:16px;height:16px;transform:rotate(45deg);border:2px solid var(--primary);background:var(--panel);padding:0;border-radius:2px;z-index:1}.pj_dia.done{background:var(--tertiary);border-color:var(--tertiary)}.pj_dia.doing{background:var(--primary)}
-.pj_ovl{position:absolute;inset:0;display:grid;grid-template-columns:180px minmax(0,1fr);pointer-events:none;z-index:0}.pj_full{grid-column:2;position:relative}.pj_tlrow{position:relative;z-index:1}.pj_tlt{background:transparent}
+.pj_ovl{position:absolute;inset:0;display:grid;grid-template-columns:var(--pj-lw) minmax(0,1fr);pointer-events:none;z-index:0}.pj_full{grid-column:2;position:relative}.pj_tlrow{position:relative;z-index:1}.pj_tlt{background:transparent}
 .pj_today{position:absolute;top:0;bottom:0;width:2px;background:var(--error);z-index:2}
 .pj_legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}.pj_legend span{display:inline-flex;align-items:center;gap:6px}.pj_sw{width:16px;height:10px;border-radius:5px;display:inline-block;border:1px solid var(--outline);background:var(--surface-highest)}.pj_sw.doing{background:var(--primary);border-color:var(--primary)}.pj_sw.done{background:var(--tertiary-container);border-color:var(--tertiary)}.pj_sw.today{width:2px;height:14px;border:0;border-radius:0;background:var(--error)}
 .pj_tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));margin-bottom:8px}.pj_tiles .stat .v{font-size:22px;line-height:28px}
 .pj_amt{display:grid;justify-items:end;gap:4px;flex:none;text-align:end}.li .bar{margin-top:6px;max-width:280px}
-.pj_form .seg button{padding:0 8px}.pj_flbl{margin-bottom:8px}.pj_fhelp{margin-top:6px}.pj_meb{margin-top:4px}.pj_del{margin-inline-end:auto;color:var(--error)}
+.pj_form .seg button{padding:0 8px}.pj_flbl{margin-bottom:8px}.pj_fhelp{margin-top:6px}.pj_meb{margin-top:4px}.btn.text.pj_del{margin-inline-end:auto;color:var(--error)}
 .pj_ckbox{display:grid;gap:4px;border-top:1px solid var(--outline-variant);padding-top:16px}.pj_ckrow{display:flex;align-items:center;gap:4px}.pj_ckrow .check-row{flex:1;min-width:0}.pj_ckrow .lbl{overflow-wrap:anywhere}
 .pj_ckadd{display:flex;gap:8px;align-items:center;margin-top:8px}.pj_ckadd .tf{flex:1;min-width:0}
 .pj_homecard{margin-top:16px}.pj_homecard .li{min-height:64px}`,
  view,
  summary(){if(!sync())return'';return t('pj_summary',{n:M.projects.filter(p=>p.status==='active').length,a:M.projects.filter(needsAttn).length})},
  home(){LD();if(!sync()||!M.projects.length)return{};const att=[];const now=new Date();
-  M.projects.filter(needsAttn).forEach(p=>{const u=lastUpd(p.id);att.push({icon:KIND_IC[p.kind],tone:p.health==='offtrack'?'hi':'md',title:p.name,sub:u?t('pj_att_health',{h:t('pj_h_'+p.health),d:fDs(u.at)}):t('pj_h_'+p.health),tag:{tone:p.health==='offtrack'?'bad':'warn',label:t('pj_h_'+p.health)},act:'pj_open',data:{id:p.id,tab:'updates'}})});
+  M.projects.filter(needsAttn).forEach(p=>{const u=lastUpd(p.id);att.push({icon:KIND_IC[p.kind],tone:p.health==='offtrack'?'hi':'md',title:p.name,sub:u?t('pj_att_upd',{d:fDs(u.at)}):t('pj_att_noupd0'),tag:{tone:p.health==='offtrack'?'bad':'warn',label:t('pj_h_'+p.health)},act:'pj_open',data:{id:p.id,tab:'updates'}})});
   if(canE())M.projects.filter(p=>p.status==='active'&&p.health==='ontrack').forEach(p=>{const u=lastUpd(p.id);const n=u?days(u.at,now):days(p.at,now);if(n>14)att.push({icon:'campaign',tone:'ter',title:p.name,sub:t('pj_att_noupd',{n}),tag:{tone:'info',label:t('pj_post')},act:'pj_open',data:{id:p.id,tab:'updates'}})});
   const late=myOpen().filter(overdue);if(late.length)att.push({icon:'event_busy',tone:'hi',title:t('pj_att_mine',{n:late.length}),sub:t('mod_projects'),tag:{tone:'bad',label:t('pj_late')},act:'pj_mine'});
   M.permits.filter(pm=>{const p=proj(pm.p);return p&&isOpen(p)&&(expSoon(pm)||pm.status==='denied')}).forEach(pm=>att.push({icon:'description',tone:pm.status==='denied'?'hi':'md',title:pm.type,sub:(proj(pm.p)||{}).name+' · '+(pm.status==='denied'?t('pj_att_denied'):t('pj_att_permit',{d:fD(pm.exp)})),tag:{tone:pm.status==='denied'?'bad':'warn',label:t('pj_review')},act:'pj_open',data:{id:pm.p,tab:'permits'}}));
